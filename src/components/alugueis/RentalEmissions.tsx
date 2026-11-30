@@ -18,7 +18,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { useRentalNfse } from "@/hooks/useRentalNfse";
 import {
   getReceiptCompanyTaxId,
-  getRentalEmissionUrl,
   listContractAdjustments,
   listRentalEmissions,
   registerRentalReceipt,
@@ -38,6 +37,8 @@ import { buildReceiptPdf } from "@/lib/rentals/receipt-pdf";
 import { brl, brlCents } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { RentalContractFull } from "@/types/rental";
+import { snapshotReceiptTenantHeader } from "@/lib/rentals/receipt-registration";
+import { ReceiptDownloadMenu } from "./ReceiptDownloadMenu";
 import { ReceiptModal } from "./ReceiptModal";
 
 function FileSlot({
@@ -236,7 +237,6 @@ export function RentalEmissions({
   const list = useServerFn(listRentalEmissions);
   const register = useServerFn(registerRentalReceipt);
   const taxId = useServerFn(getReceiptCompanyTaxId);
-  const signedUrl = useServerFn(getRentalEmissionUrl);
   const listAdjustments = useServerFn(listContractAdjustments);
   const saveAdjustment = useServerFn(upsertContractAdjustment);
   const qc = useQueryClient();
@@ -384,6 +384,7 @@ export function RentalEmissions({
         };
         const model = buildReceiptModel(contract, clean);
         const cnpj = await taxId({ data: { brand: input.brand } });
+        const tenantHeader = snapshotReceiptTenantHeader(model, cnpj);
         const response = await fetch(model.company.logo);
         if (!response.ok) throw new Error("Não foi possível carregar o logo.");
         const pdf = await buildReceiptPdf(
@@ -403,7 +404,12 @@ export function RentalEmissions({
           inputKey,
           filePath,
           fileName: model.fileName,
-          valores: { ...clean, totalPagar: model.totalPagar, totalReceber: model.totalReceber },
+          valores: {
+            ...clean,
+            totalPagar: model.totalPagar,
+            totalReceber: model.totalReceber,
+            identificacaoViaLocatario: tenantHeader,
+          },
         };
         unfinished.current = saved;
       }
@@ -447,17 +453,6 @@ export function RentalEmissions({
     } finally {
       receiptInFlight.current = false;
       setBusy(false);
-    }
-  }
-  async function openFile(id: string) {
-    const win = window.open("", "_blank");
-    try {
-      const url = await signedUrl({ data: { id } });
-      if (win) win.location.href = url;
-      else window.location.href = url;
-    } catch {
-      win?.close();
-      toast.error("Não foi possível abrir o arquivo.");
     }
   }
   return (
@@ -506,12 +501,7 @@ export function RentalEmissions({
           error={error}
           emitted={Boolean(receipt)}
         >
-          <FileSlot
-            name={receipt?.file_name}
-            date={receipt?.created_at}
-            open={receipt ? () => void openFile(receipt.id) : undefined}
-            copy={receipt ? () => signedUrl({ data: { id: receipt.id } }) : undefined}
-          />
+          {receipt ? <ReceiptDownloadMenu key={receipt.id} receipt={receipt} /> : <FileSlot />}
         </EmissionCard>
         <EmissionCard
           title="Emitir Boleto"

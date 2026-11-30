@@ -407,3 +407,14 @@ export const confirmRentalExternalInspection = async ({ data }: { data: FormData
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 };
+
+export const getRentalReceiptTenantView = async ({ data }: { data: unknown }) =>
+  termRequest("receipt-tenant-view", data);
+export const downloadRentalReceiptOriginal = async ({ data }: { data: unknown }) => {
+  const response = await fetch("/__inspection_qa/receipt-internal-download", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+  if (!response.ok) throw new Error(await response.text());
+  return response;
+};

@@ -1,5 +1,12 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
 import { receiptViaRows, type ReceiptModel } from "./receipt-model";
+import type { TenantReceiptPdfModel } from "./receipt-registration";
+
+type ReceiptPdfHeader = Pick<
+  ReceiptModel,
+  "brand" | "title" | "owner" | "tenant" | "address" | "vencimento" | "companyDetails"
+> & { company: Pick<ReceiptModel["company"], "name" | "site"> };
+type ViaRows = Pick<ReturnType<typeof receiptViaRows>, "base" | "adjustments" | "rentNote">;
 
 const brlAbs = (value: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
@@ -47,8 +54,8 @@ export function wrapRentNote(note: string, widthOf: (s: string) => number) {
   while (last && widthOf(`${last}…`) > RENT_NOTE_WIDTH) last = last.slice(0, -1);
   return [...lines.slice(0, RENT_NOTE_MAX_LINES - 1), `${last.trimEnd()}…`];
 }
-export async function buildReceiptPdf(
-  model: ReceiptModel,
+async function createReceiptPdf(
+  model: ReceiptPdfHeader,
   logoBytes: Uint8Array,
   cnpj?: string | null,
 ) {
@@ -96,7 +103,13 @@ export async function buildReceiptPdf(
   const rentNoteLines = (note: string) =>
     wrapRentNote(clean(note), (t) => font.widthOfTextAtSize(t, 8));
   const vias = ["1 via locatário", "1 via locador", "1 via imob"];
-  vias.forEach((via, index) => {
+  function drawVia(
+    index: 0 | 1 | 2,
+    { base: rows, adjustments: extra, rentNote }: ViaRows,
+    drawSummary: (y: number) => void,
+    separator = true,
+  ) {
+    const via = vias[index];
     const top = 817 - index * 274;
     const titleWidth = bold.widthOfTextAtSize(clean(model.title), 10);
     draw(model.title, (595.28 - titleWidth) / 2, top, 10, bold);
@@ -139,12 +152,6 @@ export async function buildReceiptPdf(
     draw(`Vencimento: ${model.vencimento.split("-").reverse().join("/")}`, 35, y, 9, bold);
     y -= 13;
     draw("Valores:", 35, y, 9, bold);
-    const {
-      base: rows,
-      adjustments: extra,
-      rentNote,
-      condominioRetido,
-    } = receiptViaRows(model, index as 0 | 1 | 2);
     const noteLines = rentNote ? rentNoteLines(rentNote) : [];
     const maxRows = Math.floor((y - 12 - (top - 228)) / 11) + 1;
     const adjLabels = new Set(extra.map(([l]) => l));
@@ -169,44 +176,10 @@ export async function buildReceiptPdf(
         line++;
       });
     });
-    if (index === 0) draw(`Total a pagar: ${brl(model.totalPagar)}`, 398, y - 14, 9, bold, 160);
-    if (index === 1) draw(`Total a receber: ${brl(model.totalReceber)}`, 398, y - 14, 9, bold, 160);
-    if (index === 2)
-      [
-        ["Valor locatário", model.totalPagar],
-        ["Honorários", model.honorarios],
-        ["Valor locador", model.totalReceber],
-      ].forEach(([label, value], i) =>
-        draw(`${label}: ${brl(Number(value))}`, 398, y - 14 - i * 13, 9, bold, 160),
-      );
-    if (index === 1 && condominioRetido)
-      draw("Condomínio retido para pagar o boleto", 398, y - 28, 8, font, 160);
-    if (index === 2 && model.condominio > 0) {
-      draw(
-        condominioRetido ? "Condomínio: pagar o boleto" : "Condomínio: repasse ao proprietário",
-        398,
-        y - 67,
-        8,
-        font,
-        160,
-      );
-      if (condominioRetido)
-        draw(`Valor retido: ${brl(condominioRetido)}`, 398, y - 79, 8, bold, 160);
-    }
-    if (index === 2 && (model.ajustesInquilino.length || model.ajustesProprietario.length)) {
-      const owner = Math.round((model.ajusteRepassado + model.ajusteProprietario) * 100) / 100;
-      draw(
-        `Ajustes: inquilino ${brl(model.ajusteInquilino)} / proprietário ${brl(owner)}`,
-        398,
-        y - 14 - 3 * 13,
-        8,
-        font,
-        160,
-      );
-    }
+    drawSummary(y);
     draw("Data: ___/___/____. ______________", 35, top - 239, 9);
     draw(index === 2 ? "Locador" : model.company.name, 35, top - 252, 9, bold);
-    if (index < 2)
+    if (separator && index < 2)
       page.drawLine({
         start: { x: 25, y: top - 262 },
         end: { x: 570, y: top - 262 },
@@ -214,6 +187,71 @@ export async function buildReceiptPdf(
         color: ink,
         dashArray: [3, 3],
       });
-  });
+  }
+  return { pdf, drawVia, draw, bold, font };
+}
+
+export async function buildReceiptPdf(
+  model: ReceiptModel,
+  logoBytes: Uint8Array,
+  cnpj?: string | null,
+) {
+  const { pdf, drawVia, draw, font, bold } = await createReceiptPdf(model, logoBytes, cnpj);
+  for (const index of [0, 1, 2] as const) {
+    const rows = receiptViaRows(model, index);
+    const { condominioRetido } = rows;
+    drawVia(index, rows, (y) => {
+      if (index === 0) draw(`Total a pagar: ${brl(model.totalPagar)}`, 398, y - 14, 9, bold, 160);
+      if (index === 1)
+        draw(`Total a receber: ${brl(model.totalReceber)}`, 398, y - 14, 9, bold, 160);
+      if (index === 2)
+        [
+          ["Valor locatário", model.totalPagar],
+          ["Honorários", model.honorarios],
+          ["Valor locador", model.totalReceber],
+        ].forEach(([label, value], i) =>
+          draw(`${label}: ${brl(Number(value))}`, 398, y - 14 - i * 13, 9, bold, 160),
+        );
+      if (index === 1 && condominioRetido)
+        draw("Condomínio retido para pagar o boleto", 398, y - 28, 8, font, 160);
+      if (index === 2 && model.condominio > 0) {
+        draw(
+          condominioRetido ? "Condomínio: pagar o boleto" : "Condomínio: repasse ao proprietário",
+          398,
+          y - 67,
+          8,
+          font,
+          160,
+        );
+        if (condominioRetido)
+          draw(`Valor retido: ${brl(condominioRetido)}`, 398, y - 79, 8, bold, 160);
+      }
+      if (index === 2 && (model.ajustesInquilino.length || model.ajustesProprietario.length)) {
+        const owner = Math.round((model.ajusteRepassado + model.ajusteProprietario) * 100) / 100;
+        draw(
+          `Ajustes: inquilino ${brl(model.ajusteInquilino)} / proprietário ${brl(owner)}`,
+          398,
+          y - 14 - 3 * 13,
+          8,
+          font,
+          160,
+        );
+      }
+    });
+  }
+  return pdf.save();
+}
+
+/** Starts with an empty PDF; the renderer receives only the tenant's via. */
+export async function buildTenantReceiptPdf(model: TenantReceiptPdfModel, logoBytes: Uint8Array) {
+  const { pdf, drawVia, draw, bold } = await createReceiptPdf(model, logoBytes, model.cnpj);
+  drawVia(
+    0,
+    model.rows,
+    (y) => {
+      draw(`Total a pagar: ${brl(model.totalPagar)}`, 398, y - 14, 9, bold, 160);
+    },
+    false,
+  );
   return pdf.save();
 }
