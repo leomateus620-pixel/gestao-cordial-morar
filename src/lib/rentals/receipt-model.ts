@@ -173,6 +173,13 @@ export function defaultReceiptInput(
     ajustesProprietario: [],
   };
 }
+export function receiptTitle(competencia: string) {
+  const month = new Intl.DateTimeFormat("pt-BR", { month: "long", timeZone: "UTC" })
+    .format(new Date(`${competencia}-01T12:00:00Z`))
+    .toUpperCase();
+  return `RECIBO REFERENTE A ${month} ${competencia.slice(0, 4)}`;
+}
+
 export function buildReceiptModel(contract: RentalContractFull, input: ReceiptInput) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.competencia)) throw new Error("Competência inválida.");
   if (
@@ -198,14 +205,11 @@ export function buildReceiptModel(contract: RentalContractFull, input: ReceiptIn
   const totals = computeReceiptTotals(input);
   if (totals.totalPagar < 0 || totals.totalReceber < 0) throw new Error(NEGATIVE_TOTAL_MESSAGE);
   const company = RECEIPT_COMPANIES[input.brand];
-  const month = new Intl.DateTimeFormat("pt-BR", { month: "long", timeZone: "UTC" })
-    .format(new Date(`${input.competencia}-01T12:00:00Z`))
-    .toUpperCase();
   return {
     ...input,
     company,
     companyDetails: RECEIPT_COMPANY_DETAILS,
-    title: `RECIBO REFERENTE A ${month} ${input.competencia.slice(0, 4)}`,
+    title: receiptTitle(input.competencia),
     owner: contract.property.proprietarioNome ?? "Não informado",
     tenant: contract.tenant.nome,
     address: [

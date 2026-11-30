@@ -16,6 +16,10 @@ import { Toaster } from "sonner";
 import { InspectionCentral } from "../../src/components/vistoria/central";
 import { CreationWorkspace } from "../../src/components/vistoria/creation-workspace";
 import { VistoriaWorkspace } from "../../src/components/vistoria/inspection-workspace";
+import {
+  ReceiptDownloadMenu,
+  type ReceiptDownloadRecord,
+} from "../../src/components/alugueis/ReceiptDownloadMenu";
 import { ReceiptModal } from "../../src/components/alugueis/ReceiptModal";
 import { RentalEntryInspection } from "../../src/components/alugueis/RentalEntryInspection";
 import { InspectionDraftProvider } from "../../src/lib/vistoria/drafts";
@@ -52,6 +56,54 @@ const recurring: RecurringAdjustment[] = [
     ativo: true,
   },
 ];
+
+function ReceiptDownloadPreview() {
+  const [competencia, setCompetencia] = useState(params.get("competencia") || "2026-12");
+  const [record, setRecord] = useState<ReceiptDownloadRecord | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch("/__inspection_qa/receipt-download-record?" + new URLSearchParams({ competencia }), {
+      signal: controller.signal,
+    })
+      .then((response) => response.json())
+      .then(setRecord)
+      .catch((error) => {
+        if (error.name !== "AbortError") throw error;
+      });
+    return () => controller.abort();
+  }, [competencia]);
+
+  return (
+    <section className="mx-auto max-w-3xl space-y-4 p-4 sm:p-8">
+      <h1 className="text-xl font-semibold">Aluguéis › Emissões</h1>
+      <label className="flex items-center gap-2 text-sm">
+        Competência
+        <select
+          aria-label="Competência"
+          className="min-h-11 rounded-md border bg-background px-2"
+          value={competencia}
+          onChange={(event) => {
+            const value = event.target.value;
+            setCompetencia(value);
+            const address = new URL(location.href);
+            address.searchParams.set("competencia", value);
+            history.replaceState(null, "", address);
+          }}
+        >
+          <option value="2026-11">Novembro de 2026</option>
+          <option value="2026-12">Dezembro de 2026</option>
+          <option value="2027-01">Janeiro de 2027</option>
+        </select>
+      </label>
+      <article className="max-w-sm rounded-2xl border bg-card p-4">
+        <h2 className="font-semibold">Recibo</h2>
+        {record && record.competencia === competencia && (
+          <ReceiptDownloadMenu key={record.id} receipt={record} />
+        )}
+      </article>
+    </section>
+  );
+}
 
 function ReceiptPreview() {
   const [open, setOpen] = useState(false);
@@ -220,7 +272,9 @@ const rental = createRoute({
   getParentRoute: () => app,
   path: "/alugueis",
   component: () =>
-    params.has("receiptQa") ? (
+    params.has("receiptDownloadQa") ? (
+      <ReceiptDownloadPreview />
+    ) : params.has("receiptQa") ? (
       <ReceiptPreview />
     ) : (
       <section className="mx-auto max-w-4xl space-y-3 py-6">

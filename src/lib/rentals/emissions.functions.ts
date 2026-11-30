@@ -1,8 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
+import { setResponseHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { checkReceiptValores, COMPROVANTE_MAX_BYTES } from "./receipt-registration";
+import {
+  checkReceiptValores,
+  COMPROVANTE_MAX_BYTES,
+  readTenantReceiptPdfModel,
+} from "./receipt-registration";
 import { assertRentalWorkflowAccess } from "./entry-inspection.server";
+import { isPrivateReceiptPath } from "./receipt-download";
 import type { RecurringAdjustment } from "./receipt-model";
 
 const scope = z.object({
@@ -20,7 +26,13 @@ export const listRentalEmissions = createServerFn({ method: "GET" })
       .eq("competencia", data.competencia)
       .order("created_at", { ascending: false });
     if (error) throw new Error("Não foi possível carregar os arquivos.");
-    return rows ?? [];
+    return (rows ?? []).map((row) => ({
+      ...row,
+      tenantDownloadAvailable:
+        row.tipo === "recibo" && !!readTenantReceiptPdfModel(row.valores, row.competencia),
+      internalDownloadAvailable:
+        row.tipo === "recibo" && isPrivateReceiptPath(row.file_path, row.contract_id),
+    }));
   });
 export const getReceiptCompanyTaxId = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -85,31 +97,22 @@ export const registerRentalReceipt = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return result as { id: string };
   });
-export const getRentalEmissionUrl = createServerFn({ method: "GET" })
+const receiptDownloadScope = scope.extend({ emissionId: z.string().uuid() }).strict();
+export const getRentalReceiptTenantView = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: { id: string }) => z.object({ id: z.string().uuid() }).parse(data))
+  .inputValidator((data: unknown) => receiptDownloadScope.parse(data))
   .handler(async ({ data, context }) => {
-    const { data: row } = await context.supabase
-      .from("rental_emissions")
-      .select("file_path,external_url,contract_id")
-      .eq("id", data.id)
-      .maybeSingle();
-    if (!row) throw new Error("Arquivo indisponível.");
-    if (!row.file_path) {
-      if (row.external_url) {
-        const external = new URL(row.external_url);
-        if (external.protocol === "https:" && !external.username && !external.password)
-          return external.href;
-      }
-      throw new Error("Arquivo indisponível.");
-    }
-    if (!row.file_path.startsWith(`${row.contract_id}/`) || row.file_path.includes(".."))
-      throw new Error("Arquivo indisponível.");
-    const { data: signed, error } = await context.supabase.storage
-      .from("rental-documents")
-      .createSignedUrl(row.file_path, 604800);
-    if (error || !signed) throw new Error("Não foi possível abrir o arquivo.");
-    return signed.signedUrl;
+    setResponseHeader("Cache-Control", "private, no-store");
+    const { readTenantReceiptDownload } = await import("./receipt-download.server");
+    return readTenantReceiptDownload(context.supabase, context.userId, data);
+  });
+
+export const downloadRentalReceiptOriginal = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: unknown) => receiptDownloadScope.parse(data))
+  .handler(async ({ data, context }) => {
+    const { readInternalReceiptDownload } = await import("./receipt-download.server");
+    return readInternalReceiptDownload(context.supabase, context.userId, data);
   });
 
 const competence = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
