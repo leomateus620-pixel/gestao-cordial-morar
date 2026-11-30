@@ -590,6 +590,26 @@ export function AtendimentoDetailDrawer({
                       </>
                     )}
 
+                    {atendimento.historicoInicial?.trim() ? (
+                      <section
+                        aria-labelledby="initial-history-title"
+                        className="rounded-2xl border border-stone-900/10 bg-white px-3 py-3"
+                      >
+                        <p className="text-[9px] font-extrabold uppercase tracking-[0.15em] text-teal-800/60">
+                          Histórico inicial
+                        </p>
+                        <h3
+                          id="initial-history-title"
+                          className="mt-0.5 text-sm font-extrabold text-stone-900"
+                        >
+                          Conversa do primeiro contato
+                        </h3>
+                        <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-5 text-stone-700">
+                          {atendimento.historicoInicial}
+                        </p>
+                      </section>
+                    ) : null}
+
                     <section aria-labelledby="history-title">
                       <div className="mb-2 flex items-center justify-between gap-2 px-1">
                         <div>
