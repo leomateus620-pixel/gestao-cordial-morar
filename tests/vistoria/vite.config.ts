@@ -29,6 +29,8 @@ export default defineConfig({
       { find: /^(.*\/)?vistoria\.functions$/, replacement: fixture },
       { find: /^(.*\/)?voice\.functions$/, replacement: fixture },
       { find: "@/lib/rentals/rentals.functions", replacement: fixture },
+      { find: "@/lib/rentals/external-inspection.functions", replacement: fixture },
+      { find: "@/lib/rentals/emissions.functions", replacement: fixture },
       {
         find: "@/lib/auth-mock",
         replacement: fileURLToPath(new URL("./session-fixture.ts", import.meta.url)),

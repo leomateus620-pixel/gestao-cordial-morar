@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { checkReceiptValores, COMPROVANTE_MAX_BYTES } from "./receipt-registration";
+import { assertRentalWorkflowAccess } from "./entry-inspection.server";
 import type { RecurringAdjustment } from "./receipt-model";
 
 const scope = z.object({
@@ -49,22 +50,8 @@ export const registerRentalReceipt = createServerFn({ method: "POST" })
       !/^\d+-[a-f0-9-]+\.pdf$/.test(data.filePath.slice(prefix.length))
     )
       throw new Error("Arquivo inválido.");
-    const valores = checkReceiptValores(data.contractId, data.competencia, data.valores);
-    const { data: contract } = await context.supabase
-      .from("rental_contracts")
-      .select("id")
-      .eq("id", data.contractId)
-      .maybeSingle();
-    if (!contract) throw new Error("Aluguel indisponível.");
-    const { data: existing } = await context.supabase
-      .from("rental_emissions")
-      .select("id")
-      .eq("contract_id", data.contractId)
-      .eq("tipo", "recibo")
-      .eq("file_path", data.filePath)
-      .limit(1)
-      .maybeSingle();
-    if (existing) return existing;
+    await assertRentalWorkflowAccess(context.supabase, data.contractId);
+    const valores = checkReceiptValores(data.contractId, data.competencia, data.valores, true);
     const { data: file, error: downloadError } = await context.supabase.storage
       .from("rental-documents")
       .download(data.filePath);
@@ -83,25 +70,20 @@ export const registerRentalReceipt = createServerFn({ method: "POST" })
       if (proofError || !proof || proof.size > COMPROVANTE_MAX_BYTES)
         throw new Error("Comprovante não encontrado ou muito grande.");
     }
-    const { data: row, error } = await context.supabase
-      .from("rental_emissions")
-      .insert({
-        contract_id: data.contractId,
-        tipo: "recibo",
-        competencia: data.competencia,
-        file_path: data.filePath,
-        file_name: data.fileName,
-        valores: JSON.parse(JSON.stringify(valores)),
-        created_by: context.userId,
-        provider: "gestao",
-      })
-      .select("id")
-      .single();
-    if (error)
-      throw new Error(
-        "O arquivo foi enviado, mas não foi possível registrar o recibo. Tente novamente.",
-      );
-    return row;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: result, error } = await supabaseAdmin.rpc(
+      "rental_register_checked_receipt" as never,
+      {
+        p_actor: context.userId,
+        p_contract: data.contractId,
+        p_competencia: data.competencia,
+        p_path: data.filePath,
+        p_name: data.fileName,
+        p_values: valores,
+      } as never,
+    );
+    if (error) throw new Error(error.message);
+    return result as { id: string };
   });
 export const getRentalEmissionUrl = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -139,7 +121,9 @@ export const listContractAdjustments = createServerFn({ method: "GET" })
   .handler(async ({ data, context }): Promise<RecurringAdjustment[]> => {
     const { data: rows, error } = await context.supabase
       .from("rental_contract_adjustments")
-      .select("id,tipo,descricao,valor,repassar_proprietario,inicio_competencia,fim_competencia,ativo")
+      .select(
+        "id,tipo,descricao,valor,repassar_proprietario,inicio_competencia,fim_competencia,ativo",
+      )
       .eq("contract_id", data.contractId)
       .eq("ativo", true)
       .order("created_at");

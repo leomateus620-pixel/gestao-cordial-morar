@@ -1456,12 +1456,15 @@ export function RentalFormModal({
                   <RentalEntryInspection
                     contractId={initial?.id ?? null}
                     sectionId="form-vistoria-entrada"
+                    rentalLabel={initial?.property.apelido}
                     returnToForm={resumeForm}
                     preventStart={dirty && isEdit}
                   />
                   <RentalEntryInspection
                     contractId={initial?.id ?? null}
                     sectionId="form-vistoria-saida"
+                    rentalLabel={initial?.property.apelido}
+                    preventStart={dirty && isEdit}
                     kind="saida"
                     returnToForm={resumeForm}
                   />

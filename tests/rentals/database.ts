@@ -37,12 +37,15 @@ export async function rentalDatabase(t?: import("node:test").TestContext) {
       await readFile(new URL(`../../supabase/migrations/${name}.sql`, import.meta.url), "utf8"),
     );
   await db.exec(`
+    ALTER TABLE storage.objects ADD COLUMN id uuid UNIQUE DEFAULT gen_random_uuid();
+    CREATE TABLE public.rental_nfse_emissions(id uuid PRIMARY KEY);
     ALTER TABLE rental_contracts ADD COLUMN comissao_mensal numeric, ADD COLUMN last_payment_reference_id uuid;
     ALTER TABLE rental_contract_documents ADD COLUMN drive_file_id text;
     ALTER TABLE rental_properties ADD COLUMN proprietario_telefone text;
     ALTER TABLE inspections ADD COLUMN rental_contract_id uuid REFERENCES rental_contracts(id), ADD COLUMN rental_kind text;
   `);
   for (const name of [
+    "0008_rental_emissions",
     "0067_rental_docs_unique_file_path",
     "0104_rental_contract_entry_inspection",
     "0105_inspection_rental_property",
@@ -51,6 +54,7 @@ export async function rentalDatabase(t?: import("node:test").TestContext) {
     "0112_rental_inspection_scope",
     "0114_rental_confirm_workflow_file_null_person",
     "0123_inspection_term_snapshot",
+    "0124_rental_external_inspection_receipt",
   ]) {
     await db.exec(
       await readFile(new URL(`../../drizzle/migrations/${name}.sql`, import.meta.url), "utf8"),

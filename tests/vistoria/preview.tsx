@@ -16,10 +16,111 @@ import { Toaster } from "sonner";
 import { InspectionCentral } from "../../src/components/vistoria/central";
 import { CreationWorkspace } from "../../src/components/vistoria/creation-workspace";
 import { VistoriaWorkspace } from "../../src/components/vistoria/inspection-workspace";
+import { ReceiptModal } from "../../src/components/alugueis/ReceiptModal";
 import { RentalEntryInspection } from "../../src/components/alugueis/RentalEntryInspection";
 import { InspectionDraftProvider } from "../../src/lib/vistoria/drafts";
 import { contractId, id } from "./transport-fixture";
 import "../../src/styles.css";
+import type { RentalContractFull } from "../../src/types/rental";
+import type { RecurringAdjustment } from "../../src/lib/rentals/receipt-model";
+
+const demoContract = {
+  id: contractId,
+  brand: "ambas",
+  valorMensal: 657.39,
+  comissaoMensal: 65.74,
+  diaVencimento: 10,
+  tenant: { nome: "Pessoa locatária fictícia" },
+  property: {
+    apelido: "Apartamento de demonstração",
+    proprietarioNome: "Proprietário fictício",
+    logradouro: "Rua de Demonstração",
+    numero: "10",
+    cidade: "Município fictício",
+    uf: "RS",
+  },
+} as RentalContractFull;
+const recurring: RecurringAdjustment[] = [
+  {
+    id: "60000000-0000-4000-8000-000000000010",
+    tipo: "desconto",
+    descricao: "Fundo de reserva",
+    valor: 22.88,
+    repassarProprietario: true,
+    inicioCompetencia: "2026-11",
+    fimCompetencia: null,
+    ativo: true,
+  },
+];
+
+function ReceiptPreview() {
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    void fetch("/__inspection_qa/receipt-state")
+      .then((res) => res.json())
+      .then(setSaved);
+  }, []);
+  return (
+    <section className="mx-auto max-w-2xl space-y-4 py-6">
+      <h1 className="text-xl font-semibold">Emissões · Locação de homologação</h1>
+      {saved && (
+        <button
+          type="button"
+          className="mr-4 min-h-11 text-primary"
+          onClick={async () => {
+            const res = await fetch("/__inspection_qa/receipt-document");
+            if (!res.ok) throw new Error("Arquivo de teste ausente.");
+            const url = URL.createObjectURL(await res.blob());
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = "recibo-ficticio.pdf";
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1_000);
+          }}
+        >
+          Baixar recibo guardado
+        </button>
+      )}
+      <button
+        type="button"
+        className="rounded-xl bg-primary p-3 text-primary-foreground"
+        onClick={() => setOpen(true)}
+      >
+        Emitir recibo
+      </button>
+      {open && (
+        <ReceiptModal
+          contract={demoContract}
+          competencia="2026-11"
+          recurring={recurring}
+          pending={pending}
+          error={error}
+          onClose={() => setOpen(false)}
+          onSave={async (input) => {
+            setPending(true);
+            setError(null);
+            try {
+              const res = await fetch("/__inspection_qa/receipt", {
+                method: "POST",
+                body: JSON.stringify({ contract: demoContract, input }),
+              });
+              if (!res.ok) throw new Error(await res.text());
+              setSaved(true);
+              setOpen(false);
+            } catch (e) {
+              setError(String(e));
+            } finally {
+              setPending(false);
+            }
+          }}
+        />
+      )}
+    </section>
+  );
+}
 
 const params = new URLSearchParams(location.search);
 const initial = params.get("state") ?? "list";
@@ -118,16 +219,30 @@ const detail = createRoute({
 const rental = createRoute({
   getParentRoute: () => app,
   path: "/alugueis",
-  component: () => (
-    <section className="mx-auto max-w-4xl space-y-3 py-6">
-      <h1 className="text-xl font-semibold">Locação de homologação</h1>
-      <RentalEntryInspection contractId={contractId} sectionId="entrada" />
-      <RentalEntryInspection contractId={contractId} sectionId="saida" kind="saida" />
-      <Link to="/vistorias" className="inline-flex min-h-11 items-center text-primary">
-        Central de vistorias
-      </Link>
-    </section>
-  ),
+  component: () =>
+    params.has("receiptQa") ? (
+      <ReceiptPreview />
+    ) : (
+      <section className="mx-auto max-w-4xl space-y-3 py-6">
+        <h1 className="text-xl font-semibold">Locação de homologação</h1>
+        <RentalEntryInspection
+          contractId={contractId}
+          sectionId="entrada"
+          rentalLabel={demoContract.property.apelido}
+          preventStart={params.has("dirty")}
+        />
+        <RentalEntryInspection
+          contractId={contractId}
+          sectionId="saida"
+          kind="saida"
+          rentalLabel={demoContract.property.apelido}
+          preventStart={params.has("dirty")}
+        />
+        <Link to="/vistorias" className="inline-flex min-h-11 items-center text-primary">
+          Central de vistorias
+        </Link>
+      </section>
+    ),
 });
 const router = createRouter({
   routeTree: root.addChildren([app.addChildren([central, creation, detail, rental])]),

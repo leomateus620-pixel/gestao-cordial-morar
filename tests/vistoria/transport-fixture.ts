@@ -11,6 +11,7 @@ import { emptyMeters, itemsForRoom } from "../../src/lib/vistoria/model";
 const params =
   typeof location === "undefined" ? new URLSearchParams() : new URLSearchParams(location.search);
 const termQa = params.has("termQa");
+const externalQa = params.has("externalQa");
 export const id = termQa
   ? "60000000-0000-4000-8000-000000000002"
   : "10000000-0000-4000-8000-000000000001";
@@ -141,6 +142,7 @@ const rentalProperty = {
 };
 export const getContractInspectionProperty = async () => rentalProperty;
 export const getContractEntryInspectionState = async () => {
+  if (externalQa) return termRequest("external-state");
   if (termQa) await getInspection();
   return {
     contractId,
@@ -372,7 +374,7 @@ export const signInspectionFiles = async ({ data }: { data: { paths: string[] } 
         data.paths.map((path) => [path, localStorage.getItem(`fixture-object:${path}`) ?? ""]),
       );
 export const signInspectionDocument = async ({ data }: { data: { version: number } }) =>
-  termQa ? termRequest("sign-document", data) : {};
+  termQa || externalQa ? termRequest("sign-document", data) : {};
 export const finalizeInspection = async ({ data }: { data: unknown }) =>
   termQa ? termRequest("emit", data) : { version: 1 };
 export const reopenInspection = async () => ({});
@@ -393,4 +395,15 @@ export const supabase = {
       },
     }),
   },
+};
+
+export const listRentalContractDocuments = async () =>
+  externalQa ? termRequest("attachments") : [];
+export const previewRentalInspectionAttachment = async ({ data }: { data: unknown }) =>
+  termRequest("preview-attachment", data);
+export const deactivateContractAdjustment = async () => ({});
+export const confirmRentalExternalInspection = async ({ data }: { data: FormData }) => {
+  const res = await fetch("/__inspection_qa/external-confirm", { method: "POST", body: data });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
 };

@@ -1375,7 +1375,7 @@ export const deleteRentalContractDocument = createServerFn({ method: "POST" })
     const scope = data.scope ?? "both";
     const { data: row, error } = await context.supabase
       .from("rental_contract_documents")
-      .select("id,contract_id,file_path,drive_file_id")
+      .select("id,contract_id,file_path,drive_file_id,category")
       .eq("id", data.id)
       .maybeSingle();
     if (error) throw new Error(error.message);
@@ -1386,6 +1386,15 @@ export const deleteRentalContractDocument = createServerFn({ method: "POST" })
       file_path: string;
       drive_file_id: string | null;
     };
+
+    if (scope !== "drive" && row.category === "termo_vistoria") {
+      const { data: use, error: useError } = await context.supabase.rpc(
+        "rental_external_term_object_protected" as never,
+        { p_path: r.file_path } as never,
+      );
+      if (useError) throw new Error("Não foi possível conferir se este anexo está vinculado.");
+      if (use) throw new Error("Este PDF é o original de uma vistoria conferida e deve ser preservado.");
+    }
 
     // Trash on Drive first (best-effort) if requested.
     if ((scope === "both" || scope === "drive") && r.drive_file_id) {
