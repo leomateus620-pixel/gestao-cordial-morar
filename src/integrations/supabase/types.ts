@@ -4089,10 +4089,15 @@ export type Database = {
           byte_size: number
           created_at: string
           created_by: string
+          external_file_name: string | null
+          external_inspected_on: string | null
+          external_object_id: string | null
+          external_source_id: string | null
           id: string
           inspection_id: string
+          origin: string
           sha256: string
-          snapshot: Json
+          snapshot: Json | null
           storage_path: string
           version: number
         }
@@ -4100,10 +4105,15 @@ export type Database = {
           byte_size: number
           created_at?: string
           created_by: string
+          external_file_name?: string | null
+          external_inspected_on?: string | null
+          external_object_id?: string | null
+          external_source_id?: string | null
           id?: string
           inspection_id: string
+          origin?: string
           sha256: string
-          snapshot: Json
+          snapshot?: Json | null
           storage_path: string
           version: number
         }
@@ -4111,14 +4121,26 @@ export type Database = {
           byte_size?: number
           created_at?: string
           created_by?: string
+          external_file_name?: string | null
+          external_inspected_on?: string | null
+          external_object_id?: string | null
+          external_source_id?: string | null
           id?: string
           inspection_id?: string
+          origin?: string
           sha256?: string
-          snapshot?: Json
+          snapshot?: Json | null
           storage_path?: string
           version?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "inspection_documents_external_source_id_fkey"
+            columns: ["external_source_id"]
+            isOneToOne: false
+            referencedRelation: "rental_contract_documents"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "inspection_documents_inspection_id_fkey"
             columns: ["inspection_id"]
@@ -4238,6 +4260,7 @@ export type Database = {
           id: string
           inspection_id: string
           item_id: string | null
+          meter: string | null
           mime: string
           position: number
           revision: number
@@ -4259,6 +4282,7 @@ export type Database = {
           id?: string
           inspection_id: string
           item_id?: string | null
+          meter?: string | null
           mime: string
           position?: number
           revision?: number
@@ -4280,6 +4304,7 @@ export type Database = {
           id?: string
           inspection_id?: string
           item_id?: string | null
+          meter?: string | null
           mime?: string
           position?: number
           revision?: number
@@ -4475,6 +4500,10 @@ export type Database = {
           responsible_name: string | null
           revision: number
           status: string
+          term_address: string | null
+          term_city: string | null
+          term_conditions: Json
+          term_purpose: string | null
           updated_at: string
         }
         Insert: {
@@ -4505,6 +4534,10 @@ export type Database = {
           responsible_name?: string | null
           revision?: number
           status?: string
+          term_address?: string | null
+          term_city?: string | null
+          term_conditions?: Json
+          term_purpose?: string | null
           updated_at?: string
         }
         Update: {
@@ -4535,6 +4568,10 @@ export type Database = {
           responsible_name?: string | null
           revision?: number
           status?: string
+          term_address?: string | null
+          term_city?: string | null
+          term_conditions?: Json
+          term_purpose?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -15612,6 +15649,24 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      rental_confirm_external_inspection: {
+        Args: {
+          p_actor: string
+          p_agency: string
+          p_contract: string
+          p_contract_revision: string
+          p_expected_id: string
+          p_expected_revision: number
+          p_inspected_on: string
+          p_kind: string
+          p_name: string
+          p_path: string
+          p_sha: string
+          p_size: number
+          p_source: string
+        }
+        Returns: Json
+      }
       rental_confirm_workflow_file: {
         Args: {
           p_actor: string
@@ -15624,6 +15679,37 @@ export type Database = {
         Returns: Json
       }
       rental_contract_data_revision: { Args: { p_id: string }; Returns: string }
+      rental_contract_has_reviewed_pdf: {
+        Args: { p_contract: string }
+        Returns: boolean
+      }
+      rental_external_term_object_protected: {
+        Args: { p_path: string }
+        Returns: boolean
+      }
+      rental_external_term_object_visible: {
+        Args: { p_path: string }
+        Returns: boolean
+      }
+      rental_external_term_visible: {
+        Args: { p_inspection: string }
+        Returns: boolean
+      }
+      rental_inspection_term_is_current: {
+        Args: { p_inspection: string }
+        Returns: boolean
+      }
+      rental_register_checked_receipt: {
+        Args: {
+          p_actor: string
+          p_competencia: string
+          p_contract: string
+          p_name: string
+          p_path: string
+          p_values: Json
+        }
+        Returns: Json
+      }
       rental_register_workflow_file: {
         Args: {
           p_actor: string
