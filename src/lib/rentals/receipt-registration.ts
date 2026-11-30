@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CONDOMINIO_DESTINOS } from "./condo-destination";
 import {
   computeReceiptTotals,
   MAX_ADJUSTMENT_DESCRIPTION,
@@ -20,6 +21,7 @@ export const receiptValoresSchema = z
     aluguel: money,
     honorarios: money,
     condominio: money,
+    condominioDestino: z.enum(CONDOMINIO_DESTINOS).optional(),
     iptu: money,
     iptuParcela: z.string().max(20),
     seguroFianca: money,
@@ -70,8 +72,15 @@ export function isValidComprovantePath(path: string, contractId: string, compete
 }
 
 /** Server-side check: never trust client totals or attachment paths. */
-export function checkReceiptValores(contractId: string, competencia: string, raw: unknown) {
+export function checkReceiptValores(
+  contractId: string,
+  competencia: string,
+  raw: unknown,
+  newEmission = false,
+) {
   const valores = receiptValoresSchema.parse(raw);
+  if (newEmission && valores.condominio > 0 && !valores.condominioDestino)
+    throw new Error("Escolha o destino do condomínio.");
   if (valores.competencia !== competencia) throw new Error("Competência divergente.");
   validateReceiptAdjustments(valores);
   const totals = computeReceiptTotals(valores);

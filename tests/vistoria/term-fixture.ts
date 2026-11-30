@@ -19,7 +19,11 @@ const names = [
 ];
 const counts = [0, 1, 2, 3, 4, 7, 2];
 
-export async function seedTerm(db: PGlite, brand: "cordial" | "morar") {
+export async function seedTerm(
+  db: PGlite,
+  brand: "cordial" | "morar",
+  period?: { start: string; end: string },
+) {
   const ex = rentalExample(brand),
     p = ex.property.data;
   const photos = new Map<string, Uint8Array>();
@@ -72,8 +76,8 @@ export async function seedTerm(db: PGlite, brand: "cordial" | "morar") {
       guarantees: [{ tipo: "caucao", valor_caucao: 2800 }],
       contract: {
         valor_mensal: 1400,
-        data_inicio: ex.dataInicio,
-        data_fim: ex.dataFim,
+        data_inicio: period?.start ?? ex.dataInicio,
+        data_fim: period?.end ?? ex.dataFim,
         dia_vencimento: 10,
         status: "pendente_assinatura",
         payment_status: "pendente",

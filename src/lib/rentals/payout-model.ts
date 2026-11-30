@@ -1,3 +1,5 @@
+import { allocateCondominio, type CondominioDestino } from "./condo-destination";
+
 /**
  * Pure owner-payout model (repasse). Integer cents only. Mirrors the receipt rule
  * (rent + condo − fees ± owner-bound adjustments; IPTU / seguro-fiança excluded)
@@ -20,6 +22,7 @@ export type PayoutLine = {
 export type PayoutInput = {
   aluguelCentavos: number;
   condominioCentavos: number;
+  condominioDestino?: CondominioDestino;
   honorariosCentavos: number;
   ajustesInquilino?: { descricao: string; tipo: "desconto" | "acrescimo"; valorCentavos: number; repassarProprietario?: boolean }[];
   ajustesProprietario?: { descricao: string; tipo: "desconto" | "acrescimo"; valorCentavos: number }[];
@@ -34,8 +37,9 @@ export function buildPayoutLines(i: PayoutInput): PayoutLine[] {
   const lines: PayoutLine[] = [
     { origem: "aluguel", descricao: "Aluguel", sinal: 1, valorCentavos: int(i.aluguelCentavos, "aluguel"), destinatario: "proprietario", regra: "aluguel_integral" },
   ];
-  if (i.condominioCentavos > 0)
-    lines.push({ origem: "condominio", descricao: "Condomínio", sinal: 1, valorCentavos: int(i.condominioCentavos, "condomínio"), destinatario: "proprietario", regra: "condominio_repassado" });
+  const { repassado } = allocateCondominio(int(i.condominioCentavos, "condomínio"), i.condominioDestino);
+  if (repassado > 0)
+    lines.push({ origem: "condominio", descricao: "Condomínio", sinal: 1, valorCentavos: repassado, destinatario: "proprietario", regra: "condominio_repassado" });
   if (i.honorariosCentavos > 0)
     lines.push({ origem: "honorarios", descricao: "Honorários de administração", sinal: -1, valorCentavos: int(i.honorariosCentavos, "honorários"), destinatario: "imobiliaria", regra: "honorarios_deduzidos" });
   for (const a of i.ajustesInquilino ?? [])

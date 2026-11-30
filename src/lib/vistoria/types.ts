@@ -141,6 +141,9 @@ export type InspectionData = {
     id: string;
     version: number;
     byte_size: number;
+    origin?: "gerado" | "externo";
+    external_file_name?: string | null;
+    external_inspected_on?: string | null;
     created_at: string;
     created_by: string;
   }>;

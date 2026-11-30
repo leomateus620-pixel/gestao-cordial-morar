@@ -1,4 +1,5 @@
 import type { RentalContractFull } from "@/types/rental";
+import { allocateCondominio, type CondominioDestino } from "./condo-destination";
 
 export const RECEIPT_COMPANIES = {
   cordial: {
@@ -22,6 +23,7 @@ export type ReceiptInput = {
   aluguel: number;
   honorarios: number;
   condominio: number;
+  condominioDestino?: CondominioDestino;
   iptu: number;
   iptuParcela: string;
   seguroFianca: number;
@@ -111,20 +113,22 @@ export function computeReceiptTotals(input: ReceiptInput) {
     .filter((a) => a.repassarProprietario)
     .reduce((s, a) => s + signed(a), 0);
   const ajusteProprietario = owner.reduce((s, a) => s + signed(a), 0);
+  const condominio = allocateCondominio(cents(input.condominio), input.condominioDestino);
   const pagar =
     cents(input.aluguel) +
-    cents(input.condominio) +
+    condominio.cobrado +
     cents(input.iptu) +
     cents(input.seguroFianca) +
     ajusteInquilino;
   const receber =
     cents(input.aluguel) -
     cents(input.honorarios) +
-    cents(input.condominio) +
+    condominio.repassado +
     ajusteRepassado +
     ajusteProprietario;
   return {
     totalPagar: pagar / 100,
+    condominioRetido: condominio.retido / 100,
     totalReceber: receber / 100,
     ajusteInquilino: ajusteInquilino / 100,
     ajusteRepassado: ajusteRepassado / 100,
@@ -152,6 +156,7 @@ export function defaultReceiptInput(
     aluguel: contract.valorMensal,
     honorarios: contract.comissaoMensal ?? 0,
     condominio: 0,
+    condominioDestino: "repassar",
     iptu: 0,
     iptuParcela: "",
     seguroFianca: contract.seguroValorMensal ?? 0,
@@ -224,7 +229,14 @@ export type ReceiptModel = ReturnType<typeof buildReceiptModel>;
 
 type ViaSource = Pick<
   ReceiptInput,
-  "aluguel" | "honorarios" | "condominio" | "iptu" | "iptuParcela" | "seguroFianca" | "observacao"
+  | "aluguel"
+  | "honorarios"
+  | "condominio"
+  | "condominioDestino"
+  | "iptu"
+  | "iptuParcela"
+  | "seguroFianca"
+  | "observacao"
 > & { ajustesInquilino?: TenantAdjustment[]; ajustesProprietario?: OwnerAdjustment[] };
 const viaAdjRow = (a: {
   tipo: AdjustmentKind;
@@ -232,20 +244,24 @@ const viaAdjRow = (a: {
   valor: number;
 }): [string, number] => [
   `${a.tipo === "acrescimo" ? "Acréscimo" : "Desconto"} – ${a.descricao}`,
-  a.tipo === "acrescimo" ? a.valor : -a.valor,
+  signed(a) / 100,
 ];
 /**
  * Rows of each via (0 = locatário, 1 = locador, 2 = imobiliária), shared by the PDF and
  * the on-screen preview so both always show the same lines.
  */
 export function receiptViaRows(m: ViaSource, via: 0 | 1 | 2) {
-  const base: [string, number][] = [["Aluguel", m.aluguel]];
+  const base: [string, number][] = [["Aluguel", cents(m.aluguel) / 100]];
   /** Optional rent description shown under the "Aluguel" row in every via. */
   const rentNote = (m.observacao ?? "").trim() || undefined;
-  if (via !== 0 && m.honorarios) base.push(["Honorários", m.honorarios]);
-  if (via !== 1 && m.iptu) base.push([`IPTU${m.iptuParcela ? ` ${m.iptuParcela}` : ""}`, m.iptu]);
-  if (via !== 1 && m.seguroFianca) base.push(["Seguro Fiança", m.seguroFianca]);
-  if (m.condominio) base.push(["Condomínio", m.condominio]);
+  if (via !== 0 && m.honorarios)
+    base.push(["Honorários", via === 1 ? -cents(m.honorarios) / 100 : cents(m.honorarios) / 100]);
+  if (via !== 1 && m.iptu)
+    base.push([`IPTU${m.iptuParcela ? ` ${m.iptuParcela}` : ""}`, cents(m.iptu) / 100]);
+  if (via !== 1 && m.seguroFianca) base.push(["Seguro Fiança", cents(m.seguroFianca) / 100]);
+  const condominio = allocateCondominio(cents(m.condominio), m.condominioDestino);
+  const quota = via === 1 ? condominio.repassado : condominio.cobrado;
+  if (quota) base.push(["Condomínio", quota / 100]);
   const tenant = m.ajustesInquilino ?? [];
   const owner = m.ajustesProprietario ?? [];
   const adjustments =
@@ -254,5 +270,5 @@ export function receiptViaRows(m: ViaSource, via: 0 | 1 | 2) {
       : via === 1
         ? [...tenant.filter((a) => a.repassarProprietario).map(viaAdjRow), ...owner.map(viaAdjRow)]
         : [];
-  return { base, adjustments, rentNote };
+  return { base, adjustments, rentNote, condominioRetido: via === 0 ? 0 : condominio.retido / 100 };
 }

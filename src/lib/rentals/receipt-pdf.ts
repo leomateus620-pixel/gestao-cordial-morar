@@ -139,7 +139,12 @@ export async function buildReceiptPdf(
     draw(`Vencimento: ${model.vencimento.split("-").reverse().join("/")}`, 35, y, 9, bold);
     y -= 13;
     draw("Valores:", 35, y, 9, bold);
-    const { base: rows, adjustments: extra, rentNote } = receiptViaRows(model, index as 0 | 1 | 2);
+    const {
+      base: rows,
+      adjustments: extra,
+      rentNote,
+      condominioRetido,
+    } = receiptViaRows(model, index as 0 | 1 | 2);
     const noteLines = rentNote ? rentNoteLines(rentNote) : [];
     const maxRows = Math.floor((y - 12 - (top - 228)) / 11) + 1;
     const adjLabels = new Set(extra.map(([l]) => l));
@@ -174,6 +179,20 @@ export async function buildReceiptPdf(
       ].forEach(([label, value], i) =>
         draw(`${label}: ${brl(Number(value))}`, 398, y - 14 - i * 13, 9, bold, 160),
       );
+    if (index === 1 && condominioRetido)
+      draw("Condomínio retido para pagar o boleto", 398, y - 28, 8, font, 160);
+    if (index === 2 && model.condominio > 0) {
+      draw(
+        condominioRetido ? "Condomínio: pagar o boleto" : "Condomínio: repasse ao proprietário",
+        398,
+        y - 67,
+        8,
+        font,
+        160,
+      );
+      if (condominioRetido)
+        draw(`Valor retido: ${brl(condominioRetido)}`, 398, y - 79, 8, bold, 160);
+    }
     if (index === 2 && (model.ajustesInquilino.length || model.ajustesProprietario.length)) {
       const owner = Math.round((model.ajusteRepassado + model.ajusteProprietario) * 100) / 100;
       draw(

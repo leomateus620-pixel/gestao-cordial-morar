@@ -518,7 +518,7 @@ async function loadFull(sb: InspectionClient, id: string): Promise<InspectionDat
     sb.rpc("inspection_snapshot", { p_id: id }),
     sb
       .from("inspection_documents" as never)
-      .select("id, version, byte_size, created_at, created_by")
+      .select("id, version, byte_size, created_at, created_by, origin, external_file_name, external_inspected_on")
       .eq("inspection_id", id)
       .order("version"),
     sb
@@ -1217,21 +1217,22 @@ export const reopenInspection = createServerFn({ method: "POST" })
 export const signInspectionDocument = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ inspectionId: uuid, version: z.number().int().min(1) }).parse(d),
+    z.object({ inspectionId: uuid, version: z.number().int().min(1), download: z.boolean().optional() }).parse(d),
   )
   .handler(async ({ data, context }) => {
     const sb = context.supabase as any;
     const { data: doc, error } = await sb
       .from("inspection_documents")
-      .select("storage_path")
+      .select("storage_path,origin,external_file_name")
       .eq("inspection_id", data.inspectionId)
       .eq("version", data.version)
       .maybeSingle();
     fail(error);
     if (!doc) throw new Error("Versão do laudo não encontrada.");
     const { data: s, error: se } = await sb.storage
-      .from(INSPECTION_BUCKET)
-      .createSignedUrl(doc.storage_path, 600);
+      .from(doc.origin === "externo" ? "rental-documents" : INSPECTION_BUCKET)
+      .createSignedUrl(doc.storage_path, doc.origin === "externo" ? 120 : 600,
+        data.download ? { download: doc.external_file_name ?? true } : undefined);
     fail(se);
     return { url: s.signedUrl as string };
   });

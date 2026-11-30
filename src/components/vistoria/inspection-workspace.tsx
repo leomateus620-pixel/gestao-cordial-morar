@@ -83,6 +83,7 @@ import { NotesBlock } from "./notes-editor";
 import { useTranscriptionRunner } from "@/lib/vistoria/use-inspection";
 import type { NoteRow } from "@/lib/vistoria/types";
 type Runner = ReturnType<typeof useTranscriptionRunner>;
+import { ExternalInspectionTerm } from "@/components/alugueis/RentalExternalInspection";
 import { PhotosBlock } from "./photos";
 import { RoomIcon, roomKindFromName } from "./room-icon";
 type Saver = ReturnType<typeof useSaver>;
@@ -187,6 +188,7 @@ export function VistoriaWorkspace({
     );
 
   const insp = data.inspection;
+  const external = data.documents.find(d => d.version === insp.current_version && d.origin === "externo");
   const readOnly = insp.status === "concluida";
   const prog = progress(data.rooms, data.items);
   const snap = insp.property_snapshot ?? {};
@@ -231,7 +233,7 @@ export function VistoriaWorkspace({
               STATUS_TONE[insp.status as InspectionStatus],
             )}
           >
-            {STATUS_LABEL[insp.status as InspectionStatus]}
+            {external ? "Termo anexado" : STATUS_LABEL[insp.status as InspectionStatus]}
           </span>
         </div>
         <p className="ml-11 text-xs font-medium text-primary">
@@ -339,7 +341,15 @@ export function VistoriaWorkspace({
         />
       </div>
       {tab === "dados" && <DataTab data={data} readOnly={readOnly} saver={saver} />}
-      {tab === "revisao" && (
+      {tab === "revisao" && external && (
+        <ExternalInspectionTerm term={{
+          inspectionId: insp.id, version: external.version,
+          fileName: external.external_file_name ?? "Termo de vistoria.pdf",
+          inspectedOn: external.external_inspected_on ?? null,
+          registeredAt: external.created_at, available: !data.cacheMode,
+        }} />
+      )}
+      {tab === "revisao" && !external && (
         <ReviewTab
           data={data}
           pending={pending}

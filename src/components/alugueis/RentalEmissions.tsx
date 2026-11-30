@@ -243,6 +243,7 @@ export function RentalEmissions({
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const receiptInFlight = useRef(false);
   const unfinished = useRef<{
     inputKey: string;
     filePath: string;
@@ -328,7 +329,8 @@ export function RentalEmissions({
   const nf = notes.find((row) => row.status === "emitida" || row.status === "teste_ok");
   const nfBusy = notes.some((row) => row.status === "processando");
   async function saveReceipt(input: ReceiptInput, proofs: Record<string, File> = {}) {
-    if (busy) return;
+    if (receiptInFlight.current) return;
+    receiptInFlight.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -376,6 +378,7 @@ export function RentalEmissions({
         }));
         const clean: ReceiptInput = {
           ...input,
+          condominioDestino: input.condominioDestino ?? "repassar",
           ajustesInquilino: tenantAdj,
           ajustesProprietario: ownerAdj,
         };
@@ -442,6 +445,7 @@ export function RentalEmissions({
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível emitir o recibo.");
     } finally {
+      receiptInFlight.current = false;
       setBusy(false);
     }
   }

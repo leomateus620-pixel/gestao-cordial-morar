@@ -1,8 +1,10 @@
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSession } from "@/lib/auth-mock";
+import { inspectionKey } from "@/lib/vistoria/use-inspection";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { ClipboardCheck, FileCheck2, ShieldCheck } from "lucide-react";
+import { ClipboardCheck, FileCheck2, Paperclip, ShieldCheck } from "lucide-react";
 import { startRentalInspection } from "@/lib/vistoria/vistoria.functions";
 import { Button } from "@/components/ui/button";
 import { getContractEntryInspectionState } from "@/lib/rentals/rentals.functions";
@@ -11,6 +13,7 @@ import {
   exitInspectionAction,
   type RentalInspectionKind,
 } from "@/lib/rentals/entry-inspection";
+import { ExternalInspectionTerm, RentalExternalInspectionDialog } from "./RentalExternalInspection";
 import { STATUS_LABEL, type InspectionStatus } from "@/lib/vistoria/model";
 
 /**
@@ -24,10 +27,12 @@ export function RentalEntryInspection({
   kind = "entrada",
   returnToForm = false,
   preventStart = false,
+  rentalLabel,
 }: {
   contractId: string | null;
   returnToForm?: boolean;
   preventStart?: boolean;
+  rentalLabel?: string;
   sectionId: string;
   kind?: RentalInspectionKind;
 }) {
@@ -35,9 +40,13 @@ export function RentalEntryInspection({
   const navigate = useNavigate();
   const start = useServerFn(startRentalInspection);
   const cache = useQueryClient();
+  const session = useSession();
   const inFlight = useRef(false);
+  const attachmentButton = useRef<HTMLButtonElement>(null);
+  const card = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showAttachment, setShowAttachment] = useState(false);
   const [suggestRooms, setSuggestRooms] = useState(true);
   const query = useQuery({
     queryKey: ["rental-entry-inspection", contractId],
@@ -75,6 +84,19 @@ export function RentalEntryInspection({
 
   const status = isExit ? state?.exitInspectionStatus : state?.existingInspectionStatus;
   const hasDoc = isExit ? state?.exitHasDocument : state?.entryHasDocument;
+  const external = isExit ? state?.exitExternalTerm : state?.entryExternalTerm;
+  const target = isExit ? state?.exitImport : state?.entryImport;
+  const attachmentBlocked = !contractId
+    ? "No Checklist do contrato, use Confirmar e salvar contrato. Depois volte a Vistorias."
+    : preventStart
+      ? "Use Salvar alterações e depois confira a revisão atual no Checklist do contrato."
+      : !state?.unlocked
+        ? "No Checklist do contrato, use Marcar como conferido no documento da revisão atual."
+        : isExit && !state.exitUnlocked
+          ? "Conclua ou confira o termo de entrada para liberar a saída."
+          : target?.finalized
+            ? "Já existe um termo registrado. Consulte a versão ativa e procure a administração para corrigir o vínculo."
+            : null;
   const statusLabel =
     status && Object.prototype.hasOwnProperty.call(STATUS_LABEL, status)
       ? STATUS_LABEL[status as InspectionStatus]
@@ -88,6 +110,8 @@ export function RentalEntryInspection({
 
   return (
     <section
+      ref={card}
+      tabIndex={-1}
       id={sectionId}
       data-rental-section={`vistoria-${kind}`}
       className="scroll-mt-16 rounded-[1.35rem] border border-foreground/[0.07] bg-card/60 p-4 shadow-sm sm:p-5"
@@ -109,9 +133,8 @@ export function RentalEntryInspection({
 
       {!contractId ? (
         <p className="text-sm text-muted-foreground">
-          {isExit
-            ? "Conclua a entrada com o termo registrado para iniciar a saída."
-            : "Confirme e salve o contrato para iniciar a vistoria."}
+          {attachmentBlocked}
+          {isExit && " Depois, conclua ou confira o termo de entrada."}
         </p>
       ) : query.isLoading ? (
         <div
@@ -124,7 +147,24 @@ export function RentalEntryInspection({
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
-          {action?.kind === "open" && (
+          {external && <ExternalInspectionTerm term={external} />}
+          {external && target?.fieldRecord && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="min-h-11"
+              onClick={() =>
+                void navigate({
+                  to: "/vistorias/$vistoriaId",
+                  params: { vistoriaId: external.inspectionId },
+                  search: { formulario: returnToForm ? true : undefined },
+                })
+              }
+            >
+              Ver registros da vistoria
+            </Button>
+          )}
+          {action?.kind === "open" && !external && (
             <>
               <button
                 type="button"
@@ -206,13 +246,52 @@ export function RentalEntryInspection({
               Salve os dados e confira a versão atual para iniciar a vistoria.
             </p>
           )}
-          {action?.kind === "blocked" && (
+          {!external && (
+            <Button
+              ref={attachmentButton}
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              disabled={Boolean(attachmentBlocked) || busy}
+              onClick={() => setShowAttachment(true)}
+            >
+              <Paperclip />{" "}
+              {target && !target.finalized ? "Usar PDF existente" : "Anexar termo existente (PDF)"}
+            </Button>
+          )}
+          {!external && attachmentBlocked && (
+            <p className="w-full text-xs text-muted-foreground">{attachmentBlocked}</p>
+          )}
+          {!external && !attachmentBlocked && action?.kind === "blocked" && (
             <p className="flex min-w-0 items-start gap-2 rounded-2xl border border-dashed border-foreground/12 px-3.5 py-3 text-xs font-medium leading-5 text-foreground/55">
               <ShieldCheck className="mt-0.5 size-4 shrink-0" />
               {action.reason}
             </p>
           )}
         </div>
+      )}
+      {showAttachment && state && (
+        <RentalExternalInspectionDialog
+          state={state}
+          kind={kind}
+          rentalLabel={rentalLabel}
+          onClose={() => {
+            setShowAttachment(false);
+            requestAnimationFrame(() => attachmentButton.current?.focus());
+          }}
+          onRegistered={async () => {
+            const fresh = await query.refetch({ throwOnError: true });
+            const term = isExit ? fresh.data?.exitExternalTerm : fresh.data?.entryExternalTerm;
+            if (!term?.available)
+              throw new Error("O termo ainda não pôde ser consultado. Tente novamente.");
+            setShowAttachment(false);
+            requestAnimationFrame(() => card.current?.focus());
+            void cache.invalidateQueries({ queryKey: ["inspections", session?.id] });
+            void cache.invalidateQueries({
+              queryKey: inspectionKey(term.inspectionId, session?.id),
+            });
+          }}
+        />
       )}
     </section>
   );

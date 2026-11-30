@@ -15,6 +15,8 @@ import {
   type EntryInspectionMissing,
 } from "./entry-inspection";
 
+import type { ExternalInspectionDocument } from "./external-inspection";
+
 type Client = SupabaseClient<Database>;
 
 export async function assertRentalWorkflowAccess(supabase: Client, id: string, draft = false) {
@@ -40,9 +42,23 @@ export async function readRentalDataRevision(supabase: Client, id: string): Prom
   return typeof data === "string" ? data : null;
 }
 
+type InspectionImportTarget = {
+  id: string;
+  revision: number;
+  agency: string;
+  finalized: boolean;
+  fieldRecord: boolean;
+};
+
 export type ContractEntryInspectionState = {
   contractId: string;
   rentalPropertyId: string;
+  contractRevision: string | null;
+  rentalLabel: string;
+  entryImport: InspectionImportTarget | null;
+  exitImport: InspectionImportTarget | null;
+  entryExternalTerm: ExternalInspectionDocument | null;
+  exitExternalTerm: ExternalInspectionDocument | null;
   brand: "cordial" | "morar" | "ambas";
   modelBrand: "cordial" | "morar" | undefined;
   unlocked: boolean;
@@ -84,7 +100,7 @@ export async function loadContractEntryInspectionState(
       .eq("contract_id", contractId),
     supabase
       .from("inspections")
-      .select("id,status,rental_kind,current_version")
+      .select("id,status,rental_kind,current_version,revision,agency,inspected_at")
       .eq("rental_contract_id", contractId)
       .in("rental_kind", ["entrada", "saida"])
       .order("created_at"),
@@ -107,16 +123,41 @@ export async function loadContractEntryInspectionState(
   const exit = rows.find((r) => r.rental_kind === "saida");
   const ids = [existing?.id, exit?.id].filter(Boolean) as string[];
   const withDoc = new Set<string>();
+  const external = new Map<string, ExternalInspectionDocument>();
   if (ids.length) {
     const { data: docs, error: docErr } = await supabase
       .from("inspection_documents")
-      .select("inspection_id,version")
+      .select(
+        "inspection_id,version,origin,external_file_name,external_inspected_on,storage_path,created_at" as "inspection_id,version,storage_path,created_at",
+      )
       .in("inspection_id", ids);
     if (docErr) throw new Error(docErr.message);
-    for (const d of docs ?? []) {
-      if (rows.some((row) => row.id === d.inspection_id && row.current_version === d.version))
-        withDoc.add(d.inspection_id);
-    }
+    await Promise.all(
+      (docs ?? []).map(async (d) => {
+        if (!rows.some((row) => row.id === d.inspection_id && row.current_version === d.version))
+          return;
+        const doc = d as typeof d & {
+          origin: string;
+          external_file_name: string;
+          external_inspected_on: string | null;
+        };
+        if (doc.origin === "externo") {
+          const { data: available } = await supabase.storage
+            .from("rental-documents")
+            .exists(doc.storage_path);
+          external.set(doc.inspection_id, {
+            inspectionId: doc.inspection_id,
+            version: doc.version,
+            fileName: doc.external_file_name,
+            inspectedOn: doc.external_inspected_on,
+            registeredAt: doc.created_at,
+            available: !!available,
+          });
+          if (!available) return;
+        }
+        withDoc.add(doc.inspection_id);
+      }),
+    );
   }
   let entryRooms: { name: string; kind: string }[] = [];
   if (existing) {
@@ -135,8 +176,24 @@ export async function loadContractEntryInspectionState(
     hasDocument: entryHasDocument,
   });
 
+  const importTarget = (row: typeof existing): InspectionImportTarget | null =>
+    row
+      ? {
+          id: row.id,
+          revision: row.revision,
+          agency: row.agency,
+          finalized: row.status === "concluida" || row.current_version > 0,
+          fieldRecord: row.inspected_at !== null,
+        }
+      : null;
   return {
     contractId,
+    contractRevision: revision,
+    rentalLabel: `Locação ${contractId.slice(0, 8)}`,
+    entryImport: importTarget(existing),
+    exitImport: importTarget(exit),
+    entryExternalTerm: existing ? (external.get(existing.id) ?? null) : null,
+    exitExternalTerm: exit ? (external.get(exit.id) ?? null) : null,
     rentalPropertyId: String(contract.property_id),
     brand: contract.brand,
     modelBrand: (

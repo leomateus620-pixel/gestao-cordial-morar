@@ -1,5 +1,5 @@
 import { RentProportionalPanel } from "./RentProportionalPanel";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Calculator, Loader2, Paperclip, Plus, ReceiptText, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import {
   type RecurringAdjustment,
   type TenantAdjustment,
 } from "@/lib/rentals/receipt-model";
+import { CONDOMINIO_DESTINOS } from "@/lib/rentals/condo-destination";
 import { COMPROVANTE_MAX_BYTES } from "@/lib/rentals/receipt-registration";
 import {
   RECEIPT_ADJUSTMENT_PRESETS,
@@ -159,15 +160,10 @@ function Section({
 }: {
   title: string;
   subtitle?: string;
-  tone?: "default" | "tenant" | "owner";
+  tone?: "default" | "tenant";
   children: ReactNode;
 }) {
-  const toneClass =
-    tone === "tenant"
-      ? "border-l-4 border-primary/60 bg-primary/5"
-      : tone === "owner"
-        ? "border-l-4 border-accent-foreground/40 bg-accent/40"
-        : "bg-muted/30";
+  const toneClass = tone === "tenant" ? "border-l-4 border-primary/60 bg-primary/5" : "bg-muted/30";
   return (
     <fieldset className={`space-y-3 rounded-xl border border-border p-3 ${toneClass}`}>
       <legend className="px-1 text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
@@ -196,6 +192,7 @@ export function ReceiptModal({
   pending: boolean;
   error: string | null;
 }) {
+  const destinationGroup = useId();
   const [input, setInput] = useState(() => defaultReceiptInput(contract, competencia, recurring));
   const [proofs, setProofs] = useState<Record<string, File>>({});
   const deactivate = useServerFn(deactivateContractAdjustment);
@@ -321,21 +318,33 @@ export function ReceiptModal({
     const { base, adjustments, rentNote } = receiptViaRows(previewSource, via);
     return [...base, ...adjustments].map(([label, value], i): [string, number, string?] => [
       label,
-      label === "Honorários" ? -value : value,
+      value,
       i === 0 ? rentNote : undefined,
     ]);
   };
   const pagarLines = viaLines(0);
   const receberLines = viaLines(1);
   const negative = liveTotals && (liveTotals.totalPagar < 0 || liveTotals.totalReceber < 0);
+  const retained = liveTotals?.condominioRetido ?? 0;
+  const retentionNote = retained
+    ? `${brlCents(retained)} ficam na imobiliária para pagamento do boleto`
+    : "";
+  const ownerDiscount =
+    ownerAdj.reduce(
+      (sum, a) =>
+        a.tipo === "desconto" && Number.isFinite(a.valor) ? sum + Math.round(a.valor * 100) : sum,
+      0,
+    ) / 100;
   const Summary = ({
     title,
     lines,
     total,
+    note,
   }: {
     title: string;
     lines: [string, number, string?][];
     total?: number;
+    note?: string;
   }) => (
     <div className="rounded-xl border border-border bg-background p-3">
       <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
@@ -362,6 +371,11 @@ export function ReceiptModal({
         <span>Total</span>
         <span className="font-mono tabular-nums text-primary">{brlCents(total ?? 0)}</span>
       </p>
+      {note && (
+        <p className="mt-2 rounded-md bg-muted/40 px-2 py-1.5 text-xs text-muted-foreground">
+          {note}
+        </p>
+      )}
     </div>
   );
   return (
@@ -447,7 +461,39 @@ export function ReceiptModal({
                   Aparece ao lado do valor do aluguel em todas as vias do recibo.
                 </span>
               </label>
-              {money("condominio", "Condomínio")}
+              <div className="min-w-0 space-y-2 sm:col-span-2">
+                {money("condominio", "Condomínio")}
+                {v("condominio") > 0 && (
+                  <fieldset className="min-w-0 space-y-1.5">
+                    <legend className="text-xs font-semibold">Destino do condomínio</legend>
+                    <div className="grid gap-1 rounded-lg border bg-background p-1 sm:grid-cols-2">
+                      {CONDOMINIO_DESTINOS.map((destination) => (
+                        <label
+                          key={destination}
+                          className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 text-xs font-medium has-[:checked]:bg-primary/10 has-[:checked]:text-primary focus-within:outline focus-within:outline-2 focus-within:outline-primary"
+                        >
+                          <input
+                            type="radio"
+                            name={destinationGroup}
+                            className="size-4 shrink-0 accent-primary"
+                            checked={(input.condominioDestino ?? "repassar") === destination}
+                            onChange={() => edit("condominioDestino", destination)}
+                          />
+                          {destination === "repassar"
+                            ? "Repassar ao proprietário"
+                            : "Reter para pagar o boleto"}
+                        </label>
+                      ))}
+                    </div>
+                    <p className="text-xs text-muted-foreground">O total do locatário não muda.</p>
+                    {retentionNote && (
+                      <p className="text-xs font-medium" role="status">
+                        {retentionNote}
+                      </p>
+                    )}
+                  </fieldset>
+                )}
+              </div>
               {money("iptu", "IPTU")}
               <label className="block space-y-1 text-xs font-semibold">
                 IPTU parcela (x/y)
@@ -517,7 +563,7 @@ export function ReceiptModal({
                     </Button>
                   </div>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-[8rem_1fr_9rem]">
+                <div className="grid gap-3 sm:grid-cols-[7rem_minmax(0,1fr)_8rem]">
                   <KindSelect
                     label={`Tipo do ajuste ${i + 1}`}
                     value={a.tipo}
@@ -609,17 +655,30 @@ export function ReceiptModal({
           <Section title="Desconto da administração">
             <div className="grid gap-3 sm:grid-cols-2">{money("honorarios", "Honorários")}</div>
           </Section>
-          <Section
-            title="Descontos só do proprietário (não aparecem para o inquilino)"
-            tone="owner"
+          <section
+            aria-labelledby="receipt-owner-adjustments"
+            className="min-w-0 space-y-3 rounded-xl border border-border bg-background p-3.5"
           >
-            <p className="rounded-md border border-border bg-background px-3 py-2 text-xs">
-              Use apenas para despesas descontadas do repasse (ex.: reparo). Para descontos que o
-              inquilino recebe, use a seção do inquilino.
+            <header className="flex flex-wrap items-start justify-between gap-2 border-l-2 border-primary pl-2.5">
+              <div className="space-y-1.5">
+                <h3 id="receipt-owner-adjustments" className="text-sm font-bold">
+                  Descontos do proprietário
+                </h3>
+                <span className="inline-block rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  Não aparece para o locatário
+                </span>
+              </div>
+              <div className="ml-auto text-right">
+                <p className="text-xs text-muted-foreground">Subtotal dos descontos</p>
+                <p className="text-sm font-semibold tabular-nums">{brlCents(ownerDiscount)}</p>
+              </div>
+            </header>
+            <p className="text-xs text-muted-foreground">
+              Use para despesas abatidas só do repasse, como reparos.
             </p>
             {ownerAdj.length === 0 && (
-              <p className="text-xs text-muted-foreground">
-                Nenhum. Só aparece na via do locador e da imobiliária.
+              <p className="rounded-lg bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                Nenhum desconto do proprietário
               </p>
             )}
             {ownerAdj.map((a, i) => (
@@ -628,7 +687,9 @@ export function ReceiptModal({
                 className="space-y-3 rounded-lg border border-border bg-background p-3"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold">Item {i + 1}</span>
+                  <span className="text-xs font-semibold">
+                    {a.tipo === "desconto" ? "− Desconto" : "+ Acréscimo"}
+                  </span>
                   <Button
                     type="button"
                     variant="ghost"
@@ -642,7 +703,7 @@ export function ReceiptModal({
                     <Trash2 className="size-4" /> Remover
                   </Button>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-[8rem_1fr_9rem]">
+                <div className="grid gap-3 sm:grid-cols-[7rem_minmax(0,1fr)_8rem]">
                   <KindSelect
                     label={`Tipo do item do proprietário ${i + 1}`}
                     value={a.tipo}
@@ -699,7 +760,7 @@ export function ReceiptModal({
                     type="file"
                     accept="application/pdf,image/jpeg,image/png"
                     aria-label={`Comprovante do item ${i + 1}`}
-                    className="text-xs"
+                    className="min-w-0 max-w-full text-xs"
                     onChange={(e) => {
                       const file = e.target.files?.[0];
                       setProofs(({ [a.id]: _old, ...rest }) =>
@@ -713,22 +774,35 @@ export function ReceiptModal({
                 </label>
               </div>
             ))}
-            <Chips side="proprietario" full={ownerAdj.length >= MAX_ADJUSTMENTS_PER_SIDE} />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={ownerAdj.length >= MAX_ADJUSTMENTS_PER_SIDE}
-              onClick={() =>
-                setOwner([
-                  ...ownerAdj,
-                  { id: newId(), tipo: "desconto", descricao: "", valor: NaN },
-                ])
-              }
-            >
-              <Plus /> Adicionar desconto só do proprietário
-            </Button>
-          </Section>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                disabled={ownerAdj.length >= MAX_ADJUSTMENTS_PER_SIDE}
+                onClick={() =>
+                  setOwner([
+                    ...ownerAdj,
+                    { id: newId(), tipo: "desconto", descricao: "", valor: NaN },
+                  ])
+                }
+              >
+                <Plus /> Adicionar desconto
+              </Button>
+              {RECEIPT_ADJUSTMENT_PRESETS.filter((p) => p.side === "proprietario").map((p) => (
+                <Button
+                  key={p.id}
+                  type="button"
+                  variant="ghost"
+                  className="min-h-11 text-xs"
+                  disabled={ownerAdj.length >= MAX_ADJUSTMENTS_PER_SIDE}
+                  onClick={() => addPreset(p)}
+                >
+                  <Plus /> {p.label}
+                </Button>
+              ))}
+            </div>
+          </section>
           <Section title="Dados do recibo">
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block space-y-1 text-xs font-semibold">
@@ -749,12 +823,13 @@ export function ReceiptModal({
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <Summary
-                title="Via do locatário · Total a pagar"
+                title="Locatário paga"
                 lines={pagarLines}
                 total={totals?.totalPagar ?? liveTotals?.totalPagar}
               />
               <Summary
-                title="Via do proprietário · Total a receber"
+                title="Proprietário recebe"
+                note={retentionNote || undefined}
                 lines={receberLines}
                 total={totals?.totalReceber ?? liveTotals?.totalReceber}
               />

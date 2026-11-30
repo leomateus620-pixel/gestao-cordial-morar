@@ -977,6 +977,7 @@ export function RentalExpandedDetails({
                 key={`${contract.id}-entrada`}
                 contractId={contract.id}
                 sectionId={sectionId("vistoria-entrada")}
+                rentalLabel={contract.property.apelido}
                 preventStart={
                   !!template &&
                   JSON.stringify(template) !== JSON.stringify(contract.templateOptions ?? {})
@@ -988,6 +989,11 @@ export function RentalExpandedDetails({
                 contractId={contract.id}
                 kind="saida"
                 sectionId={sectionId("vistoria-saida")}
+                rentalLabel={contract.property.apelido}
+                preventStart={
+                  !!template &&
+                  JSON.stringify(template) !== JSON.stringify(contract.templateOptions ?? {})
+                }
               />
 
               <RentalDocuments contractId={contract.id} sectionId={sectionId("documentos")} />
