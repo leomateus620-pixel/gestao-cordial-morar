@@ -18,6 +18,7 @@ export function selectFeatured(input: {
   limit?: number;
   /** Vagas reservadas por finalidade entre os recentes (0 = sem preferência). */
   mix?: { venda: number; aluguel: number };
+  manual?: boolean;
 }): PublicProperty[] {
   const limit = input.limit ?? HOME_FEATURED_LIMIT;
   const out: PublicProperty[] = [];
@@ -30,6 +31,7 @@ export function selectFeatured(input: {
   if (input.mode === "editorial") {
     const byId = new Map(input.editorial.map((p) => [p.id, p]));
     for (const id of input.editorialIds.slice(0, limit)) push(byId.get(id));
+    if (input.manual) return out;
   }
   const mix = input.mix ?? { venda: 0, aluguel: 0 };
   for (const op of ["venda", "aluguel"] as const) {

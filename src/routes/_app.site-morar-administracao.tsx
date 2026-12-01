@@ -1,10 +1,9 @@
-import { SiteGoogleSettings } from "@/components/site-admin/SiteGoogleSettings";
+import { SiteSettingsHistory } from "@/components/site-admin/SiteSettingsHistory";
 import { ShowcaseManager } from "@/components/cordial-site/ShowcaseManager";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { RequireModuleAccess } from "@/components/auth/RequireModuleAccess";
 import { useSession } from "@/lib/auth-mock";
 import { isAdminUser } from "@/lib/access-control";
 import {
@@ -13,27 +12,18 @@ import {
   saveSiteContent,
   triageSiteLead,
 } from "@/lib/morar-site/admin.functions";
-import type { SiteSettings } from "@/lib/cordial-site/contract";
 import { MorarSiteInventoryPanel } from "@/components/imoveis/MorarSiteInventoryPanel";
 
 export const Route = createFileRoute("/_app/site-morar-administracao")({
-  head: () => ({
-    meta: [
-      { title: "Site público Morar — Gestão" },
-      { name: "robots", content: "noindex, nofollow" },
-    ],
-  }),
-  component: () => (
-    <RequireModuleAccess module="configuracoes">
-      <Page />
-    </RequireModuleAccess>
-  ),
+  beforeLoad: () => {
+    throw redirect({ to: "/painel-administrativo", search: { contexto: "morar", area: "operacao" } });
+  },
 });
 const input = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
 const button =
   "rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50";
 type Snapshot = Awaited<ReturnType<typeof adminSiteSnapshot>>;
-function Page() {
+export function MorarSiteOperations() {
   const session = useSession();
   const load = useServerFn(adminSiteSnapshot);
   const qc = useQueryClient();
@@ -49,22 +39,10 @@ function Page() {
   if (!isAdminUser(session)) return <p>Acesso restrito à administração da Morar.</p>;
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold">Site público Morar</h1>
-          <p className="text-sm text-muted-foreground">
-            Publicação própria, conteúdo e contatos recebidos.
-          </p>
-        </div>
-        <Link to="/site-morar" className={button}>
-          Ver site
-        </Link>
-      </div>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Seções do site">
         {[
           ["publicacoes", "Publicação de imóveis"],
           ["inventario", "Inventário e ativação"],
-          ["configuracoes", "Identidade e contatos"],
           ["vitrine", "Vitrine semanal"],
           ["conteudo", "Páginas e notícias"],
           ["contatos", "Contatos recebidos"],
@@ -136,13 +114,6 @@ function Page() {
                 </div>
               </>
             )}
-            {tab === "configuracoes" && (
-              <SettingsForm
-                current={query.data.settings}
-                heroOptions={query.data.heroOptions}
-                onSaved={refresh}
-              />
-            )}
             {tab === "vitrine" && <ShowcaseManager brand="morar" />}
             {tab === "inventario" && <MorarSiteInventoryPanel onSaved={refresh} />}
             {tab === "conteudo" && <ContentEditor pages={query.data.pages} onSaved={refresh} />}
@@ -161,7 +132,8 @@ function Page() {
             )}
             {tab === "historico" && (
               <div className="space-y-3">
-                {query.data.audit.map((a) => (
+                <SiteSettingsHistory brand="morar" />
+                {query.data.audit.filter((entry) => entry.entity !== "morar_site_settings").map((a) => (
                   <div key={a.id} className="rounded-lg border p-3 text-sm">
                     <time>{new Date(a.created_at).toLocaleString("pt-BR")}</time> · {a.entity} ·{" "}
                     {a.action}
@@ -298,150 +270,7 @@ function Publication({
     </section>
   );
 }
-function SettingsForm({
-  current,
-  heroOptions,
-  onSaved,
-}: {
-  current: SiteSettings;
-  heroOptions: Snapshot["heroOptions"];
-  onSaved: () => Promise<unknown>;
-}) {
-  const [values, setValues] = useState(current);
-  const [message, setMessage] = useState("");
-  const [pending, setPending] = useState(false);
-  const save = useServerFn(saveSiteContent);
-  return (
-    <form
-      className="grid max-w-4xl gap-5 md:grid-cols-2"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        setPending(true);
-        setMessage("");
-        try {
-          await save({ data: { kind: "settings", content: values } });
-          await onSaved();
-          setMessage("Configurações salvas.");
-        } catch {
-          setMessage("Confira os campos. As configurações não foram salvas.");
-        } finally {
-          setPending(false);
-        }
-      }}
-    >
-      <label className="text-sm md:col-span-2">
-        Fotografia principal da página inicial
-        <select
-          className={input}
-          value={values.heroPropertyId ?? ""}
-          onChange={(e) => setValues((v) => ({ ...v, heroPropertyId: e.target.value || null }))}
-        >
-          <option value="">Automática: capa do primeiro destaque elegível</option>
-          {values.heroPropertyId &&
-            !heroOptions.some((p) => p.public_id === values.heroPropertyId) && (
-              <option value={values.heroPropertyId}>
-                Seleção anterior indisponível — será usado o destaque elegível
-              </option>
-            )}
-          {heroOptions.map((p) => (
-            <option key={p.public_id} value={p.public_id}>
-              Ref. {p.public_reference} · {p.tipo} ·{" "}
-              {[p.bairro, p.cidade].filter(Boolean).join(", ")}
-            </option>
-          ))}
-        </select>
-        <span className="mt-1 block text-xs text-muted-foreground">
-          A capa e a marca-d’água serão as gerenciadas no Gestão. Imóveis retirados não continuam
-          como fotografia principal.
-        </span>
-      </label>
-      {[
-        ["brand", "Nome da marca"],
-        ["tagline", "Assinatura"],
-        ["phone", "Telefone"],
-        ["whatsapp", "WhatsApp com país e DDD (somente números)"],
-        ["email", "E-mail"],
-        ["address", "Endereço da empresa"],
-        ["hours", "Horários"],
-        ["creci", "CRECI"],
-      ].map(([k, label]) => (
-        <label key={k} className="text-sm">
-          {label}
-          <input
-            className={input}
-            value={String(values[k as keyof SiteSettings] ?? "")}
-            onChange={(e) => setValues((v) => ({ ...v, [k]: e.target.value }))}
-          />
-        </label>
-      ))}
-      {[
-        ["about", "Apresentação institucional"],
-        ["privacy", "Política de privacidade aprovada"],
-      ].map(([k, label]) => (
-        <label key={k} className="text-sm md:col-span-2">
-          {label}
-          <textarea
-            className={input}
-            rows={6}
-            value={String(values[k as keyof SiteSettings])}
-            onChange={(e) => setValues((v) => ({ ...v, [k]: e.target.value }))}
-          />
-        </label>
-      ))}
-      <SiteGoogleSettings brand="morar" values={values} setValues={setValues} options={heroOptions} />
-      <fieldset className="space-y-3 md:col-span-2">
-        <legend className="text-sm font-semibold">Links de financiamento aprovados</legend>
-        {values.links.map((link, i) => (
-          <div className="flex flex-wrap gap-2" key={i}>
-            <input
-              aria-label={`Título do link ${i + 1}`}
-              className={input}
-              value={link.label}
-              onChange={(e) =>
-                setValues((v) => ({
-                  ...v,
-                  links: v.links.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)),
-                }))
-              }
-            />
-            <input
-              aria-label={`URL do link ${i + 1}`}
-              className={input}
-              type="url"
-              value={link.url}
-              onChange={(e) =>
-                setValues((v) => ({
-                  ...v,
-                  links: v.links.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)),
-                }))
-              }
-            />
-            <button
-              type="button"
-              onClick={() => setValues((v) => ({ ...v, links: v.links.filter((_, j) => j !== i) }))}
-            >
-              Remover link
-            </button>
-          </div>
-        ))}
-        <button
-          type="button"
-          className={button}
-          disabled={values.links.length >= 12}
-          onClick={() => setValues((v) => ({ ...v, links: [...v.links, { label: "", url: "" }] }))}
-        >
-          Adicionar link
-        </button>
-      </fieldset>
-      <p role="status" className="text-sm md:col-span-2">
-        {message}
-      </p>
-      <button className={button} disabled={pending}>
-        Salvar configurações
-      </button>
-    </form>
-  );
-}
+
 const blank = {
   slug: "",
   kind: "page" as "page" | "news" | "district",

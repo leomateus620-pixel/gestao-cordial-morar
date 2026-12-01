@@ -890,6 +890,13 @@
       "when": 1796144742219,
       "tag": "0126_property_catalog_registration_order",
       "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1796147404482,
+      "tag": "0127_administrative_site_settings",
+      "breakpoints": true
     }
   ]
 }

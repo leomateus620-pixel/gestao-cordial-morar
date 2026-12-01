@@ -59,6 +59,8 @@ function detailPhotoSizes(tile: number, count: number, brand: SiteBrand) {
 
 export function DetailPage({ property: p }: { property: PublicDetail }) {
   const { settings, canonicalOrigin } = useSite();
+  const visibility = settings.visibility?.detail;
+  const showContact = visibility?.contact !== false;
   const brand = useSiteBrand();
   const config = getSiteBrand(brand);
   const [previewIndex, setPreviewIndex] = useState(0);
@@ -138,7 +140,7 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
     return () => window.removeEventListener("hashchange", restorePhoto);
   }, [p.id, p.images.length, open, goTo]);
   const url = propertyUrl(p, canonicalOrigin ?? previewOrigin ?? "", brand);
-  const whatsapp = propertyWhatsapp(p, settings.whatsapp, url);
+  const whatsapp = showContact ? propertyWhatsapp(p, settings.whatsapp, url) : null;
   return (
     <>
       <div className="cs-container cs-detail-page">
@@ -263,7 +265,7 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
                   <WhatsAppIcon width={18} height={18} /> Conversar
                 </a>
               ) : (
-                <a className="cs-button cs-button-light" href="#fale-sobre-imovel">
+                showContact && <a className="cs-button cs-button-light" href="#fale-sobre-imovel">
                   Ver atendimento
                 </a>
               )}
@@ -417,7 +419,7 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>
-        <div className="cs-detail-layout">
+        <div className={`cs-detail-layout${showContact ? "" : " is-without-contact"}`}>
           <div>
             <div
               className={`cs-detail-title ${brand === "cordial" ? "cs-detail-secondary-title" : ""}`}
@@ -436,7 +438,7 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
               {brand === "morar" && p.address && <p>{p.address}</p>}
               <strong className="cs-detail-price">{priceLabel(p)}</strong>
             </div>
-            <div className="cs-detail-attributes">
+            {visibility?.dimensions !== false && <div className="cs-detail-attributes">
               {[
                 [BedDouble, p.bedrooms, p.bedrooms === 1 ? "Dormitório" : "Dormitórios"],
                 [Bath, p.bathrooms, p.bathrooms === 1 ? "Banheiro" : "Banheiros"],
@@ -452,8 +454,8 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
                   </div>
                 ) : null;
               })}
-            </div>
-            {Object.values(p.areas).some((v) => v != null) && (
+            </div>}
+            {visibility?.dimensions !== false && Object.values(p.areas).some((v) => v != null) && (
               <section className="cs-detail-section">
                 <h2>Espaço para seus planos.</h2>
                 <dl className="cs-area-grid">
@@ -471,7 +473,7 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
             {brand === "cordial" &&
               videos.map((video) => <PropertyVideo key={video.id} video={video} />)}
             <PropertyTour key={p.id} publicId={p.id} available={p.hasTour} />
-            <section className="cs-detail-section">
+            {visibility?.description !== false && <section className="cs-detail-section">
               <p className="cs-eyebrow">Conheça os detalhes</p>
               <h2>Um pouco mais sobre este imóvel.</h2>
               <div className="cs-prose">
@@ -485,8 +487,8 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
                     <p key={i}>{paragraph}</p>
                   ))}
               </div>
-            </section>
-            {(p.features.length > 0 ||
+            </section>}
+            {visibility?.features !== false && (p.features.length > 0 ||
               p.furnished != null ||
               p.financing != null ||
               p.exchange != null) && (
@@ -509,7 +511,7 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
               </section>
             )}
           </div>
-          <aside id="fale-sobre-imovel" className="cs-detail-contact">
+          {showContact && <aside id="fale-sobre-imovel" className="cs-detail-contact">
             <div className="cs-contact-panel">
               <p className="cs-eyebrow">Gostou deste lugar?</p>
               <h2>{p.responsible?.name ?? `Equipe ${config.shortName}`}</h2>
@@ -580,7 +582,7 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
                 </>
               )}
             </div>
-          </aside>
+          </aside>}
         </div>
         {recommendations && recommendations.items.filter((x) => x.id !== p.id).length > 0 && (
           <section className="cs-section">
@@ -602,7 +604,7 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
           </section>
         )}
       </div>
-      <div className="cs-mobile-contact">
+      {showContact && <div className="cs-mobile-contact">
         <strong>{priceLabel(p)}</strong>
         <a
           className="cs-button"
@@ -621,7 +623,7 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
         >
           {whatsapp ? "WhatsApp" : "Atendimento"} <ArrowRight size={18} />
         </a>
-      </div>
+      </div>}
     </>
   );
 }

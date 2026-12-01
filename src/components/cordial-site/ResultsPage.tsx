@@ -1,3 +1,4 @@
+import { siteOrderLabels } from "@/lib/cordial-site/search-settings";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -28,7 +29,7 @@ function SpeculativeScope({ scope }: { scope: string }) {
 import { SearchForm } from "./SearchForm";
 import { searchLabels } from "@/lib/cordial-site/search-labels";
 import { getSiteBrand } from "@/lib/cordial-site/brand";
-import { useSiteBrand } from "@/lib/cordial-site/context";
+import { useSiteBrand, useSite } from "@/lib/cordial-site/context";
 import { SiteLink } from "./SiteShell";
 import {
   readSearchCardOrigin,
@@ -48,6 +49,7 @@ export function ResultsPage({
   hasPrevious?: boolean;
   onRetry?: () => void;
 }) {
+  const { settings } = useSite();
   const brand = useSiteBrand();
   const config = getSiteBrand(brand);
   const compactWidth = brand === "cordial" ? 36 : 40;
@@ -268,10 +270,9 @@ export function ResultsPage({
               value={search.ordem}
               onChange={(e) => change({ ordem: e.target.value as SiteSearch["ordem"] })}
             >
-              <option value="recentes">Publicados recentemente</option>
-              <option value="preco_asc">Menor preço</option>
-              <option value="preco_desc">Maior preço</option>
-              <option value="area_desc">Maior área selecionada</option>
+              {Object.entries(siteOrderLabels).map(([order, label]) => (
+                <option value={order} key={order}>{label}</option>
+              ))}
             </select>
           </label>
           <div className="cs-view-toggle" aria-label="Visualização">
@@ -339,7 +340,9 @@ export function ResultsPage({
           className={`cs-property-grid ${search.visualizacao === "lista" ? "cs-property-list" : ""}`}
         >
           {result.items.map((p, i) => (
-            <PropertyCard property={p} key={p.id} priority={i === 0} sizes={photoSizes} />
+            <PropertyCard property={p} key={p.id} priority={i === 0} sizes={photoSizes}
+              showReference={settings.visibility?.results.reference}
+              showCharacteristics={settings.visibility?.results.characteristics} />
           ))}
         </div>
       ) : !failed ? (

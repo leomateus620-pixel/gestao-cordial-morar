@@ -35,6 +35,7 @@ import { Route as AppImoveisDestaqueRouteImport } from './routes/_app.imoveis-de
 import { Route as AppIntegracoesRouteImport } from './routes/_app.integracoes'
 import { Route as AppMaisRouteImport } from './routes/_app.mais'
 import { Route as AppMarketingRouteImport } from './routes/_app.marketing'
+import { Route as AppPainelAdministrativoRouteImport } from './routes/_app.painel-administrativo'
 import { Route as AppPesquisaSatisfacaoRouteImport } from './routes/_app.pesquisa-satisfacao'
 import { Route as AppRelatoriosRouteImport } from './routes/_app.relatorios'
 import { Route as AppSelecoesRouteImport } from './routes/_app.selecoes'
@@ -259,6 +260,11 @@ const AppMaisRoute = AppMaisRouteImport.update({
 const AppMarketingRoute = AppMarketingRouteImport.update({
   id: '/marketing',
   path: '/marketing',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPainelAdministrativoRoute = AppPainelAdministrativoRouteImport.update({
+  id: '/painel-administrativo',
+  path: '/painel-administrativo',
   getParentRoute: () => AppRoute,
 } as any)
 const AppPesquisaSatisfacaoRoute = AppPesquisaSatisfacaoRouteImport.update({
@@ -799,6 +805,7 @@ export interface FileRoutesByFullPath {
   '/integracoes': typeof AppIntegracoesRoute
   '/mais': typeof AppMaisRoute
   '/marketing': typeof AppMarketingRoute
+  '/painel-administrativo': typeof AppPainelAdministrativoRoute
   '/pesquisa-satisfacao': typeof AppPesquisaSatisfacaoRoute
   '/relatorios': typeof AppRelatoriosRoute
   '/selecoes': typeof AppSelecoesRoute
@@ -917,6 +924,7 @@ export interface FileRoutesByTo {
   '/integracoes': typeof AppIntegracoesRoute
   '/mais': typeof AppMaisRoute
   '/marketing': typeof AppMarketingRoute
+  '/painel-administrativo': typeof AppPainelAdministrativoRoute
   '/pesquisa-satisfacao': typeof AppPesquisaSatisfacaoRoute
   '/relatorios': typeof AppRelatoriosRoute
   '/selecoes': typeof AppSelecoesRoute
@@ -1040,6 +1048,7 @@ export interface FileRoutesById {
   '/_app/integracoes': typeof AppIntegracoesRoute
   '/_app/mais': typeof AppMaisRoute
   '/_app/marketing': typeof AppMarketingRoute
+  '/_app/painel-administrativo': typeof AppPainelAdministrativoRoute
   '/_app/pesquisa-satisfacao': typeof AppPesquisaSatisfacaoRoute
   '/_app/relatorios': typeof AppRelatoriosRoute
   '/_app/selecoes': typeof AppSelecoesRoute
@@ -1165,6 +1174,7 @@ export interface FileRouteTypes {
     | '/integracoes'
     | '/mais'
     | '/marketing'
+    | '/painel-administrativo'
     | '/pesquisa-satisfacao'
     | '/relatorios'
     | '/selecoes'
@@ -1283,6 +1293,7 @@ export interface FileRouteTypes {
     | '/integracoes'
     | '/mais'
     | '/marketing'
+    | '/painel-administrativo'
     | '/pesquisa-satisfacao'
     | '/relatorios'
     | '/selecoes'
@@ -1405,6 +1416,7 @@ export interface FileRouteTypes {
     | '/_app/integracoes'
     | '/_app/mais'
     | '/_app/marketing'
+    | '/_app/painel-administrativo'
     | '/_app/pesquisa-satisfacao'
     | '/_app/relatorios'
     | '/_app/selecoes'
@@ -1747,6 +1759,13 @@ declare module '@tanstack/react-router' {
       path: '/marketing'
       fullPath: '/marketing'
       preLoaderRoute: typeof AppMarketingRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/painel-administrativo': {
+      id: '/_app/painel-administrativo'
+      path: '/painel-administrativo'
+      fullPath: '/painel-administrativo'
+      preLoaderRoute: typeof AppPainelAdministrativoRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/pesquisa-satisfacao': {
@@ -2473,6 +2492,7 @@ interface AppRouteChildren {
   AppIntegracoesRoute: typeof AppIntegracoesRoute
   AppMaisRoute: typeof AppMaisRoute
   AppMarketingRoute: typeof AppMarketingRoute
+  AppPainelAdministrativoRoute: typeof AppPainelAdministrativoRoute
   AppPesquisaSatisfacaoRoute: typeof AppPesquisaSatisfacaoRoute
   AppRelatoriosRoute: typeof AppRelatoriosRoute
   AppSelecoesRoute: typeof AppSelecoesRoute
@@ -2508,6 +2528,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppIntegracoesRoute: AppIntegracoesRoute,
   AppMaisRoute: AppMaisRoute,
   AppMarketingRoute: AppMarketingRoute,
+  AppPainelAdministrativoRoute: AppPainelAdministrativoRoute,
   AppPesquisaSatisfacaoRoute: AppPesquisaSatisfacaoRoute,
   AppRelatoriosRoute: AppRelatoriosRoute,
   AppSelecoesRoute: AppSelecoesRoute,

@@ -153,11 +153,15 @@ export function PropertyCard({
   priority = false,
   sizes,
   placement = "card",
+  showReference = true,
+  showCharacteristics = true,
 }: {
   property: PublicProperty;
   priority?: boolean;
   sizes?: string;
   placement?: "card" | "recommendations";
+  showReference?: boolean;
+  showCharacteristics?: boolean;
 }) {
   const brand = useSiteBrand();
   const config = getSiteBrand(brand);
@@ -234,14 +238,14 @@ export function PropertyCard({
         )}
       </div>
       <div className="cs-card-content">
-        <div className="cs-card-reference">
-          REF. {p.reference}
+        {(showReference || p.featured) && <div className="cs-card-reference">
+          {showReference && <>REF. {p.reference}</>}
           {p.featured && (
             <span>
               {brand === "cordial" ? "Destaque" : "Seleção"} {config.shortName}
             </span>
           )}
-        </div>
+        </div>}
         {brand === "cordial" && <strong className="cs-card-price">{priceLabel(p)}</strong>}
         <h3>
           <SiteLink to={propertyPath(p, brand)} audienceProperty={audienceProperty}>
@@ -252,7 +256,7 @@ export function PropertyCard({
         <p className="cs-card-location">
           {locationLabel({ ...p, district: null }) || "Localização sob consulta"}
         </p>
-        <div className="cs-card-attributes">
+        {showCharacteristics && <div className="cs-card-attributes">
           {p.bedrooms != null && (brand === "morar" || p.bedrooms > 0) && (
             <span>
               <BedDouble size={17} />
@@ -280,7 +284,7 @@ export function PropertyCard({
               <small>{areaLabels[area]}</small>
             </span>
           )}
-        </div>
+        </div>}
         <div className="cs-card-bottom">
           {brand === "morar" && <strong>{priceLabel(p)}</strong>}
           <SiteLink

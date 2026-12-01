@@ -5213,3 +5213,6 @@ body:has(.cs-audience-consent[data-editing]) .cs-analytics-consent:not(.cs-audie
   padding: 0;
   font-size: 14px;
 }
+
+.cs-hx-featured-layout.is-without-districts,
+.cordial-site .cs-detail-layout.is-without-contact { grid-template-columns: minmax(0, 1fr); }

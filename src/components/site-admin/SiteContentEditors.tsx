@@ -1,4 +1,5 @@
-import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { siteOrderLabels } from "@/lib/cordial-site/search-settings";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import type { SiteBanner, SiteSettings } from "@/lib/cordial-site/contract";
 import { bannerStatus } from "@/lib/cordial-site/banners";
 import { autoPropertySeo } from "@/lib/cordial-site/property-slug";
@@ -19,16 +20,15 @@ const btn = "rounded-md border px-3 py-1.5 text-sm disabled:opacity-50";
 const label = (o: PropertyOption) =>
   `REF. ${o.public_reference ?? "—"} · ${o.tipo ?? "Imóvel"} · ${o.bairro ?? ""} · ${o.cidade ?? ""}`;
 
-export function FeaturedMixEditor({ values, setValues }: Props) {
+export function FeaturedMixEditor({ values, setValues }: Pick<Props, "values" | "setValues">) {
   const mix = values.featuredMix;
   const over = mix.venda + mix.aluguel > 5;
   return (
     <fieldset className={box}>
       <legend className={legend}>Destaques por finalidade</legend>
       <p className={small}>
-        A página inicial mostra cinco destaques nas duas marcas. Reserve quantos devem ser de venda
-        e de aluguel; as vagas restantes ficam com os mais recentes com foto. Zero = sem
-        preferência.
+        Na ausência de uma seleção semanal, reserve vagas para venda e aluguel. As demais recebem os
+        imóveis mais recentes com foto.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         {(["venda", "aluguel"] as const).map((op) => (
@@ -199,11 +199,25 @@ export function BannerEditor({ values, setValues }: Omit<Props, "brand" | "optio
   );
 }
 
-export function SearchSettingsEditor({ values, setValues, options }: Props) {
-  const types = useMemo(
-    () => [...new Set(options.map((o) => o.tipo).filter((t): t is string => !!t))].sort(),
-    [options],
-  );
+type AvailableTypes = Record<"venda" | "aluguel", string[]>;
+
+export function SearchSettingsEditor({
+  values,
+  setValues,
+  catalogTypes,
+  typesUnavailable,
+}: Pick<Props, "values" | "setValues"> & {
+  catalogTypes?: AvailableTypes;
+  typesUnavailable: boolean;
+}) {
+  const typesFor = (operation: keyof AvailableTypes, current?: string) =>
+    [
+      ...new Set([
+        ...(catalogTypes?.[operation] ?? []),
+        ...values.searchTypes[operation],
+        ...(current ? [current] : []),
+      ]),
+    ].sort((a, b) => a.localeCompare(b, "pt-BR"));
   const toggle = (op: "venda" | "aluguel", t: string) =>
     setValues((s) => {
       const cur = s.searchTypes[op];
@@ -223,7 +237,7 @@ export function SearchSettingsEditor({ values, setValues, options }: Props) {
       <fieldset className={box}>
         <legend className={legend}>Ordenação padrão</legend>
         <label className="text-sm">
-          Ordem dos resultados ao buscar pela página inicial
+          Ordem inicial dos resultados da busca
           <select
             className={input}
             value={values.searchDefaultOrder}
@@ -234,23 +248,31 @@ export function SearchSettingsEditor({ values, setValues, options }: Props) {
               }))
             }
           >
-            <option value="recentes">Publicados recentemente (padrão)</option>
-            <option value="preco_asc">Menor preço</option>
-            <option value="preco_desc">Maior preço</option>
-            <option value="area_desc">Maior área</option>
+            {Object.entries(siteOrderLabels).map(([order, label]) => (
+              <option value={order} key={order}>
+                {label}
+              </option>
+            ))}
           </select>
         </label>
         <p className={small}>O visitante continua podendo trocar a ordem nos resultados.</p>
       </fieldset>
       <fieldset className={box}>
         <legend className={legend}>Tipos de imóvel por finalidade</legend>
-        <p className={small}>Nenhum marcado = todos os tipos com imóveis publicados.</p>
+        <p className={small}>Sem seleção, a busca oferece todos os tipos com imóveis publicados.</p>
+        {!catalogTypes && (
+          <p className={small} role="status">
+            {typesUnavailable
+              ? "Os tipos publicados estão indisponíveis."
+              : "Consultando tipos publicados…"}
+          </p>
+        )}
         <div className="grid gap-4 md:grid-cols-2">
           {(["venda", "aluguel"] as const).map((op) => (
             <div key={op}>
               <p className="mb-1 text-sm font-medium">{op === "venda" ? "Comprar" : "Alugar"}</p>
               <div className="flex flex-wrap gap-2">
-                {types.map((t) => (
+                {typesFor(op).map((t) => (
                   <label
                     key={t}
                     className="flex items-center gap-1 rounded border px-2 py-1 text-xs"
@@ -265,6 +287,28 @@ export function SearchSettingsEditor({ values, setValues, options }: Props) {
                 ))}
               </div>
             </div>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset className={box}>
+        <legend className={legend}>Faixas de preço do filtro</legend>
+        <p className={small}>
+          Informe os limites em reais em ordem crescente, com um valor por linha.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {(["venda", "aluguel"] as const).map((op) => (
+            <label className="text-sm" key={op}>
+              {op === "venda" ? "Compra" : "Aluguel"}
+              <textarea
+                className={input}
+                rows={4}
+                defaultValue={values.priceSteps[op].join("\n")}
+                onChange={(event) => {
+                  const next = event.target.value.trim().split(/\s+/).filter(Boolean).map(Number);
+                  setValues((s) => ({ ...s, priceSteps: { ...s.priceSteps, [op]: next } }));
+                }}
+              />
+            </label>
           ))}
         </div>
       </fieldset>
@@ -303,7 +347,7 @@ export function SearchSettingsEditor({ values, setValues, options }: Props) {
               }
             >
               <option value="">Todos os tipos</option>
-              {types.map((t) => (
+              {typesFor(q.finalidade, q.tipo).map((t) => (
                 <option key={t}>{t}</option>
               ))}
             </select>

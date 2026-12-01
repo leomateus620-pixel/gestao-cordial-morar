@@ -322,9 +322,10 @@ export const moduleItems: ModuleItem[] = [
     },
   },
   {
-    to: "/configuracoes",
-    label: "Configurações",
-    desc: "Preferências operacionais",
+    to: "/painel-administrativo",
+    label: "Painel administrativo",
+    shortLabel: "Painel",
+    desc: "Sites Cordial e Morar e preferências do sistema",
     icon: Settings,
     module: "configuracoes",
     sidebar: { section: "sistema", order: 20 },

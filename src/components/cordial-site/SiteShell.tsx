@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
@@ -132,9 +132,13 @@ export function SiteLink({
 export function SiteShell({
   data,
   brand = "cordial",
+  preview = false,
+  children,
 }: {
   data: SiteBootstrap & { audience?: AudienceConfig | null };
   brand?: SiteBrand;
+  preview?: boolean;
+  children?: ReactNode;
 }) {
   const config = getSiteBrand(brand);
   const destinations = destinationsFor(config.shortName);
@@ -146,7 +150,7 @@ export function SiteShell({
   const path = useRouterState({ select: (s) => s.location.pathname });
   const router = useRouter();
   useEffect(() => {
-    if (brand !== "cordial") return;
+    if (preview || brand !== "cordial") return;
     const viewport = window.visualViewport;
     const update = () =>
       document.documentElement.style.setProperty(
@@ -161,11 +165,12 @@ export function SiteShell({
       window.removeEventListener("resize", update);
       document.documentElement.style.removeProperty("--cs-visible-height");
     };
-  }, [brand]);
+  }, [brand, preview]);
   useEffect(() => {
     setOpen(false);
   }, [path]);
   useEffect(() => {
+    if (preview) return;
     // Refresh visible offers after withdrawal. The server and image endpoints always recheck eligibility.
     // Contact/CMS pages have no live offers; refreshing their parent can interrupt form input.
     const relative = path.slice(config.basePath.length);
@@ -223,8 +228,9 @@ export function SiteShell({
       window.removeEventListener("focus", refresh);
       bootstrapAbort?.abort();
     };
-  }, [router, path, config.basePath, brand]);
+  }, [router, path, config.basePath, brand, preview]);
   useEffect(() => {
+    if (preview) return;
     const nodes = document.querySelectorAll(".cs-reveal");
     if (
       !("IntersectionObserver" in window) ||
@@ -246,19 +252,19 @@ export function SiteShell({
       observer.observe(node);
     });
     return () => observer.disconnect();
-  }, [path]);
+  }, [path, preview]);
   const { settings } = currentData;
   return (
     <SiteBrandContext.Provider value={brand}>
       <SiteContext.Provider value={currentData}>
         <div className={config.themeClass}>
-          <SiteAudience
+          {!preview && <SiteAudience
             key={brand}
             brand={brand}
             initialConfig={data.audience}
             hasPrivacy={Boolean(settings.privacy?.trim())}
-          />
-          {brand === "cordial" && <SitePerformance />}
+          />}
+          {!preview && brand === "cordial" && <SitePerformance />}
           <a className="cs-skip" href="#conteudo">
             Ir para o conteúdo
           </a>
@@ -461,7 +467,7 @@ export function SiteShell({
             </div>
           </header>
           <main id="conteudo" tabIndex={-1}>
-            <Outlet />
+            {children ?? <Outlet />}
           </main>
           <footer className="cs-footer">
             <div className="cs-container">
@@ -540,7 +546,7 @@ export function SiteShell({
                   © {new Date().getFullYear()} {settings.brand}
                 </span>
                 <SiteLink to={pathFor("/privacidade")}>Privacidade</SiteLink>
-                <SiteAnalytics settings={settings} brand={brand} />
+                {!preview && <SiteAnalytics settings={settings} brand={brand} />}
                 {(
                   [
                     ["instagram", "Instagram"],
