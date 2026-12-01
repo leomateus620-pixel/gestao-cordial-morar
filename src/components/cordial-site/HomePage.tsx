@@ -614,6 +614,9 @@ export function HomePage({ hero, listings, featuredGalleries }: HomeData) {
   const { settings } = useSite();
   const brand = useSiteBrand();
   const copy = HOME_COPY[brand];
+  const visibility = settings.visibility?.home;
+  const showFeatured = visibility?.featured !== false;
+  const showDistricts = visibility?.districts !== false;
   // Route invalidation can deliver newer promises before their data. Keep the current
   // section visible until the replacement is ready, including a confirmed empty result.
   const visibleHero = useDeferredValue(hero);
@@ -655,15 +658,15 @@ export function HomePage({ hero, listings, featuredGalleries }: HomeData) {
       >
         {(data) => (
           <>
-            <section className="cs-container cs-hx-featured" aria-labelledby="cs-hx-featured-title">
+            {showFeatured && <section className="cs-container cs-hx-featured" aria-labelledby="cs-hx-featured-title">
               <div className="cs-hx-heading">
                 <h2 id="cs-hx-featured-title">Imóveis em destaque</h2>
-                <DistrictsDrawer />
+                {showDistricts && <DistrictsDrawer />}
                 <SiteLink className="cs-text-link" to={sitePath("/buscar", brand)}>
                   Explorar imóveis <ArrowUpRight size={18} />
                 </SiteLink>
               </div>
-              <div className="cs-hx-featured-layout">
+              <div className={`cs-hx-featured-layout${showDistricts ? "" : " is-without-districts"}`}>
                 {!data ? (
                   <div className="cs-inline-state" role="status">
                     <h3>Não foi possível atualizar os destaques.</h3>
@@ -693,11 +696,21 @@ export function HomePage({ hero, listings, featuredGalleries }: HomeData) {
                     </SiteLink>
                   </div>
                 )}
-                <DistrictsPanel />
+                {showDistricts && <DistrictsPanel />}
               </div>
-            </section>
+            </section>}
+            {!showFeatured && showDistricts && (
+              <section className="cs-container cs-hx-featured" aria-label="Bairros em destaque">
+                <div className="cs-hx-heading">
+                  <h2>Escolha seu bairro</h2>
+                  <DistrictsDrawer />
+                  <SiteLink className="cs-text-link" to={sitePath("/bairros", brand)}>Ver bairros</SiteLink>
+                </div>
+                <div className="cs-hx-featured-layout is-without-districts"><DistrictsPanel /></div>
+              </section>
+            )}
 
-            {!!data?.more.length && (
+            {visibility?.more !== false && !!data?.more.length && (
               <section className="cs-container cs-hx-more" aria-labelledby="cs-hx-more-title">
                 <div className="cs-hx-heading">
                   <h2 id="cs-hx-more-title">Mais imóveis para você</h2>
@@ -767,8 +780,8 @@ export function HomePage({ hero, listings, featuredGalleries }: HomeData) {
           ))}
         </div>
       </section>
-      <RecentProperties />
-      <section className="cs-contact-band">
+      {visibility?.recent !== false && <RecentProperties />}
+      {visibility?.contact !== false && <section className="cs-contact-band">
         <div className="cs-container">
           <div>
             <p className="cs-eyebrow">Conversa de gente para gente</p>
@@ -778,7 +791,7 @@ export function HomePage({ hero, listings, featuredGalleries }: HomeData) {
             Falar com a equipe <ArrowUpRight size={19} />
           </SiteLink>
         </div>
-      </section>
+      </section>}
     </>
   );
 }

@@ -1,0 +1,17 @@
+{
+  "morarConfirmation": "Publicar em Morar Imóveis\n\nimobiliariamorarimoveis.com.br\n\nSeleção da equipe\n5 posições de destaque alteradas\nBusca por menor valor primeiro\nExibição em página inicial\nVoltar\nPublicar agora\nClose",
+  "cordialConfirmation": "Publicar em Cordial Imóveis\n\ncordialimoveis.com\n\nSeleção da equipe\n5 posições de destaque alteradas\nBusca por código decrescente\nExibição em página inicial\nVoltar\nPublicar agora\nClose",
+  "checks": {
+    "isolateBothBrands": true,
+    "draftAndPublishedPreview": true,
+    "discardLeavesNewSessionUnchanged": true,
+    "mobileViewport": 390,
+    "reorderWithDragInMorar": true,
+    "reorderWithArrowKeysInCordial": true,
+    "bothCatalogBrandDefaults": true,
+    "explicitVisitorRecentOrderPersistsOnPageTwo": true,
+    "weeklyRotationFixtureKeepsManualOrder": true,
+    "withdrawalLeavesSlotVacant": true,
+    "insurerPreferencePersistsAfterReload": true
+  }
+}

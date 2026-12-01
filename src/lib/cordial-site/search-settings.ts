@@ -1,4 +1,4 @@
-import type { SiteSearch, SiteSettings } from "./contract";
+import { searchSchema, type SiteSearch, type SiteSettings } from "./contract";
 
 type SearchCfg = Partial<Pick<SiteSettings, "searchDefaultOrder" | "searchTypes">> | undefined;
 
@@ -20,4 +20,22 @@ export function allowedTypes<T extends { value: string }>(
   if (!allow?.length) return [...types];
   const set = new Set(allow.map((t) => t.toLowerCase()));
   return types.filter((t) => set.has(t.value.toLowerCase()));
+}
+
+export const siteOrderLabels: Record<SiteSearch["ordem"], string> = {
+  recentes: "Mais recentes",
+  preco_asc: "Menor valor primeiro",
+  preco_desc: "Maior valor primeiro",
+  codigo_asc: "Código crescente",
+  codigo_desc: "Código decrescente",
+  area_desc: "Maior área",
+};
+
+export function requestedSiteSearch(input: Record<string, unknown>) {
+  const parsed = searchSchema.parse(input);
+  return { ...parsed, ordem: input.ordem === undefined ? undefined : parsed.ordem };
+}
+
+export function preferredSiteOrder(order: SiteSearch["ordem"] | undefined, settings: SearchCfg) {
+  return order ?? settings?.searchDefaultOrder ?? "recentes";
 }

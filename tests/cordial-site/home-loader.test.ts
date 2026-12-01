@@ -293,3 +293,57 @@ test("a slow featured gallery does not hold back the other four streamed hints",
   slow.resolve([]);
   assert.deepEqual((await hints["1"])?.items, []);
 });
+
+test("the team's five positions survive a new weekly selection and leave a withdrawn slot empty", async () => {
+  let weeklyIds = [70, 71, 72, 73, 74];
+  let withdrawn = "";
+  const settings = options({
+    featuredMode: "editorial",
+    featuredPropertyIds: ["8", "5", null, "2", "7", "6", "4"],
+    heroPropertyId: "9",
+  });
+  const reads: Parameters<typeof loadHome>[3] = {
+    loadCatalog: async ({ pagina }) => catalog(pagina!),
+    loadShowcase: async () => showcase,
+    loadFeatured: async () =>
+      weeklyIds.map((id, index) => ({
+        slot: index + 1,
+        public_id: String(id),
+        media_id: String(id),
+        media_version: "v1",
+        checksum: "d".repeat(64),
+        ordinal: 0,
+      })),
+    loadSummaries: async (ids) => ({
+      items: ids.filter((id) => id !== withdrawn).map((id) => property(Number(id))),
+      missingIds: ids.includes(withdrawn) ? [withdrawn] : [],
+    }),
+  };
+  const current = () => loadHome(Promise.resolve(settings), signal, "morar", reads);
+  assert.deepEqual(
+    (await current().listings)?.featured.map(({ id }) => id),
+    ["8", "5", "2", "7"],
+  );
+  assert.equal((await current().hero)?.property.id, showcase.publicId);
+  weeklyIds = [20, 21, 22, 23, 24];
+  assert.deepEqual(
+    (await current().listings)?.featured.map(({ id }) => id),
+    ["8", "5", "2", "7"],
+  );
+  withdrawn = "5";
+  assert.deepEqual(
+    (await current().listings)?.featured.map(({ id }) => id),
+    ["8", "2", "7"],
+  );
+  const automatic = loadHome(
+    Promise.resolve({ ...settings, featuredMode: "recentes" }),
+    signal,
+    "morar",
+    reads,
+  );
+  assert.deepEqual(
+    (await automatic.listings)?.featured.map(({ id }) => id),
+    ["20", "21", "22", "23", "24"],
+  );
+  assert.deepEqual(settings.featuredPropertyIds, ["8", "5", null, "2", "7", "6", "4"]);
+});

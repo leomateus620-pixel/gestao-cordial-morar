@@ -8,7 +8,7 @@ import { SiteLink } from "./SiteShell";
 export function HomeExtras() {
   const { settings } = useSite();
   const brand = useSiteBrand();
-  const banners = activeBanners(settings.banners);
+  const banners = settings.visibility?.home.banners === false ? [] : activeBanners(settings.banners);
   const quick = settings.quickSearches ?? [];
   if (!banners.length && !quick.length) return null;
   return (

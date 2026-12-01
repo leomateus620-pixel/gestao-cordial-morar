@@ -36,7 +36,7 @@ test("derives a flat, ordered admin sidebar from the canonical module registry",
     "/pesquisa-satisfacao",
     "/marketing",
     "/documentos",
-    "/configuracoes",
+    "/painel-administrativo",
   ]);
 
   assert.deepEqual(

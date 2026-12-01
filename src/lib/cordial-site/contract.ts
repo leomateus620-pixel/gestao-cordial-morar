@@ -10,6 +10,14 @@ const optionalText = z.preprocess(
 );
 const emptyToUndefined = (v: unknown) => (v === "" || v == null ? undefined : v);
 const choice = z.preprocess(emptyToUndefined, z.enum(["sim", "nao"]).optional());
+export const siteOrderSchema = z.enum([
+  "recentes",
+  "preco_asc",
+  "preco_desc",
+  "codigo_asc",
+  "codigo_desc",
+  "area_desc",
+]);
 export const searchSchema = z
   .object({
     finalidade: z.preprocess(emptyToUndefined, z.enum(["venda", "aluguel"]).optional()),
@@ -39,7 +47,7 @@ export const searchSchema = z
     estagio: optionalText,
     valorModo: z.preprocess(emptyToUndefined, z.enum(["fixo", "consulte"]).optional()),
     destaque: choice,
-    ordem: z.enum(["recentes", "preco_asc", "preco_desc", "area_desc"]).default("recentes"),
+    ordem: siteOrderSchema.default("recentes"),
     pagina: z.coerce.number().int().min(1).max(10000).default(1),
     visualizacao: z.enum(["grade", "lista"]).default("grade"),
   })
@@ -68,12 +76,19 @@ export const defaultSearch = searchSchema.parse({});
 export function searchParams(value: Partial<SiteSearch>): string {
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(value))
-    if (v !== undefined && v !== "" && v !== defaultSearch[k as keyof SiteSearch])
+    if (
+      v !== undefined &&
+      v !== "" &&
+      (k === "ordem" || v !== defaultSearch[k as keyof SiteSearch])
+    )
       params.set(k, String(v));
   return params.toString();
 }
 export const mediaSchema = z.object({
-  enhancement: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  enhancement: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   focalX: z.number().min(0).max(1).nullish(),
   focalY: z.number().min(0).max(1).nullish(),
   id: z.string().uuid(),
@@ -222,7 +237,29 @@ export const bannerSchema = z
     "O fim precisa ser depois do início.",
   );
 export type SiteBanner = z.infer<typeof bannerSchema>;
+const show = z.boolean().default(true);
+const homeVisibility = z.object({
+  featured: show,
+  districts: show,
+  more: show,
+  recent: show,
+  banners: show,
+  contact: show,
+});
+const resultVisibility = z.object({ reference: show, characteristics: show });
+const detailVisibility = z.object({
+  dimensions: show,
+  description: show,
+  features: show,
+  contact: show,
+});
+export const siteVisibilitySchema = z.object({
+  home: homeVisibility.prefault({}),
+  results: resultVisibility.prefault({}),
+  detail: detailVisibility.prefault({}),
+});
 export const settingsSchema = z.object({
+  visibility: siteVisibilitySchema.prefault({}),
   brand: z.string().max(80).default("Cordial Imóveis"),
   tagline: z.string().max(140).default("Sentir-se em casa!"),
   phone: z.string().max(30).default(""),
@@ -241,9 +278,12 @@ export const settingsSchema = z.object({
   heroPropertyId: z.string().uuid().nullable().default(null),
   featuredMode: z.enum(["recentes", "editorial"]).default("recentes"),
   featuredPropertyIds: z
-    .array(z.string().uuid())
+    .array(z.string().uuid().nullable())
     .max(9)
-    .refine((ids) => new Set(ids).size === ids.length, "Não repita imóveis na seleção editorial.")
+    .refine((ids) => {
+      const selected = ids.filter((id) => id !== null);
+      return new Set(selected).size === selected.length;
+    }, "Não repita imóveis na seleção editorial.")
     .default([]),
   analyticsMeasurementId: z
     .string()
@@ -303,9 +343,7 @@ export const settingsSchema = z.object({
     .default([]),
   banners: z.array(bannerSchema).max(8).default([]),
   // Busca: ordenação padrão, atalhos e tipos por finalidade (vazio = todos).
-  searchDefaultOrder: z
-    .enum(["recentes", "preco_asc", "preco_desc", "area_desc"])
-    .default("recentes"),
+  searchDefaultOrder: siteOrderSchema.default("recentes"),
   quickSearches: z
     .array(
       z.object({

@@ -2,7 +2,13 @@ import type { PublicProperty, SiteSettings } from "./contract";
 import type { SiteBrand } from "./brand";
 import type { CardGalleryHint } from "./card-gallery";
 import { loadCatalog, loadGallery, loadShowcase, loadSummaries, loadFeatured } from "./data";
-import { HOME_FEATURED_LIMIT, HOME_MORE_LIMIT, selectFeatured, selectMore } from "./home-selection";
+import {
+  HOME_FEATURED_LIMIT,
+  HOME_MORE_LIMIT,
+  selectFeatured,
+  selectMore,
+  type FeaturedMode,
+} from "./home-selection";
 
 const MAX_PAGES = 4;
 const publicReads = { loadCatalog, loadShowcase, loadSummaries, loadGallery, loadFeatured };
@@ -64,15 +70,12 @@ export function loadHome(
 
   const config = Promise.all([settings, weeklyFeatured])
     .then(async ([settings, weekly]) => {
+      const manual = settings?.featuredMode === "editorial";
       const weeklyIds = [...new Set(weekly.map((p) => p.public_id))];
-      const mode = weeklyIds.length ? "editorial" : (settings?.featuredMode ?? "recentes");
-      const editorialIds =
-        mode === "editorial"
-          ? (weeklyIds.length ? weeklyIds : (settings?.featuredPropertyIds ?? [])).slice(
-              0,
-              HOME_FEATURED_LIMIT,
-            )
-          : [];
+      const mode: FeaturedMode = manual || weeklyIds.length > 0 ? "editorial" : "recentes";
+      const editorialIds = (manual ? (settings?.featuredPropertyIds ?? []) : weeklyIds)
+        .slice(0, HOME_FEATURED_LIMIT)
+        .filter((id): id is string => id !== null);
       const manualId = settings?.heroPropertyId;
       const ids = [...new Set(manualId ? [...editorialIds, manualId] : editorialIds)];
       const summaries = ids.length
@@ -80,12 +83,15 @@ export function loadHome(
         : null;
       return {
         mode,
+        manual,
         editorialIds,
         editorial: (summaries?.items ?? []).map((p) => {
           const edit = weekly.find(
             (m) => m.media_id === p.cover?.id && m.media_version === p.cover?.version,
           );
-          return edit?.checksum && p.cover ? { ...p, cover: { ...p.cover, enhancement: edit.checksum } } : p;
+          return edit?.checksum && p.cover
+            ? { ...p, cover: { ...p.cover, enhancement: edit.checksum } }
+            : p;
         }),
         mix: settings?.featuredMix,
         manualHero: summaries?.items.find((p) => p.id === manualId && p.cover),
@@ -107,7 +113,8 @@ export function loadHome(
           featured.map((p) => p.id),
         );
         if (
-          (featured.length >= HOME_FEATURED_LIMIT && more.length >= HOME_MORE_LIMIT) ||
+          ((settings.manual || featured.length >= HOME_FEATURED_LIMIT) &&
+            more.length >= HOME_MORE_LIMIT) ||
           recent.length >= first.total ||
           page >= MAX_PAGES ||
           signal.aborted
@@ -128,12 +135,13 @@ export function loadHome(
       if (!settings) return null;
 
       let property: PublicProperty | undefined =
-        settings.manualHero ?? selectFeatured({ ...settings, recent: [] }).at(0);
-      if (!property && !settings.mix?.venda && !settings.mix?.aluguel) {
+        settings.manualHero ??
+        (!settings.manual ? selectFeatured({ ...settings, recent: [] }).at(0) : undefined);
+      if (!property && (settings.manual || (!settings.mix?.venda && !settings.mix?.aluguel))) {
         property = (await firstPage)?.items.find((p) => p.cover);
       }
       // A reserved operation mix can change the first featured property when another page arrives.
-      property ??= (await listings)?.featured[0];
+      if (!property && !settings.manual) property = (await listings)?.featured[0];
       return property ? { property, image: null } : null;
     })
     .catch(() => null);

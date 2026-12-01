@@ -2,16 +2,11 @@ import type { Dispatch, SetStateAction } from "react";
 import type { SiteSettings } from "@/lib/cordial-site/contract";
 import { verificationCode } from "@/lib/cordial-site/contract";
 import type { SiteBrand } from "@/lib/cordial-site/brand";
-import { SITE_PUBLIC_HOSTS } from "@/lib/cordial-site/domains";
+import { sitePublicHost } from "@/lib/cordial-site/domains";
 import { privacyTemplate, privacyIssues } from "@/lib/cordial-site/privacy-template";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { FeaturedEditor, type PropertyOption } from "./FeaturedEditor";
-import {
-  BannerEditor,
-  FeaturedMixEditor,
-  PropertySeoEditor,
-  SearchSettingsEditor,
-} from "./SiteContentEditors";
+import { type PropertyOption } from "./FeaturedEditor";
+import { PropertySeoEditor } from "./SiteContentEditors";
 import { RedirectManager } from "./RedirectManager";
 
 const input = "mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm";
@@ -28,31 +23,17 @@ export function SiteGoogleSettings(props: Props & { options: PropertyOption[] })
     <section className="rounded-xl border bg-card p-4 md:col-span-2" aria-label="Site e Google">
       <h2 className="mb-1 text-base font-semibold">Site e Google</h2>
       <p className="mb-4 text-xs text-muted-foreground">
-        Alterações das abas abaixo entram no ar ao salvar as configurações. Redirecionamentos são
-        salvos na própria aba.
+        As alterações de SEO entram no ar ao publicar a configuração. Redirecionamentos são salvos
+        na própria aba.
       </p>
       <Tabs defaultValue="identidade">
         <TabsList className="flex h-auto flex-wrap justify-start">
           <TabsTrigger value="identidade">Identidade e Google</TabsTrigger>
-          <TabsTrigger value="inicio">Página inicial</TabsTrigger>
-          <TabsTrigger value="busca">Busca</TabsTrigger>
           <TabsTrigger value="imoveis">SEO dos imóveis</TabsTrigger>
           <TabsTrigger value="redirecionamentos">Redirecionamentos</TabsTrigger>
         </TabsList>
         <TabsContent value="identidade" className="pt-4">
           <IdentitySeoSection {...props} />
-        </TabsContent>
-        <TabsContent value="inicio" className="space-y-6 pt-4">
-          <FeaturedMixEditor {...props} />
-          <FeaturedEditor
-            values={props.values}
-            setValues={props.setValues}
-            options={props.options}
-          />
-          <BannerEditor values={props.values} setValues={props.setValues} />
-        </TabsContent>
-        <TabsContent value="busca" className="pt-4">
-          <SearchSettingsEditor {...props} />
         </TabsContent>
         <TabsContent value="imoveis" className="pt-4">
           <PropertySeoEditor {...props} />
@@ -68,7 +49,7 @@ export function SiteGoogleSettings(props: Props & { options: PropertyOption[] })
 /** Identidade, SEO da home, redes, verificação, medição e privacidade — por marca. */
 function IdentitySeoSection({ brand, values, setValues }: Props) {
   const set = (k: keyof SiteSettings, v: string) => setValues((s) => ({ ...s, [k]: v }));
-  const host = SITE_PUBLIC_HOSTS[brand];
+  const host = sitePublicHost(brand);
   const name = brand === "morar" ? "Morar Imóveis" : "Cordial Imóveis";
   const title = values.homeTitle || `${name} | Imobiliária em Santa Rosa/RS`;
   const issues = privacyIssues(values.privacy);
@@ -115,8 +96,8 @@ function IdentitySeoSection({ brand, values, setValues }: Props) {
           Usar modelo como rascunho
         </button>
         <p className="text-xs text-muted-foreground">
-          O modelo só preenche o campo acima; troque os marcadores entre colchetes e clique em
-          salvar.
+          O modelo preenche o campo Política de privacidade em Identidade, contatos e links
+          públicos. Substitua os marcadores antes de publicar.
         </p>
       </fieldset>
 
@@ -154,15 +135,6 @@ function IdentitySeoSection({ brand, values, setValues }: Props) {
       </fieldset>
 
       <fieldset className="grid gap-3 rounded-md border p-4 md:grid-cols-2">
-        <legend className="px-1 text-sm font-semibold">Redes sociais (URL https)</legend>
-        {text("instagram", "Instagram")}
-        {text("facebook", "Facebook")}
-        {text("youtube", "YouTube")}
-        {text("tiktok", "TikTok")}
-        {text("linkedin", "LinkedIn")}
-      </fieldset>
-
-      <fieldset className="grid gap-3 rounded-md border p-4 md:grid-cols-2">
         <legend className="px-1 text-sm font-semibold">Verificação e medição</legend>
         <label className="block text-sm">
           Google Search Console (código de verificação)
@@ -183,7 +155,18 @@ function IdentitySeoSection({ brand, values, setValues }: Props) {
             }
           />
         </label>
-        {text("metaPixelId", "Meta Pixel — ID numérico", "Só carrega após o visitante aceitar.")}
+        {text("analyticsMeasurementId", "Google Analytics 4 — ID G-…")}
+        <label className="flex items-start gap-2 text-sm md:col-span-2">
+          <input
+            type="checkbox"
+            checked={values.analyticsManualEventsOnly}
+            onChange={(event) =>
+              setValues((s) => ({ ...s, analyticsManualEventsOnly: event.target.checked }))
+            }
+          />
+          Confirmei no Google Analytics que as medições automáticas de páginas, histórico, pesquisa
+          e formulários estão desativadas.
+        </label>
         {text(
           "gtmContainerId",
           "Google Tag Manager — GTM-…",

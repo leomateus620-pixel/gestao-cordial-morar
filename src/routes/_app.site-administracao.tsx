@@ -1,10 +1,9 @@
-import { SiteGoogleSettings } from "@/components/site-admin/SiteGoogleSettings";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { SiteSettingsHistory } from "@/components/site-admin/SiteSettingsHistory";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { ShowcaseManager } from "@/components/cordial-site/ShowcaseManager";
-import { RequireModuleAccess } from "@/components/auth/RequireModuleAccess";
 import { useSession } from "@/lib/auth-mock";
 import { isAdminUser } from "@/lib/access-control";
 import {
@@ -17,26 +16,17 @@ import {
   manageSiteVideo,
   saveSiteTour,
 } from "@/lib/cordial-site/admin.functions";
-import type { SiteSettings } from "@/lib/cordial-site/contract";
 
 export const Route = createFileRoute("/_app/site-administracao")({
-  head: () => ({
-    meta: [
-      { title: "Site público — Gestão Cordial" },
-      { name: "robots", content: "noindex, nofollow" },
-    ],
-  }),
-  component: () => (
-    <RequireModuleAccess module="configuracoes">
-      <Page />
-    </RequireModuleAccess>
-  ),
+  beforeLoad: () => {
+    throw redirect({ to: "/painel-administrativo", search: { contexto: "cordial", area: "operacao" } });
+  },
 });
 const input = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
 const button =
   "rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50";
 type Snapshot = Awaited<ReturnType<typeof adminSiteSnapshot>>;
-function Page() {
+export function CordialSiteOperations() {
   const session = useSession();
   const load = useServerFn(adminSiteSnapshot);
   const qc = useQueryClient();
@@ -52,21 +42,9 @@ function Page() {
   if (!isAdminUser(session)) return <p>Acesso restrito à administração da Cordial.</p>;
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold">Site público Cordial</h1>
-          <p className="text-sm text-muted-foreground">
-            Publicação própria, conteúdo e contatos recebidos.
-          </p>
-        </div>
-        <Link to="/site" className={button}>
-          Abrir homologação
-        </Link>
-      </div>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Seções do site">
         {[
           ["publicacoes", "Publicação de imóveis"],
-          ["configuracoes", "Identidade e contatos"],
           ["vitrine", "Vitrine do site"],
           ["responsaveis", "Responsáveis públicos"],
           ["conteudo", "Páginas e notícias"],
@@ -139,13 +117,6 @@ function Page() {
                 </div>
               </>
             )}
-            {tab === "configuracoes" && (
-              <SettingsForm
-                current={query.data.settings}
-                options={query.data.featuredOptions}
-                onSaved={refresh}
-              />
-            )}
             {tab === "vitrine" && <ShowcaseManager />}
             {tab === "responsaveis" && (
               <ResponsibleEditor snapshot={query.data} onSaved={refresh} />
@@ -166,7 +137,8 @@ function Page() {
             )}
             {tab === "historico" && (
               <div className="space-y-3">
-                {query.data.audit.map((a) => (
+                <SiteSettingsHistory brand="cordial" />
+                {query.data.audit.filter((entry) => entry.entity !== "cordial_site_settings").map((a) => (
                   <div key={a.id} className="rounded-lg border p-3 text-sm">
                     <time>{new Date(a.created_at).toLocaleString("pt-BR")}</time> · {a.entity} ·{" "}
                     {a.action}
@@ -617,178 +589,7 @@ function ResponsibleEditor({
     </form>
   );
 }
-function SettingsForm({
-  current,
-  options,
-  onSaved,
-}: {
-  current: SiteSettings;
-  options: Snapshot["featuredOptions"];
-  onSaved: () => Promise<unknown>;
-}) {
-  const [values, setValues] = useState(current);
-  const [priceDraft, setPriceDraft] = useState({
-    venda: current.priceSteps.venda.join("\n"),
-    aluguel: current.priceSteps.aluguel.join("\n"),
-  });
-  const [message, setMessage] = useState("");
-  const [pending, setPending] = useState(false);
-  const save = useServerFn(saveSiteContent);
-  return (
-    <form
-      className="grid max-w-4xl gap-5 md:grid-cols-2"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        setPending(true);
-        setMessage("");
-        try {
-          const priceSteps = {
-            venda: priceDraft.venda.split(/\s+/).filter(Boolean).map(Number),
-            aluguel: priceDraft.aluguel.split(/\s+/).filter(Boolean).map(Number),
-          };
-          await save({ data: { kind: "settings", content: { ...values, priceSteps } } });
-          await onSaved();
-          setMessage("Configurações salvas.");
-        } catch {
-          setMessage("Confira os campos. As configurações não foram salvas.");
-        } finally {
-          setPending(false);
-        }
-      }}
-    >
-      {[
-        ["brand", "Nome da marca"],
-        ["tagline", "Assinatura"],
-        ["phone", "Telefone"],
-        ["whatsapp", "WhatsApp com país e DDD (somente números)"],
-        ["email", "E-mail"],
-        [
-          "analyticsMeasurementId",
-          "Google Analytics 4 — ID real G-… (opcional, exige consentimento)",
-        ],
-        ["address", "Endereço da empresa"],
-        ["hours", "Horários"],
-        ["creci", "CRECI"],
-      ].map(([k, label]) => (
-        <div key={k} className={k === "analyticsMeasurementId" ? "space-y-3 md:col-span-2" : ""}>
-          <label className="block text-sm">
-            {label}
-            <input
-              className={input}
-              value={String(values[k as keyof SiteSettings])}
-              onChange={(e) => setValues((v) => ({ ...v, [k]: e.target.value }))}
-            />
-          </label>
-          {k === "analyticsMeasurementId" && (
-            <>
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={values.analyticsManualEventsOnly}
-                  onChange={(e) =>
-                    setValues((v) => ({ ...v, analyticsManualEventsOnly: e.target.checked }))
-                  }
-                />
-                Confirmei no fluxo de dados do Google Analytics que a medição automática de páginas,
-                mudanças de histórico, pesquisa interna e interações com formulários estão
-                desativadas.
-              </label>
-              <p className="text-xs text-muted-foreground">
-                O carregamento do Google Analytics exige esta confirmação e o consentimento do
-                visitante. O site envia somente os eventos explícitos permitidos.
-              </p>
-            </>
-          )}
-        </div>
-      ))}
-      {[
-        ["about", "Apresentação institucional"],
-        ["privacy", "Política de privacidade aprovada"],
-      ].map(([k, label]) => (
-        <label key={k} className="text-sm md:col-span-2">
-          {label}
-          <textarea
-            className={input}
-            rows={6}
-            value={String(values[k as keyof SiteSettings])}
-            onChange={(e) => setValues((v) => ({ ...v, [k]: e.target.value }))}
-          />
-        </label>
-      ))}
-      <SiteGoogleSettings brand="cordial" values={values} setValues={setValues} options={options} />
-      <fieldset className="space-y-3 md:col-span-2">
-        <legend className="text-sm font-semibold">Atalhos de valor na busca</legend>
-        <p className="text-xs text-muted-foreground">
-          Tetos em reais, um por linha, sem separador de milhar, em ordem crescente. Venda e aluguel
-          usam valores próprios. O visitante também pode informar valores personalizados.
-        </p>
-        <div className="grid gap-3 md:grid-cols-2">
-          {(["venda", "aluguel"] as const).map((operation) => (
-            <label key={operation} className="grid gap-1 text-sm">
-              {operation === "venda" ? "Tetos de venda" : "Tetos de aluguel mensal"}
-              <textarea
-                className={input}
-                rows={4}
-                value={priceDraft[operation]}
-                onChange={(e) => setPriceDraft((d) => ({ ...d, [operation]: e.target.value }))}
-              />
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      <fieldset className="space-y-3 md:col-span-2">
-        <legend className="text-sm font-semibold">Links de financiamento aprovados</legend>
-        {values.links.map((link, i) => (
-          <div className="flex flex-wrap gap-2" key={i}>
-            <input
-              aria-label={`Título do link ${i + 1}`}
-              className={input}
-              value={link.label}
-              onChange={(e) =>
-                setValues((v) => ({
-                  ...v,
-                  links: v.links.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)),
-                }))
-              }
-            />
-            <input
-              aria-label={`URL do link ${i + 1}`}
-              className={input}
-              type="url"
-              value={link.url}
-              onChange={(e) =>
-                setValues((v) => ({
-                  ...v,
-                  links: v.links.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)),
-                }))
-              }
-            />
-            <button
-              type="button"
-              onClick={() => setValues((v) => ({ ...v, links: v.links.filter((_, j) => j !== i) }))}
-            >
-              Remover link
-            </button>
-          </div>
-        ))}
-        <button
-          type="button"
-          className={button}
-          disabled={values.links.length >= 12}
-          onClick={() => setValues((v) => ({ ...v, links: [...v.links, { label: "", url: "" }] }))}
-        >
-          Adicionar link
-        </button>
-      </fieldset>
-      <p role="status" className="text-sm md:col-span-2">
-        {message}
-      </p>
-      <button className={button} disabled={pending}>
-        Salvar configurações
-      </button>
-    </form>
-  );
-}
+
 const blank = {
   slug: "",
   kind: "page" as "page" | "news" | "district",

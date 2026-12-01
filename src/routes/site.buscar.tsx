@@ -1,20 +1,28 @@
 import { useRef } from "react";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { searchSchema, type SiteCatalog, type SiteSearch } from "@/lib/cordial-site/contract";
+import { type SiteCatalog, type SiteSearch } from "@/lib/cordial-site/contract";
 import { loadCatalog } from "@/lib/cordial-site/data";
-import { catalogSearch } from "@/lib/cordial-site/search-state";
+import { preferredSiteOrder, requestedSiteSearch } from "@/lib/cordial-site/search-settings";
 import { siteHead, siteMatchData } from "@/lib/cordial-site/seo";
 import { ResultsPage } from "@/components/cordial-site/ResultsPage";
 import { SiteError, SitePending } from "@/components/cordial-site/SiteShell";
 export const Route = createFileRoute("/site/buscar")({
-  validateSearch: (search) => searchSchema.parse(search),
-  loaderDeps: ({ search }) => catalogSearch(search),
-  loader: async ({ deps, abortController }) => {
+  validateSearch: requestedSiteSearch,
+  loaderDeps: ({ search: { visualizacao: _layout, ...search } }) => search,
+  loader: async ({ deps, abortController, parentMatchPromise }) => {
+    const order = preferredSiteOrder(
+      deps.ordem,
+      deps.ordem ? undefined : (await parentMatchPromise).loaderData?.settings,
+    );
     try {
-      return { result: await loadCatalog(deps, abortController.signal), failed: false };
+      return {
+        result: await loadCatalog({ ...deps, ordem: order }, abortController.signal),
+        order,
+        failed: false,
+      };
     } catch (error) {
       if (abortController.signal.aborted) throw error;
-      return { result: null, failed: true };
+      return { result: null, order, failed: true };
     }
   },
   head: ({ matches }) =>
@@ -27,7 +35,7 @@ export const Route = createFileRoute("/site/buscar")({
     ),
   component: function SiteRoute() {
     const loaded = Route.useLoaderData();
-    const search = Route.useSearch();
+    const search = { ...Route.useSearch(), ordem: loaded.order };
     const router = useRouter();
     const confirmed = useRef<{ result: SiteCatalog; search: SiteSearch } | null>(null);
     if (loaded.result) confirmed.current = { result: loaded.result, search };
