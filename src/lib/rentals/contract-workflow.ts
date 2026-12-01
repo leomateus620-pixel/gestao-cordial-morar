@@ -11,6 +11,7 @@ import {
   type ContractInsurer,
 } from "./contract-generator";
 import { spousePending } from "./guarantor-spouse";
+import { calendarDateSchema, optionalCalendarDateSchema } from "./calendar-date";
 
 const short = z.string().max(240);
 const optionalText = short.nullish();
@@ -37,7 +38,7 @@ export const templateOptionsSchema = z.object({
   modelBrand: z.enum(["cordial", "morar"]).optional(),
   registration: short.optional(),
   guarantorAssets: z.string().max(5000).optional(),
-  signedOn: z.string().max(10).optional(),
+  signedOn: optionalCalendarDateSchema,
   insuranceInstallments: z.number().int().min(1).max(120).optional(),
   owner: partyDetails.optional(),
   tenants: z.array(partyDetails).max(30).optional(),
@@ -113,8 +114,8 @@ export const rentalWorkspaceSchema = z.object({
     .max(30),
   valorMensal: z.number().finite(),
   comissaoMensal: optionalNumber,
-  dataInicio: z.string().max(10),
-  dataFim: z.string().max(10),
+  dataInicio: calendarDateSchema,
+  dataFim: calendarDateSchema,
   diaVencimento: z.number().int(),
   status: z.enum(["ativo", "pendente_assinatura", "vencido", "encerrado", "cancelado"]),
   observacoes: z.string().max(5000).nullish(),

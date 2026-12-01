@@ -1,4 +1,6 @@
 import { SpouseFields } from "./SpouseFields";
+import { friendlyWorkflowError } from "@/lib/rentals/workflow-errors";
+import { normalizeCalendarDate } from "@/lib/rentals/calendar-date";
 import { emptySpouse, type GuarantorSpouse } from "@/lib/rentals/guarantor-spouse";
 import {
   cloneElement,
@@ -57,6 +59,14 @@ import {
   type RentalContractStatus,
   type RentalTenant,
 } from "@/types/rental";
+
+function withNormalizedSignedOn(template: RentalTemplateOptions): RentalTemplateOptions {
+  const signedOn = normalizeCalendarDate(template.signedOn);
+  if (signedOn === null) return template;
+  const { signedOn: _drop, ...rest } = template;
+  return signedOn ? { ...rest, signedOn } : rest;
+}
+
 
 const DOC_ACCEPT =
   ".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,application/pdf,image/*,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -523,13 +533,13 @@ export function RentalFormModal({
     );
     setValor(data.money?.rent ?? moneyText(data.valorMensal));
     setComissao(data.money?.commission ?? moneyText(data.comissaoMensal));
-    setDataInicio(data.dataInicio);
-    setDataFim(data.dataFim);
+    setDataInicio(normalizeCalendarDate(data.dataInicio) ?? data.dataInicio);
+    setDataFim(normalizeCalendarDate(data.dataFim) ?? data.dataFim);
     setDia(data.money?.due ?? String(data.diaVencimento));
     setStatus(data.status);
     setObs(data.observacoes ?? "");
     setBrand(data.brand);
-    setTemplate(data.template);
+    setTemplate(withNormalizedSignedOn(data.template));
   }, [initial, draft, open, workspaceId]);
 
   function focusFieldInForm(field: string) {
@@ -701,7 +711,7 @@ export function RentalFormModal({
     event.preventDefault();
     setError(null);
     void (isDraft ? persistDraft() : saveActive()).catch((cause) =>
-      setError(cause instanceof Error ? cause.message : "Erro ao salvar."),
+      setError(friendlyWorkflowError(cause, "salvar")),
     );
   }
 

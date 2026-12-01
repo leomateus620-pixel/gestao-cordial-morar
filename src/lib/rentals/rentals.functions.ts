@@ -12,6 +12,7 @@ import {
 } from "./contract-workflow";
 import { createServerFn } from "@tanstack/react-start";
 import { sanitizeSpouse } from "./guarantor-spouse";
+import { normalizeCalendarDate, requireCalendarDate } from "./calendar-date";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   assertPaymentReferenceRecorded,
@@ -563,6 +564,10 @@ function normalizeGuarantees(input: RentalContractInput): RentalContractGuarante
 }
 
 function validateInput(input: RentalContractInput) {
+  if (normalizeCalendarDate(input.dataInicio) !== undefined)
+    input.dataInicio = requireCalendarDate(input.dataInicio, "Data de início");
+  if (normalizeCalendarDate(input.dataFim) !== undefined)
+    input.dataFim = requireCalendarDate(input.dataFim, "Data de fim");
   if (!input.property?.existingId && !input.property?.data?.apelido?.trim())
     throw new Error("Selecione ou cadastre um imóvel.");
   const tenants = normalizeTenants(input);

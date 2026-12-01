@@ -92,7 +92,7 @@ export function createBoletoStore(): BoletoStore {
             boletoId: row.id,
             totalCentavos: row.total_centavos,
             vencimento: row.vencimento,
-          } as Json,
+          } as NonNullable<Json>,
           created_by: actor,
         })
         .select("id")
@@ -211,6 +211,6 @@ export async function billingAccountEvent(
     ok,
     actor,
     mensagem: mensagem.slice(0, 400),
-    detalhe: detalhe as Json,
+    detalhe: detalhe as NonNullable<Json>,
   });
 }

@@ -1,3 +1,4 @@
+import { normalizeCalendarDate } from "@/lib/rentals/calendar-date";
 import { friendlyWorkflowError, type WorkflowAction } from "@/lib/rentals/workflow-errors";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -141,8 +142,12 @@ function TemplateFields({
             <Input
               data-rental-field="template-date"
               type="date"
-              value={template.signedOn ?? ""}
-              onChange={(e) => onChange({ ...template, signedOn: e.target.value })}
+              value={normalizeCalendarDate(template.signedOn) ?? ""}
+              onChange={(e) => {
+                const { signedOn: _drop, ...rest } = template;
+                const signedOn = normalizeCalendarDate(e.target.value);
+                onChange(signedOn ? { ...rest, signedOn } : rest);
+              }}
             />
           </label>
           {model.includes("{{matricula}}") && (
