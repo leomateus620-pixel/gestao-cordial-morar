@@ -1,60 +1,36 @@
-# Correção da data de assinatura no formulário de aluguel
+# CG-11 — Exclusão de pasta de aluguel com confirmação e mensagem clara
 
-## Objetivo
-Pastas de locação antigas (início/fim em 2024/2025) devem salvar sem erro, inclusive com a «Data prevista para assinatura» preenchida. Se uma data for inválida, o rodapé mostra uma mensagem curta em português, com o nome do campo e a aba, e nunca o JSON técnico.
+Escopo fechado: botão "Excluir" do detalhe do aluguel, pré-verificação, remoção segura dos dependentes, aviso de duplicidade no cadastro. CG-10 (datas) intacto. Nenhuma pasta real apagada ou alterada.
 
-## O que muda para a secretaria
-- «Salvar alterações» e o salvamento do rascunho aceitam datas no formato do calendário, em ISO com hora e fuso, em datetime-local ou em DD/MM/AAAA, com ou sem hora. O sistema grava só AAAA-MM-DD.
-- Deixar a data de assinatura vazia não dá erro.
-- Mensagens de erro:
-  - «Data prevista para assinatura inválida. Corrija na aba Contrato.»
-  - «Data de início inválida. Corrija na aba Dados da locação.» (a data de fim tem mensagem igual)
-  - Qualquer outro erro de validação vira «Não foi possível salvar: confira os campos de <aba>.»
+## O que muda para a secretária
+1. "Excluir" abre um diálogo do sistema com o endereço, o que será removido junto (documentos, vistorias, recibos) ou o motivo do bloqueio com a sugestão de "Encerrar".
+2. Qualquer falha (permissão, banco, rede) aparece em português; o painel continua aberto e os botões voltam a funcionar. Vale para Encerrar, Renovar e Marcar pago.
+3. O painel só fecha após confirmação do servidor.
+4. Ao cadastrar um aluguel igual a um existente (mesma imobiliária, imóvel e locatário), aparece aviso com link para a pasta existente e "Criar mesmo assim".
 
-## Etapas
-1. Criar o normalizador `src/lib/rentals/calendar-date.ts`:
-   - `normalizeCalendarDate(value): string | undefined | null`. Devolve `undefined` para vazio, nulo ou só espaços, a data `AAAA-MM-DD` quando o valor é aceito e `null` quando é inválido.
-   - Para AAAA-MM-DD, ISO com hora, `Z`, `±hh:mm` ou datetime-local, usa os 10 primeiros caracteres da data como escritos. Assim o fuso nunca muda o dia (`2024-05-15T00:00:00.000Z` continua `2024-05-15`).
-   - Para `DD/MM/AAAA`, com ou sem ` hh:mm[:ss]`, reordena a data.
-   - Confere se o dia existe no calendário (por exemplo, 31/02 é recusado). Texto solto é recusado.
-   - Exporta `calendarDateSchema` e `optionalCalendarDateSchema`. Os dois aplicam o normalizador e, se o valor for inválido, geram um erro customizado com a mensagem `invalid_calendar_date`.
-2. Em `contract-workflow.ts`:
-   - `templateOptionsSchema.signedOn` passa a usar `optionalCalendarDateSchema`.
-   - `rentalWorkspaceSchema.dataInicio/dataFim` passam a usar `calendarDateSchema`. Vazio continua aceito como `""`, para não mudar a regra de rascunho incompleto. A obrigatoriedade continua sendo cobrada pela `validDate` atual em `checklist`/`validateFinal`.
-   - A `validDate` não muda.
-3. No servidor (`rentals.functions.ts`):
-   - `replaceRentalContract` e `createRentalContract` passam a normalizar `dataInicio/dataFim` com o mesmo helper, no lugar do `.slice(0,10)`. Datas inválidas são recusadas com mensagem em português.
-   - O `templateOptionsSchema.parse` (linha ~1533) passa a aceitar os novos formatos.
-   - Na leitura (linha ~429), o `safeParse` herda a normalização. Hoje um `signedOn` longo descartaria todas as opções do modelo, e isso deixa de acontecer.
-4. Na tela:
-   - `RentalContractGenerator.tsx`: o campo `template-date` recebe o valor já normalizado, para o `type="date"` exibir a data.
-   - `RentalFormModal.tsx`: ao carregar `initial` e ao montar o payload, normaliza `dataInicio`, `dataFim` e `template.signedOn`.
-   - `handleSubmit` (linha ~704) e o salvamento do rascunho passam a usar `friendlyWorkflowError(cause, "salvar")`.
-5. Em `workflow-errors.ts`:
-   - Reconhece um `ZodError`, ou uma mensagem que seja um JSON de issues do Zod.
-   - Pelo último elemento do caminho, mapeia `signedOn`, `dataInicio`, `dataFim` e demais campos para os rótulos e abas acima.
-   - Nunca devolve o JSON.
+## Regras
+- Permissão: administrador ou criador da pasta, com acesso à imobiliária; conferida no servidor. Outros: "Você não tem permissão para excluir esta pasta."
+- Bloqueia (com texto fiscal atual + sugestão de Encerrar): boleto, NFS-e ou referência fiscal, documento `nota_fiscal`, repasse.
+- Remove junto: vistorias em andamento/sem termo (ambientes, itens, mídias, notas, eventos), documentos anexados, recibos simples, vínculos de locatários, garantidores, reajustes, pastas do Drive (registro).
+- Vistoria concluída com termo: só administrador, com confirmação reforçada (digitar "EXCLUIR"); demais perfis bloqueados.
+- Imóvel e locatário que ficariam órfãos (sem outro contrato, vistoria ou vínculo) são removidos.
+- Exatamente uma linha apagada; zero → "Esta pasta não foi encontrada ou você não tem permissão."
+- Auditoria em `rental_drive_audit_log` (action `contract_delete`, quem, quando, contagens; sem CPF/telefone/nome).
 
-## Sem migração e sem mudança em dados
-As colunas `data_inicio/data_fim` já são do tipo `date`, e os `signedOn` gravados têm 10 caracteres. Nada é alterado em massa. A correção é só de validação e de tela.
+## Detalhes técnicos
+- Migração 0128 (aditiva): função `rental_contract_delete_cascade(p_contract uuid, p_actor uuid, p_allow_signed_inspection boolean)` SECURITY DEFINER, `search_path=public`, EXECUTE só `service_role`. Em uma transação: trava o contrato (`FOR UPDATE`), recalcula bloqueios (fail-closed, levanta erro com código próprio), apaga vistorias e filhos na ordem das FKs, documentos (exceto categoria fiscal, já bloqueada), demais dependentes, contrato, órfãos; grava auditoria; devolve JSON com caminhos de storage e IDs do Drive para limpeza posterior. Gatilhos existentes de boletos/NFS-e preservados.
+- Função de leitura `rental_contract_deletion_impact(p_contract)` (service_role) com contagens e bloqueios; mesma lógica de bloqueio que a de exclusão.
+- Modelo puro `src/lib/rentals/contract-deletion.ts`: decisão de bloqueio/permissão e tradução de erros (23503, 42501, gatilhos, códigos próprios) para português.
+- `rentals.functions.ts`: `getRentalContractDeletionImpact` e `deleteRentalContract` reescrito — autentica, verifica papel/criador/agência com o cliente do usuário, chama a RPC com o cliente admin, depois limpeza de storage e lixeira do Drive como em `deleteRentalContractDocument` (melhor esforço, falha registrada no log, não desfaz).
+- Duplicidade: `normalizeRentalKey` (minúsculas, sem acento, sem pontuação, bairro "Central/Balneária" ≡ "central balnearia") em `src/lib/rentals/duplicate-check.ts`; server fn `findDuplicateRentalContracts` só leitura; aviso no fluxo de criação sem bloquear.
+- UI: `AlertDialog` em `RentalExpandedDetails.tsx`; `runAction` com `catch` + toast; `_app.alugueis.tsx` sem `window.confirm`; `useRentals.deleteMutation` propaga erro e invalida a lista no sucesso.
 
-## Testes (vitest)
-- `src/lib/rentals/calendar-date.vitest.ts`, para o normalizador:
-  - AAAA-MM-DD fica igual;
-  - ISO com `Z` e com `-03:00` vira `2024-05-15`;
-  - datetime-local;
-  - DD/MM/AAAA com e sem hora;
-  - vazio e espaços viram omisso;
-  - 31/02/2024, `2024-13-01` e texto solto são recusados.
-- Para os schemas: `templateOptionsSchema` e `rentalWorkspaceSchema` entregam AAAA-MM-DD nos quatro formatos, e um texto longo que não é data falha.
-- Para as mensagens: `friendlyWorkflowError` com um ZodError de `signedOn` (too_big ou data inválida) cita «Data prevista para assinatura» e «aba Contrato». O mesmo vale para `dataInicio`/`dataFim` e «Dados da locação», e para a string JSON crua do print.
-- Em `tests/rentals-ui`, para o formulário:
-  - cadastrar um aluguel com início 15/05/2024, fim 15/05/2025 e assinatura em ISO com hora, e conferir que o payload grava AAAA-MM-DD;
-  - editar um aluguel existente, preencher a assinatura, «Salvar alterações» e conferir o sucesso;
-  - com um erro de validação simulado, conferir que o rodapé mostra a mensagem amigável e não mostra `"code"`.
-- Rodar de novo os testes existentes de contrato/aluguel, de competência e do workflow-db, além da verificação de tipos e do build.
+## Testes
+- Unitários: bloqueios (boleto, NFS-e, nota fiscal, repasse), vistoria em andamento vs. concluída com termo por perfil, tradução de erros, normalização.
+- Servidor (cliente simulado): sucesso, zero linha, permissão negada, bloqueios, contagens da pré-verificação.
+- Interface (Vitest): diálogo abre/cancela, erro mostra toast e mantém painel, sucesso fecha.
+- Banco (PGlite, com rollback, dados fictícios do próprio teste): remoção completa com vistoria/documento/recibo; recusa com boleto, NFS-e, repasse; órfãos removidos só quando sem outro vínculo.
+- Suíte de aluguéis (incl. CG-10, competência, PR #51), suíte completa e typecheck.
 
-## Riscos e reversão
-- Risco baixo, porque a mudança é só de validação e de tela. Uma data de início vazia no rascunho continua permitida, como hoje.
-- Reversão: desfazer o commit. Nenhum dado precisa ser revertido.
-- Sem publicação até o Leonardo autorizar.
+## Após aprovação
+Implementar, testar, aplicar a migração 0128 e publicar. Limpeza das duplicadas fica para pedido à parte.
