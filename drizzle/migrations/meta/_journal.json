@@ -897,6 +897,13 @@
       "when": 1796147404482,
       "tag": "0127_administrative_site_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1796157778131,
+      "tag": "0128_rental_contract_safe_delete",
+      "breakpoints": true
     }
   ]
 }

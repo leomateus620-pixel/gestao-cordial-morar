@@ -464,9 +464,8 @@ function Page() {
         onMarkPaid={async (id) => {
           await r.markPaid(id);
         }}
-        onDelete={async (id) => {
-          if (!window.confirm("Excluir este contrato? Esta ação não pode ser desfeita.")) return;
-          await r.deleteRental(id);
+        onDelete={async (id, options) => {
+          await r.deleteRental(id, options);
           clearSelection();
         }}
       />

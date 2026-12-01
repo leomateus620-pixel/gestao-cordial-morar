@@ -16421,6 +16421,18 @@ export type Database = {
         Returns: Json
       }
       rental_contract_data_revision: { Args: { p_id: string }; Returns: string }
+      rental_contract_delete_cascade: {
+        Args: {
+          p_actor: string
+          p_allow_signed_inspection?: boolean
+          p_contract: string
+        }
+        Returns: Json
+      }
+      rental_contract_deletion_impact: {
+        Args: { p_actor: string; p_contract: string }
+        Returns: Json
+      }
       rental_contract_has_reviewed_pdf: {
         Args: { p_contract: string }
         Returns: boolean

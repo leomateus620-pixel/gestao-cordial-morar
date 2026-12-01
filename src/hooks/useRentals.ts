@@ -119,7 +119,7 @@ export function useRentals(options: UseRentalsOptions = {}) {
     onSuccess: invalidate,
   });
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => remove({ data: { id } }),
+    mutationFn: (vars: { id: string; confirmSignedInspection?: boolean }) => remove({ data: vars }),
     onSuccess: invalidate,
   });
   const replaceMutation = useMutation({
@@ -220,7 +220,8 @@ export function useRentals(options: UseRentalsOptions = {}) {
     renewRental: (id: string, novaDataFim: string) =>
       renewMutation.mutateAsync({ id, novaDataFim }),
     markPaid: (id: string) => payMutation.mutateAsync(id),
-    deleteRental: (id: string) => deleteMutation.mutateAsync(id),
+    deleteRental: (id: string, options?: { confirmSignedInspection?: boolean }) =>
+      deleteMutation.mutateAsync({ id, ...options }),
     isSaving:
       createMutation.isPending ||
       updateMutation.isPending ||

@@ -12,6 +12,9 @@ import {
   type ReactElement,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { Link } from "@tanstack/react-router";
+import { findDuplicateRentalContracts } from "@/lib/rentals/rentals.functions";
 import { supabase } from "@/integrations/supabase/client";
 import {
   Home,
@@ -437,6 +440,9 @@ export function RentalFormModal({
   const [obs, setObs] = useState("");
   const [brand, setBrand] = useState<RentalBrand>("cordial");
   const [error, setError] = useState<string | null>(null);
+  const checkDuplicates = useServerFn(findDuplicateRentalContracts);
+  const [duplicates, setDuplicates] = useState<{ id: string; status: string }[] | null>(null);
+  const duplicateAcknowledged = useRef(false);
   function updateTenant(key: string, patch: Partial<TenantEntry>) {
     setTenantEntries((prev) => prev.map((t) => (t.key === key ? { ...t, ...patch } : t)));
   }
@@ -707,12 +713,43 @@ export function RentalFormModal({
       ?.scrollIntoView({ block: "start" });
   }
 
+  async function possibleDuplicates() {
+    if (!isDraft || draftRevision.current > 0 || duplicateAcknowledged.current) return [];
+    try {
+      const result = await checkDuplicates({
+        data: {
+          brand,
+          logradouro,
+          numero: numero || null,
+          bairro: bairro || null,
+          tenantNames: tenantEntries.map((t) => t.nome).filter(Boolean),
+        },
+      });
+      return result.duplicates;
+    } catch {
+      return []; // The warning never blocks saving.
+    }
+  }
+
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
-    void (isDraft ? persistDraft() : saveActive()).catch((cause) =>
-      setError(friendlyWorkflowError(cause, "salvar")),
-    );
+    void (async () => {
+      if (isDraft) {
+        const found = await possibleDuplicates();
+        if (found.length) {
+          setDuplicates(found);
+          return;
+        }
+      }
+      await (isDraft ? persistDraft() : saveActive());
+    })().catch((cause) => setError(friendlyWorkflowError(cause, "salvar")));
+  }
+
+  function createAnyway() {
+    duplicateAcknowledged.current = true;
+    setDuplicates(null);
+    void persistDraft().catch((cause) => setError(friendlyWorkflowError(cause, "salvar")));
   }
 
   return (
@@ -1512,6 +1549,33 @@ export function RentalFormModal({
                 <p role="alert" className="text-destructive">
                   {error}
                 </p>
+              )}
+              {duplicates && duplicates.length > 0 && (
+                <div
+                  role="alert"
+                  data-testid="rental-duplicate-warning"
+                  className="mt-1 space-y-1.5 rounded-lg bg-amber-500/10 p-2.5 text-amber-950"
+                >
+                  <p className="font-semibold">
+                    Já existe pasta desta imobiliária com o mesmo imóvel e locatário.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {duplicates.slice(0, 3).map((d, i) => (
+                      <Link
+                        key={d.id}
+                        to="/alugueis"
+                        search={{ id: d.id }}
+                        className="font-semibold underline underline-offset-2"
+                        onClick={() => onOpenChange(false)}
+                      >
+                        Abrir pasta existente{duplicates.length > 1 ? ` ${i + 1}` : ""}
+                      </Link>
+                    ))}
+                    <Button type="button" size="sm" variant="outline" onClick={createAnyway}>
+                      Criar mesmo assim
+                    </Button>
+                  </div>
+                </div>
               )}
             </div>
             <div className="flex flex-wrap gap-2">

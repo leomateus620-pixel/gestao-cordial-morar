@@ -52,6 +52,16 @@ import { Button } from "@/components/ui/button";
 import { RentalEmissions } from "./RentalEmissions";
 import { formatCompetenceLong } from "@/lib/rentals/competence-nav";
 import { CompetenceSwitcher } from "./CompetenceSwitcher";
+import { DeleteRentalDialog } from "./DeleteRentalDialog";
+import { toast } from "sonner";
+import { friendlyActionError } from "@/lib/rentals/contract-deletion";
+
+const ACTION_FALLBACK: Record<Exclude<PendingAction, null>, string> = {
+  paid: "Não foi possível registrar o pagamento. Tente novamente.",
+  renew: "Não foi possível renovar o contrato. Tente novamente.",
+  close: "Não foi possível encerrar o contrato. Tente novamente.",
+  delete: "Não foi possível excluir a pasta. Nada foi removido; tente novamente.",
+};
 
 type DetailSection =
   | "vistoria-saida"
@@ -414,7 +424,7 @@ export function RentalExpandedDetails({
   onClose: (id: string) => void | Promise<unknown>;
   onRenew: (id: string) => void | Promise<unknown>;
   onMarkPaid: (id: string) => void | Promise<unknown>;
-  onDelete: (id: string) => void | Promise<unknown>;
+  onDelete: (id: string, options: { confirmSignedInspection: boolean }) => void | Promise<unknown>;
   onEdit?: (contract: RentalContractFull, field?: string) => void;
   returnToInspections?: boolean;
   onContractConfirmed?: () => Promise<void>;
@@ -424,6 +434,7 @@ export function RentalExpandedDetails({
   const [nfRequest, setNfRequest] = useState<{ competencia: string; nonce: number }>();
   const canEmitNfse = canSeeFinancialInsights(useSession());
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const contractId = contract?.id ?? null;
   const [template, setTemplate] = useState<RentalContractFull["templateOptions"]>();
@@ -519,10 +530,14 @@ export function RentalExpandedDetails({
     action: Exclude<PendingAction, null>,
     handler: (id: string) => void | Promise<unknown>,
   ) {
-    if (pendingAction) return;
+    if (pendingAction) return false;
     setPendingAction(action);
     try {
       await handler(rentalId);
+      return true;
+    } catch (cause) {
+      toast.error(friendlyActionError(cause, ACTION_FALLBACK[action]));
+      return false;
     } finally {
       setPendingAction(null);
     }
@@ -1067,7 +1082,7 @@ export function RentalExpandedDetails({
               <ActionButton
                 icon={Trash2}
                 variant="danger"
-                onClick={() => runAction("delete", onDelete)}
+                onClick={() => setDeleteOpen(true)}
                 disabled={Boolean(pendingAction)}
               >
                 {pendingAction === "delete" ? "Excluindo…" : "Excluir"}
@@ -1075,6 +1090,26 @@ export function RentalExpandedDetails({
             </div>
           </div>
         </footer>
+        {deleteOpen && (
+          <DeleteRentalDialog
+            contractId={rentalId}
+            address={[
+              [contract.property.logradouro, contract.property.numero].filter(Boolean).join(", "),
+              contract.property.bairro,
+            ]
+              .filter(Boolean)
+              .join(" — ")}
+            open={deleteOpen}
+            onOpenChange={setDeleteOpen}
+            onConfirm={async (options) => {
+              const ok = await runAction("delete", (id) => onDelete(id, options));
+              if (ok) {
+                setDeleteOpen(false);
+                toast.success("Pasta de aluguel excluída.");
+              }
+            }}
+          />
+        )}
       </SheetContent>
     </Sheet>
   );

@@ -15,6 +15,15 @@ import { sanitizeSpouse } from "./guarantor-spouse";
 import { normalizeCalendarDate, requireCalendarDate } from "./calendar-date";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
+  DELETE_CONFIRM_SIGNED,
+  DELETE_NOT_FOUND,
+  deletionBlockReasons,
+  needsReinforcedConfirmation,
+  parseDeletionImpact,
+  translateDeletionError,
+} from "./contract-deletion";
+import { findDuplicateRentals } from "./duplicate-check";
+import {
   assertPaymentReferenceRecorded,
   nextPaymentDueDate,
 } from "@/lib/rentals/payment-reference";
@@ -975,28 +984,155 @@ export const markRentalPaymentPaid = createServerFn({ method: "POST" })
     return { ok: true, proximoVencimento: next };
   });
 
+async function loadDeletionImpact(contractId: string, userId: string) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data, error } = await supabaseAdmin.rpc(
+    "rental_contract_deletion_impact" as never,
+    { p_contract: contractId, p_actor: userId } as never,
+  );
+  if (error) {
+    console.error("[rentalDeletionImpact] falhou", error.code);
+    throw new Error(translateDeletionError(error));
+  }
+  return parseDeletionImpact(data);
+}
+
+export const getRentalContractDeletionImpact = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    // The user must at least see the folder through their own access rules.
+    const { data: visible, error } = await context.supabase
+      .from("rental_contracts")
+      .select("id")
+      .eq("id", data.id)
+      .maybeSingle();
+    if (error) throw new Error("Não foi possível conferir esta pasta agora. Tente novamente.");
+    if (!visible) return { ...parseDeletionImpact({ found: false }), reasons: [DELETE_NOT_FOUND] };
+    const impact = await loadDeletionImpact(data.id, context.userId);
+    return { ...impact, reasons: deletionBlockReasons(impact) };
+  });
+
 export const deleteRentalContract = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { id: string }) => d)
+  .inputValidator((d: unknown) =>
+    z
+      .object({ id: z.string().uuid(), confirmSignedInspection: z.boolean().optional() })
+      .parse(d),
+  )
   .handler(async ({ data, context }) => {
-    const { data: history, error: historyError } = await context.supabase
-      .from("rental_nfse_emissions")
+    const { data: visible, error: visibleError } = await context.supabase
+      .from("rental_contracts")
       .select("id")
-      .eq("contract_id", data.id)
-      .limit(1);
-    if (historyError)
-      throw new Error("Não foi possível verificar o histórico fiscal. O contrato foi preservado.");
-    if (history?.length) {
-      throw new Error(
-        "Este contrato possui histórico fiscal e deve ser preservado. Utilize Encerrar contrato.",
-      );
+      .eq("id", data.id)
+      .maybeSingle();
+    if (visibleError) throw new Error(translateDeletionError(visibleError));
+    if (!visible) throw new Error(DELETE_NOT_FOUND);
+
+    const impact = await loadDeletionImpact(data.id, context.userId);
+    const reasons = deletionBlockReasons(impact);
+    if (reasons.length) throw new Error(reasons.join(" "));
+    if (needsReinforcedConfirmation(impact) && !data.confirmSignedInspection)
+      throw new Error(DELETE_CONFIRM_SIGNED);
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: result, error } = await supabaseAdmin.rpc(
+      "rental_contract_delete_cascade" as never,
+      {
+        p_contract: data.id,
+        p_actor: context.userId,
+        p_allow_signed_inspection: Boolean(data.confirmSignedInspection),
+      } as never,
+    );
+    if (error) {
+      console.error("[deleteRentalContract] recusado", error.code);
+      throw new Error(translateDeletionError(error));
     }
-    const { error } = await context.supabase.from("rental_contracts").delete().eq("id", data.id);
-    if (error)
-      throw new Error(
-        "Não foi possível excluir o contrato. Vínculos e referências fiscais devem ser preservados; utilize Encerrar contrato.",
-      );
-    return { ok: true };
+    const r = (result ?? {}) as {
+      deleted?: boolean;
+      storage?: Record<string, string[]>;
+      drive?: { files?: string[]; folders?: string[] };
+    };
+    if (r.deleted !== true) throw new Error(DELETE_NOT_FOUND);
+
+    // Best effort after commit: a failure here never undoes the deletion.
+    for (const [bucket, paths] of Object.entries(r.storage ?? {})) {
+      const list = (paths ?? []).filter(Boolean);
+      for (let i = 0; i < list.length; i += 100) {
+        const { error: rmError } = await supabaseAdmin.storage.from(bucket).remove(list.slice(i, i + 100));
+        if (rmError) console.error("[deleteRentalContract] limpeza de arquivos falhou", bucket);
+      }
+    }
+    const driveIds = [...(r.drive?.files ?? []), ...(r.drive?.folders ?? [])];
+    if (driveIds.length) {
+      try {
+        const { moveToTrash, logAudit } = await import("@/lib/google-drive/drive.server");
+        for (const fileId of driveIds) {
+          try {
+            await moveToTrash(fileId);
+          } catch {
+            await logAudit({
+              contractId: null,
+              userId: context.userId,
+              action: "contract_delete_drive_trash",
+              result: "error",
+              error: "Falha ao mover item do Drive para a lixeira",
+            }).catch(() => undefined);
+          }
+        }
+      } catch (e) {
+        console.error("[deleteRentalContract] Drive indisponível", e instanceof Error ? e.name : "erro");
+      }
+    }
+    return { ok: true as const };
+  });
+
+export const findDuplicateRentalContracts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        brand: z.string().min(1).max(20),
+        logradouro: z.string().max(300),
+        numero: z.string().max(40).nullable(),
+        bairro: z.string().max(200).nullable(),
+        tenantNames: z.array(z.string().max(300)).max(20),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { data: rows, error } = await context.supabase
+      .from("rental_contracts")
+      .select(
+        "id,brand,status,property:rental_properties!rental_contracts_property_id_fkey(logradouro,numero,bairro),tenant:rental_tenants!rental_contracts_tenant_id_fkey(nome),tenants:rental_contract_tenants(tenant:rental_tenants!rental_contract_tenants_tenant_id_fkey(nome))",
+      )
+      .eq("brand", data.brand as never)
+      .limit(1000);
+    if (error) return { duplicates: [] as { id: string; status: string }[] };
+    type Row = {
+      id: string;
+      brand: string;
+      status: string;
+      property: { logradouro: string; numero: string | null; bairro: string | null } | null;
+      tenant: { nome: string } | null;
+      tenants: { tenant: { nome: string } | null }[] | null;
+    };
+    const candidates = ((rows ?? []) as unknown as Row[])
+      .filter((row) => row.property)
+      .map((row) => ({
+        id: row.id,
+        brand: row.brand,
+        status: row.status,
+        logradouro: row.property!.logradouro,
+        numero: row.property!.numero,
+        bairro: row.property!.bairro,
+        tenantNames: [row.tenant?.nome, ...(row.tenants ?? []).map((t) => t.tenant?.nome)].filter(
+          (n): n is string => Boolean(n),
+        ),
+      }));
+    return {
+      duplicates: findDuplicateRentals(data, candidates).map((c) => ({ id: c.id, status: c.status })),
+    };
   });
 
 // ============================ DOCUMENTS ============================
