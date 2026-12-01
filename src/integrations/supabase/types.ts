@@ -2866,6 +2866,7 @@ export type Database = {
           ordinal: number
           parameters: Json | null
           prepared_at: string | null
+          publication_reused: boolean
           source_position: number
           state: string
           storage_prefix: string | null
@@ -2889,6 +2890,7 @@ export type Database = {
           ordinal: number
           parameters?: Json | null
           prepared_at?: string | null
+          publication_reused?: boolean
           source_position: number
           state?: string
           storage_prefix?: string | null
@@ -2911,6 +2913,7 @@ export type Database = {
           ordinal?: number
           parameters?: Json | null
           prepared_at?: string | null
+          publication_reused?: boolean
           source_position?: number
           state?: string
           storage_prefix?: string | null
@@ -3316,20 +3319,6 @@ export type Database = {
             foreignKeyName: "cordial_site_redirects_publication_id_fkey"
             columns: ["publication_id"]
             isOneToOne: false
-            referencedRelation: "cordial_site_authorized_media"
-            referencedColumns: ["public_id"]
-          },
-          {
-            foreignKeyName: "cordial_site_redirects_publication_id_fkey"
-            columns: ["publication_id"]
-            isOneToOne: false
-            referencedRelation: "cordial_site_authorized_tours"
-            referencedColumns: ["public_id"]
-          },
-          {
-            foreignKeyName: "cordial_site_redirects_publication_id_fkey"
-            columns: ["publication_id"]
-            isOneToOne: false
             referencedRelation: "cordial_site_authorized_videos"
             referencedColumns: ["public_id"]
           },
@@ -3345,6 +3334,13 @@ export type Database = {
             columns: ["publication_id"]
             isOneToOne: false
             referencedRelation: "cordial_site_eligible"
+            referencedColumns: ["public_id"]
+          },
+          {
+            foreignKeyName: "cordial_site_redirects_publication_id_fkey"
+            columns: ["publication_id"]
+            isOneToOne: false
+            referencedRelation: "cordial_site_legacy_photo_media"
             referencedColumns: ["public_id"]
           },
           {
@@ -3650,14 +3646,7 @@ export type Database = {
             foreignKeyName: "cordial_site_tours_media_id_fkey"
             columns: ["media_id"]
             isOneToOne: true
-            referencedRelation: "cordial_site_authorized_media"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "cordial_site_tours_media_id_fkey"
-            columns: ["media_id"]
-            isOneToOne: true
-            referencedRelation: "cordial_site_authorized_tours"
+            referencedRelation: "cordial_site_legacy_photo_media"
             referencedColumns: ["id"]
           },
           {
@@ -6058,6 +6047,7 @@ export type Database = {
           ordinal: number
           parameters: Json | null
           prepared_at: string | null
+          publication_reused: boolean
           source_position: number
           state: string
           storage_prefix: string | null
@@ -6081,6 +6071,7 @@ export type Database = {
           ordinal: number
           parameters?: Json | null
           prepared_at?: string | null
+          publication_reused?: boolean
           source_position: number
           state?: string
           storage_prefix?: string | null
@@ -6103,6 +6094,7 @@ export type Database = {
           ordinal?: number
           parameters?: Json | null
           prepared_at?: string | null
+          publication_reused?: boolean
           source_position?: number
           state?: string
           storage_prefix?: string | null
@@ -6502,13 +6494,6 @@ export type Database = {
             foreignKeyName: "morar_site_redirects_publication_id_fkey"
             columns: ["publication_id"]
             isOneToOne: false
-            referencedRelation: "morar_site_authorized_media"
-            referencedColumns: ["public_id"]
-          },
-          {
-            foreignKeyName: "morar_site_redirects_publication_id_fkey"
-            columns: ["publication_id"]
-            isOneToOne: false
             referencedRelation: "morar_site_documents"
             referencedColumns: ["public_id"]
           },
@@ -6517,6 +6502,13 @@ export type Database = {
             columns: ["publication_id"]
             isOneToOne: false
             referencedRelation: "morar_site_eligible"
+            referencedColumns: ["public_id"]
+          },
+          {
+            foreignKeyName: "morar_site_redirects_publication_id_fkey"
+            columns: ["publication_id"]
+            isOneToOne: false
+            referencedRelation: "morar_site_legacy_photo_media"
             referencedColumns: ["public_id"]
           },
           {
@@ -6942,6 +6934,277 @@ export type Database = {
           property_id?: string
           snapshot?: string
           taken_at?: string
+        }
+        Relationships: []
+      }
+      owned_photo_analysis: {
+        Row: {
+          attempts: number
+          created_at: string
+          error: string | null
+          finished_at: string | null
+          id: string
+          image_id: string
+          lease: string | null
+          lease_until: string | null
+          next_at: string
+          plan: Json | null
+          property_id: string
+          provider_calls: number
+          provider_id: string | null
+          source_checksum: string | null
+          source_path: string
+          source_version: string
+          state: string
+          submitted_at: string | null
+          treatment_version: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          created_at?: string
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          image_id: string
+          lease?: string | null
+          lease_until?: string | null
+          next_at?: string
+          plan?: Json | null
+          property_id: string
+          provider_calls?: number
+          provider_id?: string | null
+          source_checksum?: string | null
+          source_path: string
+          source_version: string
+          state?: string
+          submitted_at?: string | null
+          treatment_version: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          image_id?: string
+          lease?: string | null
+          lease_until?: string | null
+          next_at?: string
+          plan?: Json | null
+          property_id?: string
+          provider_calls?: number
+          provider_id?: string | null
+          source_checksum?: string | null
+          source_path?: string
+          source_version?: string
+          state?: string
+          submitted_at?: string | null
+          treatment_version?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "owned_photo_analysis_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "cordial_site_documents"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "owned_photo_analysis_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "cordial_site_eligible"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "owned_photo_analysis_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "morar_site_admin_catalog"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "owned_photo_analysis_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "morar_site_documents"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "owned_photo_analysis_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "morar_site_eligible"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "owned_photo_analysis_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "properties"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "owned_photo_analysis_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "properties_catalog"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      owned_photo_assets: {
+        Row: {
+          analysis_id: string
+          attempts: number
+          brand: string
+          error: string | null
+          id: string
+          lease: string | null
+          lease_until: string | null
+          next_at: string
+          render_version: string
+          requested: boolean
+          state: string
+          variants: Json | null
+        }
+        ComputedFields: never
+        Insert: {
+          analysis_id: string
+          attempts?: number
+          brand: string
+          error?: string | null
+          id?: string
+          lease?: string | null
+          lease_until?: string | null
+          next_at?: string
+          render_version: string
+          requested?: boolean
+          state?: string
+          variants?: Json | null
+        }
+        Update: {
+          analysis_id?: string
+          attempts?: number
+          brand?: string
+          error?: string | null
+          id?: string
+          lease?: string | null
+          lease_until?: string | null
+          next_at?: string
+          render_version?: string
+          requested?: boolean
+          state?: string
+          variants?: Json | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "owned_photo_assets_analysis_id_fkey"
+            columns: ["analysis_id"]
+            isOneToOne: false
+            referencedRelation: "owned_photo_analysis"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      owned_photo_galleries: {
+        Row: {
+          active: NonNullable<Json>
+          brand: string
+          legacy: NonNullable<Json>
+          property_id: string
+          wanted: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          active?: NonNullable<Json>
+          brand: string
+          legacy?: NonNullable<Json>
+          property_id: string
+          wanted?: NonNullable<Json>
+        }
+        Update: {
+          active?: NonNullable<Json>
+          brand?: string
+          legacy?: NonNullable<Json>
+          property_id?: string
+          wanted?: NonNullable<Json>
+        }
+        Relationships: [
+          {
+            foreignKeyName: "owned_photo_galleries_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "cordial_site_documents"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "owned_photo_galleries_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "cordial_site_eligible"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "owned_photo_galleries_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "morar_site_admin_catalog"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "owned_photo_galleries_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "morar_site_documents"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "owned_photo_galleries_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "morar_site_eligible"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "owned_photo_galleries_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "properties"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "owned_photo_galleries_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "properties_catalog"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      owned_photo_worker_state: {
+        Row: {
+          dispatch_at: string | null
+          id: boolean
+          supplier_pause_until: string
+          supplier_starts: number
+          supplier_window: string
+        }
+        ComputedFields: never
+        Insert: {
+          dispatch_at?: string | null
+          id?: boolean
+          supplier_pause_until?: string
+          supplier_starts?: number
+          supplier_window?: string
+        }
+        Update: {
+          dispatch_at?: string | null
+          id?: boolean
+          supplier_pause_until?: string
+          supplier_starts?: number
+          supplier_window?: string
         }
         Relationships: []
       }
@@ -8795,6 +9058,7 @@ export type Database = {
           orientation_override: string | null
           original_checksum: string | null
           original_storage_path: string | null
+          owned_photo_slot: string | null
           pending_remote_delete: boolean
           position: number
           processed_at: string | null
@@ -8818,10 +9082,12 @@ export type Database = {
           width: number | null
           cordial_site_image_signature: string | null
           morar_site_image_signature: string | null
+          owned_photo_source_version: string | null
         }
         ComputedFields:
           | "cordial_site_image_signature"
           | "morar_site_image_signature"
+          | "owned_photo_source_version"
         Insert: {
           alt_text?: string | null
           batch_id?: string | null
@@ -8837,6 +9103,7 @@ export type Database = {
           orientation_override?: string | null
           original_checksum?: string | null
           original_storage_path?: string | null
+          owned_photo_slot?: string | null
           pending_remote_delete?: boolean
           position?: number
           processed_at?: string | null
@@ -8874,6 +9141,7 @@ export type Database = {
           orientation_override?: string | null
           original_checksum?: string | null
           original_storage_path?: string | null
+          owned_photo_slot?: string | null
           pending_remote_delete?: boolean
           position?: number
           processed_at?: string | null
@@ -12630,6 +12898,8 @@ export type Database = {
     Views: {
       cordial_site_authorized_media: {
         Row: {
+          focal_x: number | null
+          focal_y: number | null
           height: number | null
           id: string | null
           position: number | null
@@ -12640,57 +12910,7 @@ export type Database = {
           width: number | null
         }
         ComputedFields: never
-        Relationships: [
-          {
-            foreignKeyName: "property_images_property_id_fkey"
-            columns: ["property_id"]
-            isOneToOne: false
-            referencedRelation: "cordial_site_documents"
-            referencedColumns: ["property_id"]
-          },
-          {
-            foreignKeyName: "property_images_property_id_fkey"
-            columns: ["property_id"]
-            isOneToOne: false
-            referencedRelation: "cordial_site_eligible"
-            referencedColumns: ["property_id"]
-          },
-          {
-            foreignKeyName: "property_images_property_id_fkey"
-            columns: ["property_id"]
-            isOneToOne: false
-            referencedRelation: "morar_site_admin_catalog"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "property_images_property_id_fkey"
-            columns: ["property_id"]
-            isOneToOne: false
-            referencedRelation: "morar_site_documents"
-            referencedColumns: ["property_id"]
-          },
-          {
-            foreignKeyName: "property_images_property_id_fkey"
-            columns: ["property_id"]
-            isOneToOne: false
-            referencedRelation: "morar_site_eligible"
-            referencedColumns: ["property_id"]
-          },
-          {
-            foreignKeyName: "property_images_property_id_fkey"
-            columns: ["property_id"]
-            isOneToOne: false
-            referencedRelation: "properties"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "property_images_property_id_fkey"
-            columns: ["property_id"]
-            isOneToOne: false
-            referencedRelation: "properties_catalog"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       cordial_site_authorized_tours: {
         Row: {
@@ -12815,6 +13035,70 @@ export type Database = {
           },
         ]
       }
+      cordial_site_legacy_photo_media: {
+        Row: {
+          height: number | null
+          id: string | null
+          position: number | null
+          property_id: string | null
+          public_id: string | null
+          storage_path: string | null
+          version: string | null
+          width: number | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "property_images_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "cordial_site_documents"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "property_images_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "cordial_site_eligible"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "property_images_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "morar_site_admin_catalog"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "property_images_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "morar_site_documents"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "property_images_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "morar_site_eligible"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "property_images_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "properties"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "property_images_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "properties_catalog"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       morar_site_admin_catalog: {
         Row: {
           archived_at: string | null
@@ -12883,6 +13167,8 @@ export type Database = {
       }
       morar_site_authorized_media: {
         Row: {
+          focal_x: number | null
+          focal_y: number | null
           height: number | null
           id: string | null
           position: number | null
@@ -12893,57 +13179,7 @@ export type Database = {
           width: number | null
         }
         ComputedFields: never
-        Relationships: [
-          {
-            foreignKeyName: "property_images_property_id_fkey"
-            columns: ["property_id"]
-            isOneToOne: false
-            referencedRelation: "cordial_site_documents"
-            referencedColumns: ["property_id"]
-          },
-          {
-            foreignKeyName: "property_images_property_id_fkey"
-            columns: ["property_id"]
-            isOneToOne: false
-            referencedRelation: "cordial_site_eligible"
-            referencedColumns: ["property_id"]
-          },
-          {
-            foreignKeyName: "property_images_property_id_fkey"
-            columns: ["property_id"]
-            isOneToOne: false
-            referencedRelation: "morar_site_admin_catalog"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "property_images_property_id_fkey"
-            columns: ["property_id"]
-            isOneToOne: false
-            referencedRelation: "morar_site_documents"
-            referencedColumns: ["property_id"]
-          },
-          {
-            foreignKeyName: "property_images_property_id_fkey"
-            columns: ["property_id"]
-            isOneToOne: false
-            referencedRelation: "morar_site_eligible"
-            referencedColumns: ["property_id"]
-          },
-          {
-            foreignKeyName: "property_images_property_id_fkey"
-            columns: ["property_id"]
-            isOneToOne: false
-            referencedRelation: "properties"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "property_images_property_id_fkey"
-            columns: ["property_id"]
-            isOneToOne: false
-            referencedRelation: "properties_catalog"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       morar_site_documents: {
         Row: {
@@ -13038,6 +13274,70 @@ export type Database = {
             columns: ["week_id"]
             isOneToOne: false
             referencedRelation: "morar_site_featured_weeks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      morar_site_legacy_photo_media: {
+        Row: {
+          height: number | null
+          id: string | null
+          position: number | null
+          property_id: string | null
+          public_id: string | null
+          storage_path: string | null
+          version: string | null
+          width: number | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "property_images_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "cordial_site_documents"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "property_images_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "cordial_site_eligible"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "property_images_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "morar_site_admin_catalog"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "property_images_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "morar_site_documents"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "property_images_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "morar_site_eligible"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "property_images_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "properties"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "property_images_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "properties_catalog"
             referencedColumns: ["id"]
           },
         ]
@@ -13873,6 +14173,7 @@ export type Database = {
           ordinal: number
           parameters: Json | null
           prepared_at: string | null
+          publication_reused: boolean
           source_position: number
           state: string
           storage_prefix: string | null
@@ -15030,6 +15331,7 @@ export type Database = {
           ordinal: number
           parameters: Json | null
           prepared_at: string | null
+          publication_reused: boolean
           source_position: number
           state: string
           storage_prefix: string | null
@@ -15262,6 +15564,81 @@ export type Database = {
       owned_gallery_ready: {
         Args: { _brand: string; _property_id: string }
         Returns: boolean
+      }
+      owned_photo_begin_analysis: {
+        Args: { _id: string; _lease: string }
+        Returns: boolean
+      }
+      owned_photo_capture: {
+        Args: { _brand: string; _new_destination?: boolean; _property: string }
+        Returns: undefined
+      }
+      owned_photo_claim: { Args: { _lease: string }; Returns: Json }
+      owned_photo_dispatch: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      owned_photo_enabled: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+      owned_photo_finish_analysis: {
+        Args: {
+          _delay?: number
+          _error?: string
+          _id: string
+          _lease: string
+          _plan?: Json
+          _state: string
+          _supplier_rejected?: boolean
+        }
+        Returns: boolean
+      }
+      owned_photo_finish_asset: {
+        Args: {
+          _delay?: number
+          _error?: string
+          _id: string
+          _lease: string
+          _state: string
+          _variants?: Json
+        }
+        Returns: boolean
+      }
+      owned_photo_inputs: {
+        Args: { _brand: string; _property: string }
+        Returns: {
+          image_id: string
+          position: number
+          retained: Json
+          slot: string
+          source_checksum: string
+          source_path: string
+          source_version: string
+        }[]
+      }
+      owned_photo_progress: { Args: { _property: string }; Returns: Json }
+      owned_photo_read_gallery: {
+        Args: { _brand: string; _public_id: string }
+        Returns: Json
+      }
+      owned_photo_reconcile: { Args: { _property: string }; Returns: undefined }
+      owned_photo_retry: {
+        Args: { _brand: string; _image: string; _property: string }
+        Returns: boolean
+      }
+      owned_photo_source_version: {
+        Args: {
+          i: Omit<
+            Database["public"]["Tables"]["property_images"]["Row"],
+            Database["public"]["Tables"]["property_images"]["ComputedFields"]
+          >
+        }
+        Returns: string
+      }
+      owned_photo_unreferenced_paths: {
+        Args: { _paths: string[]; _property: string }
+        Returns: string[]
       }
       phone_key: { Args: { _v: string }; Returns: string }
       property_archive_finalize: {
@@ -16300,6 +16677,15 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      site_panel_find_properties: {
+        Args: { _brand: string; _ids?: string[]; _query: string }
+        Returns: Json[]
+      }
+      site_panel_publish: {
+        Args: { _brand: string; _changes: Json; _expected: string }
+        Returns: Json
+      }
+      site_reference_sort_key: { Args: { _reference: string }; Returns: string }
       site_strip_street_from_text: {
         Args: { _street: string; _text: string }
         Returns: string
