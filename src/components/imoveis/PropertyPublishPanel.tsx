@@ -6,7 +6,11 @@ import {
   useOwnedPublicationStatus,
   usePropertySyncStatus,
 } from "@/hooks/usePropertySync";
-import type { OwnedPublicationView } from "@/lib/imoveis/publish.functions";
+import { useServerFn } from "@tanstack/react-start";
+import {
+  retryOwnedPublicationPhoto,
+  type OwnedPublicationView,
+} from "@/lib/imoveis/publish.functions";
 
 const BRANDS = [
   { key: "cordial", label: "Cordial", host: "cordialimoveis.com" },
@@ -16,8 +20,10 @@ const BRANDS = [
 const fmt = (value: string | null) => (value ? new Date(value).toLocaleString("pt-BR") : null);
 
 function ownedState(row: OwnedPublicationView | undefined) {
-  if (!row || row.state === "none") return { text: "Não publicado", tone: "text-foreground/65 bg-foreground/8" };
-  if (row.state === "published") return { text: "No ar", tone: "text-emerald-700 bg-emerald-500/12" };
+  if (!row || row.state === "none")
+    return { text: "Não publicado", tone: "text-foreground/65 bg-foreground/8" };
+  if (row.state === "published")
+    return { text: "No ar", tone: "text-emerald-700 bg-emerald-500/12" };
   if (row.state === "draft" || row.decision === "publish")
     return { text: "Decisão salva — aguardando", tone: "text-amber-700 bg-amber-500/12" };
   return { text: "Retirado", tone: "text-foreground/65 bg-foreground/8" };
@@ -38,6 +44,8 @@ export function PropertyPublishPanel({
   const owned = useOwnedPublicationStatus(propertyId);
   const legacy = usePropertySyncStatus(propertyId);
   const enqueue = useEnqueuePropertySync(propertyId);
+  const retryPhoto = useServerFn(retryOwnedPublicationPhoto);
+  const [retrying, setRetrying] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const byBrand = new Map((owned.data ?? []).map((row) => [row.brand, row]));
 
@@ -49,29 +57,64 @@ export function PropertyPublishPanel({
     // Revisão que o usuário está vendo; se outra pessoa salvou, o servidor recusa.
     const expectedRevision = owned.data?.[0]?.propertyRevision ?? null;
     try {
-      const result = (await enqueue.mutateAsync({ propertyId, providers: brands, action, expectedRevision })) as {
-        owned?: Array<{ brand: string; ok: boolean; error?: string; conflict?: boolean; pendingReview?: boolean; blockReason?: string | null; state?: string }>;
+      const result = (await enqueue.mutateAsync({
+        propertyId,
+        providers: brands,
+        action,
+        expectedRevision,
+      })) as {
+        owned?: Array<{
+          brand: string;
+          ok: boolean;
+          error?: string;
+          conflict?: boolean;
+          pendingReview?: boolean;
+          blockReason?: string | null;
+          state?: string;
+        }>;
       };
       const rows = result.owned ?? [];
       const label = (b: string) => (b === "cordial" ? "Cordial" : "Morar");
       const failed = rows.filter((r) => !r.ok);
       const pending = rows.filter((r) => r.ok && action === "publish" && r.state !== "published");
       if (failed.some((r) => r.conflict)) {
-        toast.error("O cadastro foi alterado por outra pessoa. Atualize a página antes de publicar.");
+        toast.error(
+          "O cadastro foi alterado por outra pessoa. Atualize a página antes de publicar.",
+        );
       } else if (failed.length) {
-        toast.warning(`Não foi possível em: ${failed.map((r) => `${label(r.brand)} (${r.error ?? "erro"})`).join(", ")}. Os demais foram salvos.`);
+        toast.warning(
+          `Não foi possível em: ${failed.map((r) => `${label(r.brand)} (${r.error ?? "erro"})`).join(", ")}. Os demais foram salvos.`,
+        );
         setSelected(failed.map((r) => r.brand));
         return;
       } else if (pending.length) {
-        toast.info(`Decisão salva, ainda não está no ar: ${pending.map((r) => `${label(r.brand)} — ${r.blockReason ?? "aguardando conferência"}`).join("; ")}.`);
-      } else toast.success(action === "publish" ? "No ar nos sites selecionados." : "Retirado do site.");
+        toast.info(
+          `Decisão salva, ainda não está no ar: ${pending.map((r) => `${label(r.brand)} — ${r.blockReason ?? "aguardando conferência"}`).join("; ")}.`,
+        );
+      } else
+        toast.success(action === "publish" ? "No ar nos sites selecionados." : "Retirado do site.");
       setSelected([]);
     } catch (error) {
       toast.error((error as Error)?.message ?? "Não foi possível salvar a decisão.");
     }
   }
 
-  const legacyRows = (legacy.data ?? []).filter((row) => row.externalPropertyId || row.status !== "draft");
+  async function retry(brand: "cordial" | "morar", imageId: string) {
+    setRetrying(`${brand}:${imageId}`);
+    try {
+      const result = await retryPhoto({ data: { propertyId, brand, imageId } });
+      if (result.queued) toast.success("Foto encaminhada para nova tentativa.");
+      await owned.refetch();
+    } catch (error) {
+      toast.error((error as Error)?.message ?? "Não foi possível repetir o tratamento.");
+    } finally {
+      setRetrying(null);
+    }
+  }
+
+  const legacyRows = (legacy.data ?? []).filter(
+    (row) => row.externalPropertyId || row.status !== "draft",
+  );
 
   return (
     <section className="glass-panel rounded-3xl p-4">
@@ -85,13 +128,18 @@ export function PropertyPublishPanel({
       {owned.isError && (
         <p className="mt-3 rounded-2xl bg-amber-500/12 p-3 text-[11px] font-semibold text-amber-800">
           Não foi possível confirmar a situação nos sites agora.{" "}
-          <button type="button" className="underline" onClick={() => void owned.refetch()}>Tentar de novo</button>
+          <button type="button" className="underline" onClick={() => void owned.refetch()}>
+            Tentar de novo
+          </button>
         </p>
       )}
       <div className="mt-3 space-y-2">
         {BRANDS.map((brand) => {
           const row = byBrand.get(brand.key);
-          const state = owned.isError ? { text: "Não confirmado", tone: "text-amber-700 bg-amber-500/12" } : ownedState(row);
+          const photos = row?.photoProgress;
+          const state = owned.isError
+            ? { text: "Não confirmado", tone: "text-amber-700 bg-amber-500/12" }
+            : ownedState(row);
           return (
             <div key={brand.key} className="rounded-2xl bg-white/50 p-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -101,7 +149,9 @@ export function PropertyPublishPanel({
                     checked={selected.includes(brand.key)}
                     onChange={() =>
                       setSelected((current) =>
-                        current.includes(brand.key) ? current.filter((i) => i !== brand.key) : [...current, brand.key],
+                        current.includes(brand.key)
+                          ? current.filter((i) => i !== brand.key)
+                          : [...current, brand.key],
                       )
                     }
                     className="size-4 accent-[hsl(var(--primary))]"
@@ -109,23 +159,81 @@ export function PropertyPublishPanel({
                   />
                 )}
                 <span className="text-sm font-semibold">{brand.label}</span>
-                <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${state.tone}`}>{state.text}</span>
+                <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${state.tone}`}>
+                  {state.text}
+                </span>
                 {row?.publicReference && (
-                  <span className="font-mono text-[10px] text-foreground/45">{row.publicReference}</span>
+                  <span className="font-mono text-[10px] text-foreground/45">
+                    {row.publicReference}
+                  </span>
                 )}
                 {row?.url && (
-                  <a href={row.url} target="_blank" rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary">
+                  <a
+                    href={row.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary"
+                  >
                     Ver no {brand.host} <ExternalLink className="size-3" />
                   </a>
                 )}
               </div>
               {row?.updatedAt && (
-                <p className="mt-1 text-[11px] text-foreground/55">Última mudança: {fmt(row.updatedAt)}</p>
+                <p className="mt-1 text-[11px] text-foreground/55">
+                  Última mudança: {fmt(row.updatedAt)}
+                </p>
               )}
-              {canPublish && row?.state === "published" && (
-                <button type="button" disabled={enqueue.isPending} onClick={() => void run("unpublish", [brand.key])}
-                  className="mt-2 rounded-full bg-foreground/8 px-3 py-1.5 text-[11px] font-semibold disabled:opacity-50">
+              {photos && (
+                <div className="mt-2 text-xs text-foreground/75">
+                  <p role="status" className="font-medium">
+                    {photos.ready} de {photos.total} fotos prontas
+                    {photos.retained > 0 && (
+                      <span className="font-normal"> · {photos.retained} já publicadas</span>
+                    )}
+                  </p>
+                  <progress
+                    aria-label={`Fotos prontas para ${brand.label}`}
+                    className="mt-1 h-1.5 w-full accent-primary"
+                    value={photos.ready}
+                    max={photos.total}
+                  />
+                  {photos.failed.length > 0 && (
+                    <ul className="mt-1 space-y-1">
+                      {photos.failed.map((photo) => (
+                        <li
+                          key={photo.imageId}
+                          className="flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <span>
+                            Foto {photo.position + 1} · {photo.message ?? "Processamento pendente."}
+                          </span>
+                          {canPublish && photo.canRetry && (
+                            <button
+                              type="button"
+                              className="rounded-full bg-foreground/8 px-3 py-1 font-semibold disabled:opacity-50"
+                              disabled={retrying !== null}
+                              onClick={() => void retry(brand.key, photo.imageId)}
+                            >
+                              {retrying === `${brand.key}:${photo.imageId}`
+                                ? "Verificando…"
+                                : photo.uncertain
+                                  ? "Conferir análise"
+                                  : "Tentar de novo"}
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+              {canPublish && (row?.state === "published" || row?.decision === "publish") && (
+                <button
+                  type="button"
+                  disabled={enqueue.isPending}
+                  onClick={() => void run("unpublish", [brand.key])}
+                  className="mt-2 rounded-full bg-foreground/8 px-3 py-1.5 text-[11px] font-semibold disabled:opacity-50"
+                >
                   Retirar do site
                 </button>
               )}
@@ -135,9 +243,12 @@ export function PropertyPublishPanel({
       </div>
 
       {canPublish && (
-        <button type="button" onClick={() => void run("publish", selected)}
+        <button
+          type="button"
+          onClick={() => void run("publish", selected)}
           disabled={enqueue.isPending || selected.length === 0}
-          className="mt-3 w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/25 disabled:opacity-40">
+          className="mt-3 w-full rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/25 disabled:opacity-40"
+        >
           {enqueue.isPending ? "Salvando decisão…" : "Publicar nos selecionados"}
         </button>
       )}
@@ -147,7 +258,10 @@ export function PropertyPublishPanel({
           <PowerOff className="size-3" /> ImobiBrasil: OFF (histórico)
         </summary>
         <div className="mt-2 space-y-1">
-          <p>A integração está desligada. Nada é enviado nem consultado; o registro abaixo é só o último estado conhecido.</p>
+          <p>
+            A integração está desligada. Nada é enviado nem consultado; o registro abaixo é só o
+            último estado conhecido.
+          </p>
           {legacyRows.length === 0 && <p>Sem histórico neste imóvel.</p>}
           {legacyRows.map((row) => (
             <p key={row.provider}>

@@ -57,10 +57,26 @@ it("returning to the still-mounted outgoing photo does not wait for a second loa
   view.rerender(<FeaturedPhoto {...props} media={media("second")} />);
   view.rerender(<FeaturedPhoto {...props} media={media("cover")} />);
   expect(view.container.querySelector(".cs-featured-photo-current")).toBe(cover);
-  expect(view.container.querySelector(".cs-featured-photo-outgoing")?.className).toContain(
-    "is-releasing",
-  );
+  expect(view.container.querySelector(".cs-featured-photo-outgoing")).toBeNull();
   act(() => vi.advanceTimersByTime(150));
   expect(view.container.querySelectorAll("img")).toHaveLength(1);
   expect(view.container.querySelector("img")).toBe(cover);
+});
+
+it("keeps the last loaded photo through a second switch before the intermediate photo loads", () => {
+  const props = { sizes: "240px", alt: "Casa", fetchPriority: "low" as const };
+  const cover = { ...media("façade"), focalX: 0.26, focalY: 0.75 };
+  const view = render(<FeaturedPhoto {...props} media={cover} />);
+  const original = view.container.querySelector("img")!;
+  fireEvent.load(original);
+  view.rerender(<FeaturedPhoto {...props} media={media("dim interior")} />);
+  view.rerender(<FeaturedPhoto {...props} media={{ ...media("skyline"), focalX: 0.7 }} />);
+  const outgoing = view.container.querySelector(".cs-featured-photo-outgoing") as HTMLElement;
+  expect(outgoing.querySelector("img")).toBe(original);
+  expect(outgoing.style.getPropertyValue("--cs-featured-focal")).toBe("26% 75%");
+  expect(
+    view.container
+      .querySelector(".cs-featured-photo-current")
+      ?.parentElement?.style.getPropertyValue("--cs-featured-focal"),
+  ).toBe("70% 50%");
 });

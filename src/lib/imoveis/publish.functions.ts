@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
@@ -416,6 +417,15 @@ export const listRemoteDuplicateReferences = createServerFn({ method: "GET" })
     }));
   });
 
+export type OwnedPhotoProgress = {
+  brand: "cordial" | "morar";
+  total: number;
+  ready: number;
+  retained: number;
+  working: number;
+  failed: Array<{ imageId: string; position: number; message: string | null; uncertain: boolean; canRetry: boolean }>;
+};
+
 export type OwnedPublicationView = {
   brand: "cordial" | "morar";
   state: "published" | "withdrawn" | "draft" | "none";
@@ -425,6 +435,7 @@ export type OwnedPublicationView = {
   updatedAt: string | null;
   /** Revisão do imóvel lida junto com este estado (enviada de volta ao publicar). */
   propertyRevision: number | null;
+  photoProgress?: OwnedPhotoProgress;
 };
 
 /** Estado real nos sites próprios (Cordial e Morar), lido do canal de cada marca. */
@@ -440,14 +451,17 @@ export const getOwnedPublicationStatus = createServerFn({ method: "GET" })
     const propertyRevision = ((visible as { revision?: number | null }).revision ?? null) as number | null;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { sitePublicHost } = await import("@/lib/cordial-site/domains");
-    const [c, m] = await Promise.all([
+    const [c, m, photos] = await Promise.all([
       supabaseAdmin.from("cordial_site_publications")
         .select("state, public_id, public_reference, own_decision, updated_at").eq("property_id", data.propertyId).maybeSingle(),
       supabaseAdmin.from("morar_site_publications")
         .select("state, public_id, public_reference, manual_withdrawn, updated_at").eq("property_id", data.propertyId).maybeSingle(),
+      supabaseAdmin.rpc("owned_photo_progress" as never, { _property: data.propertyId } as never),
     ]);
     if (c.error) throw new Error(c.error.message);
     if (m.error) throw new Error(m.error.message);
+    if (photos.error && !["PGRST202", "42883"].includes(photos.error.code)) throw new Error(photos.error.message);
+    const progress = (photos.data ?? []) as OwnedPhotoProgress[];
     const view = (brand: "cordial" | "morar", row: Record<string, unknown> | null, decision: OwnedPublicationView["decision"]): OwnedPublicationView => {
       const state = (row?.state as OwnedPublicationView["state"]) ?? "none";
       return {
@@ -456,6 +470,7 @@ export const getOwnedPublicationStatus = createServerFn({ method: "GET" })
         url: state === "published" && row?.public_id ? `https://${sitePublicHost(brand)}/imovel/${row.public_id}` : null,
         updatedAt: (row?.updated_at as string) ?? null,
         propertyRevision,
+        photoProgress: progress.find((row) => row.brand === brand),
       };
     };
     const cr = c.data as Record<string, unknown> | null;
@@ -464,4 +479,21 @@ export const getOwnedPublicationStatus = createServerFn({ method: "GET" })
       view("cordial", cr, (cr?.own_decision as OwnedPublicationView["decision"]) ?? null),
       view("morar", mr, mr ? (mr.manual_withdrawn ? "withdraw" : "publish") : null),
     ];
+  });
+
+/** The user's property scope and existing per-brand publication permission apply to retries. */
+export const retryOwnedPublicationPhoto = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ propertyId: z.string().uuid(), imageId: z.string().uuid(), brand: z.enum(["cordial", "morar"]) }))
+  .handler(async ({ data, context }) => {
+    const visible = await context.supabase.from("properties").select("id").eq("id", data.propertyId).maybeSingle();
+    if (visible.error || !visible.data) throw new Error("Imóvel não encontrado ou sem permissão.");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const allowed = await supabaseAdmin.rpc(`${data.brand}_site_can_publish`, { _actor: context.userId });
+    if (allowed.error || allowed.data !== true) throw new Error("Sem permissão para publicar neste site.");
+    const retry = await supabaseAdmin.rpc("owned_photo_retry" as never, {
+      _property: data.propertyId, _brand: data.brand, _image: data.imageId,
+    } as never);
+    if (retry.error) throw new Error("Não foi possível repetir o tratamento desta foto.");
+    return { queued: retry.data === true };
   });

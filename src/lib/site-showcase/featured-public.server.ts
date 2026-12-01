@@ -9,7 +9,10 @@ const activeRow = z.object({
   public_id: z.string().uuid(),
   media_id: z.string().uuid(),
   media_version: z.string().regex(/^[a-f0-9]{32}$/),
-  checksum: z.string().regex(/^[a-f0-9]{64}$/),
+  checksum: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .nullable(),
   ordinal: z.number().int().min(0).max(2),
 });
 export type PublicFeatured = z.infer<typeof activeRow>[];
@@ -39,7 +42,7 @@ export async function enhanceGallery(
   if (error) return photos;
   return photos.map((photo) => {
     const edit = data?.find((p) => p.media_id === photo.id && p.media_version === photo.version);
-    return edit ? { ...photo, enhancement: edit.checksum as string } : photo;
+    return edit?.checksum ? { ...photo, enhancement: edit.checksum as string } : photo;
   });
 }
 

@@ -42,7 +42,7 @@ export function selectFeatured(input: {
     }
   }
   for (const p of input.recent) push(p);
-  // Mantém a ordem de publicação entre os recentes após reservar as vagas.
+  // Mantém a ordem de cadastro entre os recentes após reservar as vagas.
   if (input.mode !== "editorial") {
     const rank = new Map(input.recent.map((p, i) => [p.id, i]));
     out.sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));

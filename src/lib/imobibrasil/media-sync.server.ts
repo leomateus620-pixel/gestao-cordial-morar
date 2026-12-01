@@ -1190,8 +1190,14 @@ export async function purgeFullyDeletedImages(admin: Admin, propertyId: string):
     const { error } = await admin.from("property_images").delete().eq("id", imageId);
     if (error) continue;
     if (paths.length) {
-      const { error: storageError } = await admin.storage.from(BUCKET).remove(paths);
-      if (storageError) throw new Error(storageError.message);
+      const { data: unused, error: referenceError } = await admin.rpc("owned_photo_unreferenced_paths", {
+        _property: propertyId, _paths: paths,
+      });
+      if (referenceError) throw new Error(referenceError.message);
+      if (unused?.length) {
+        const { error: storageError } = await admin.storage.from(BUCKET).remove(unused);
+        if (storageError) throw new Error(storageError.message);
+      }
     }
     purged += 1;
   }

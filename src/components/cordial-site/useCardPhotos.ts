@@ -97,8 +97,8 @@ export function useCardPhotos(
   }, [galleryKey]);
 
   const acceptGallery = useCallback(
-    (list: PublicMedia[], cover: PublicMedia | null) => {
-      const photos = cover ? [cover, ...list.filter((photo) => photo.id !== cover.id)] : list;
+    (photos: PublicMedia[]) => {
+      // A gallery read can cross a publication switch. Use a single coherent version.
       if (alive.current && keyRef.current === galleryKey) {
         photosRef.current = photos;
         setImages(photos);
@@ -132,7 +132,7 @@ export function useCardPhotos(
     void galleryHint
       .then((hint) => {
         if (current && !request.current && !photosRef.current && matchingHint(hint))
-          acceptGallery(matchingHint(hint)!, cover);
+          acceptGallery(matchingHint(hint)!);
       })
       .catch(() => {});
     return () => {
@@ -162,7 +162,7 @@ export function useCardPhotos(
               )
           : requestCardGallery(p.id, brand, urgent, galleryKey);
       const promise = metadata.then(
-        (list) => acceptGallery(list, cover),
+        (list) => acceptGallery(list),
         (error) => {
           if (request.current?.key === captured) request.current = null;
           if (alive.current && keyRef.current === captured && !dropped(error))
@@ -413,7 +413,7 @@ export function useCardPhotos(
   return {
     images: displayKey === galleryKey ? images : p.cover ? [p.cover] : [],
     index: displayKey === galleryKey ? index : 0,
-    media: (displayKey === galleryKey ? images[index] : null) ?? p.cover,
+    media: displayKey === galleryKey ? (images[index] ?? null) : p.cover,
     // Cover keeps the default policy (already downloaded); other photos use the measured width,
     // the same string used to preload them, so the browser reuses the download.
     imageSizes: sizeFor(displayKey === galleryKey ? index : 0),
