@@ -85,7 +85,7 @@ export function loadHome(
           const edit = weekly.find(
             (m) => m.media_id === p.cover?.id && m.media_version === p.cover?.version,
           );
-          return edit && p.cover ? { ...p, cover: { ...p.cover, enhancement: edit.checksum } } : p;
+          return edit?.checksum && p.cover ? { ...p, cover: { ...p.cover, enhancement: edit.checksum } } : p;
         }),
         mix: settings?.featuredMix,
         manualHero: summaries?.items.find((p) => p.id === manualId && p.cover),

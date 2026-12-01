@@ -3,153 +3,28 @@ import { z } from "zod";
 import type { SiteBrand } from "@/lib/cordial-site/brand";
 import { addWeeks, liveWeek, prepareAt } from "@/lib/cordial-site/showcase";
 import { catalog, gallery, summaries } from "@/lib/cordial-site/service.server";
-import { decodeRaster, encodeJpeg, resizeRaster } from "@/lib/imoveis/watermark-purejs.server";
 import {
-  applyTone,
+  analyzePhoto as analyzeFeaturedPhoto,
+  decodePublicationRaster,
+  renderPhotoVariants,
+} from "@/lib/imoveis/photo-treatment.server";
+import {
   featuredAdapter,
   featuredPolicySchema,
   FEATURED_SCHEDULE,
   FEATURED_TREATMENT_VERSION,
   rotateFeatured,
-  tonePlanSchema,
   type TonePlan,
 } from "./featured";
 
-const MODEL = "openai/gpt-6-astra";
-class UncertainAnalysis extends Error {}
-const hash = async (bytes: Uint8Array) =>
-  [...new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)))]
-    .map((v) => v.toString(16).padStart(2, "0"))
-    .join("");
 const failure = (error: unknown, message: string) => {
   if (error) throw new Error(message);
 };
 
-/** AI selects bounded editing parameters; it never generates replacement pixels or objects. */
-export async function analyzeFeaturedPhoto(url: string): Promise<TonePlan> {
-  const key = process.env.LOVABLE_API_KEY;
-  if (!key) throw new Error("IA não configurada.");
-  const properties = {
-    exposure: { type: "number", minimum: -0.25, maximum: 0.55 },
-    contrast: { type: "number", minimum: 0.94, maximum: 1.12 },
-    saturation: { type: "number", minimum: 0.94, maximum: 1.12 },
-    warmth: { type: "number", minimum: -0.04, maximum: 0.04 },
-    shadows: { type: "number", minimum: 0, maximum: 0.08 },
-    sharpness: { type: "number", minimum: 0, maximum: 0.35 },
-    reason: { type: "string", minLength: 1, maxLength: 240 },
-  };
-  let response: Response;
-  try {
-    response = await fetch("https://ai.gateway.lovable.dev/v1/responses", {
-      method: "POST",
-      signal: AbortSignal.timeout(90_000),
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${key}`,
-        "Lovable-API-Key": key,
-        "X-Lovable-AIG-SDK": "fetch",
-      },
-      body: JSON.stringify({
-        model: MODEL,
-        stream: true,
-        store: false,
-        reasoning: { effort: "low" },
-        input: [
-          {
-            role: "user",
-            content: [
-              {
-                type: "input_text",
-                text: "Analise esta foto real de um imóvel e escolha um tratamento fotográfico sutil, profissional e fiel. Preserve as cores reais dos materiais, as condições de conservação, todos os objetos e marcas d'água. Não propõe reconstrução, mudança de céu, conteúdo, enquadramento, perspectiva ou remoção de imperfeições. Você fornece somente parâmetros para um filtro determinístico: exposure (EV de meios-tons), contrast (1 neutro), saturation (1 neutro), warmth (0 neutro), shadows (0 neutro), sharpness (0 a .35). Fotos já boas recebem ajustes mínimos. Abra sombras e corrija dominantes apenas quando necessário, evite HDR artificial, altas luzes estouradas e halos. Motivo curto em português com até 240 caracteres.",
-              },
-              { type: "input_image", image_url: url, detail: "low" },
-            ],
-          },
-        ],
-        text: {
-          format: {
-            type: "json_schema",
-            name: "faithful_photo_treatment",
-            strict: true,
-            schema: {
-              type: "object",
-              additionalProperties: false,
-              properties,
-              required: Object.keys(properties),
-            },
-          },
-        },
-      }),
-    });
-  } catch {
-    throw new UncertainAnalysis(
-      "A análise de IA foi interrompida; não será reenviada automaticamente.",
-    );
-  }
-  if (!response.ok)
-    throw new Error(
-      response.status === 402
-        ? "Créditos de IA insuficientes."
-        : "A análise de IA não está disponível.",
-    );
-  if (!response.body) throw new UncertainAnalysis("A IA respondeu sem corpo.");
-  let buffer = "",
-    output = "",
-    completed = false;
-  const reader = response.body.getReader(),
-    decoder = new TextDecoder();
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
-      let boundary: number;
-      while ((boundary = buffer.indexOf("\n\n")) >= 0) {
-        const frame = buffer.slice(0, boundary);
-        buffer = buffer.slice(boundary + 2);
-        const data = frame
-          .split("\n")
-          .filter((l) => l.startsWith("data:"))
-          .map((l) => l.slice(5).trim())
-          .join("");
-        if (!data || data === "[DONE]") continue;
-        const event = JSON.parse(data);
-        if (event.type === "response.output_text.delta") output += event.delta ?? "";
-        if (event.type === "response.completed") completed = true;
-        if (event.type === "error" || event.type === "response.failed")
-          throw new Error("A IA não concluiu a análise.");
-      }
-    }
-  } catch {
-    throw new UncertainAnalysis("A resposta da IA foi interrompida; revisão manual necessária.");
-  }
-  if (!completed) throw new UncertainAnalysis("A IA não confirmou a conclusão da análise.");
-  return tonePlanSchema.parse(JSON.parse(output));
-}
+export { analyzeFeaturedPhoto };
 
-/** All responsive sizes are produced off the visitor path, preserving geometry and originals. */
 export async function renderFeaturedVariants(source: Uint8Array, plan: TonePlan) {
-  let raster = decodeRaster(source, source[0] === 0x89 ? "image/png" : "image/jpeg");
-  if (raster.width * raster.height > 12_000_000)
-    throw new Error("Foto acima do limite de processamento.");
-  if (raster.width > 1920)
-    raster = resizeRaster(raster, 1920, Math.round((raster.height * 1920) / raster.width));
-  const treated = applyTone(raster, plan);
-  return Promise.all(
-    (
-      [
-        ["thumb", 480, 82],
-        ["card", 960, 84],
-        ["full", 1920, 88],
-      ] as const
-    ).map(async ([size, target, quality]) => {
-      const width = Math.min(target, treated.width),
-        height = Math.round((treated.height * width) / treated.width);
-      const frame = width === treated.width ? treated : resizeRaster(treated, width, height);
-      const bytes = encodeJpeg(frame, quality);
-      return { size, width, height, bytes, checksum: await hash(bytes) };
-    }),
-  );
+  return renderPhotoVariants(await decodePublicationRaster(source), plan);
 }
 
 export async function planFeaturedWeek(
@@ -247,14 +122,12 @@ async function claimSelected(
     .eq("attempts", next.data.attempts)
     .select("*");
   if (claim.data?.length) {
-    const event = await db
-      .from(A.events)
-      .insert({
-        week_id: weekId,
-        photo_id: next.data.id,
-        kind: "processing",
-        detail: { scope: "selected_property" },
-      });
+    const event = await db.from(A.events).insert({
+      week_id: weekId,
+      photo_id: next.data.id,
+      kind: "processing",
+      detail: { scope: "selected_property" },
+    });
     failure(event.error, "Não foi possível registrar a reserva da foto.");
   }
   return claim;
@@ -294,7 +167,7 @@ export async function processFeaturedPhoto(
     const authorized = () =>
       db
         .from(A.media)
-        .select("storage_path")
+        .select("id")
         .eq("id", photo.media_id)
         .eq("version", photo.media_version)
         .eq("position", photo.source_position)
@@ -305,65 +178,19 @@ export async function processFeaturedPhoto(
       await finish("invalid", { error: "O imóvel ou a foto saiu do site." });
       return { processed: true, state: "invalid" };
     }
-    let plan = photo.parameters ? tonePlanSchema.parse(photo.parameters) : null;
-    if (!plan) {
-      const signed = await db.storage
-        .from("property-images")
-        .createSignedUrl(source.data.storage_path, 300);
-      if (signed.error || !signed.data)
-        throw new Error("Não foi possível ler a foto para análise.");
-      plan = await analyzeFeaturedPhoto(signed.data.signedUrl);
-      const saved = await db
-        .from(A.photos)
-        .update({ parameters: plan, model: MODEL, treatment_version: FEATURED_TREATMENT_VERSION })
-        .eq("id", photo.id)
-        .eq("lease", lease)
-        .select("id");
-      failure(saved.error, "Não foi possível salvar a análise de IA.");
-      if (!saved.data?.length) throw new Error("A reserva de processamento expirou.");
-    }
-    const download = await db.storage.from("property-images").download(source.data.storage_path);
-    if (download.error || !download.data || download.data.size > 25 * 1024 * 1024)
-      throw new Error("Não foi possível ler a foto original.");
-    const variants = await renderFeaturedVariants(
-      new Uint8Array(await download.data.arrayBuffer()),
-      plan,
-    );
-    const full = variants.find((v) => v.size === "full")!;
-    const prefix = `featured/${weekId}/${photo.id}/${full.checksum}`;
-    for (const v of variants) {
-      const upload = await db.storage
-        .from(A.bucket)
-        .upload(
-          `${prefix}/${v.size}.jpg`,
-          new Blob([new Uint8Array(v.bytes)], { type: "image/jpeg" }),
-          { contentType: "image/jpeg", upsert: false },
-        );
-      if (upload.error && String((upload.error as { statusCode?: string }).statusCode) !== "409")
-        throw new Error("Não foi possível persistir a foto tratada.");
-    }
-    const still = await authorized();
-    failure(still.error, "Não foi possível revalidar a foto.");
-    if (!still.data) {
-      await finish("invalid", { error: "A foto foi retirada durante o tratamento." });
-      return { processed: true, state: "invalid" };
-    }
+    // The weekly selection is editorial metadata. Each card already has a public gallery.
     await finish("ready", {
-      checksum: full.checksum,
-      storage_prefix: prefix,
-      width: full.width,
-      height: full.height,
+      publication_reused: true,
+      parameters: null,
+      variants: {},
+      checksum: null,
+      storage_prefix: null,
+      treatment_version: FEATURED_TREATMENT_VERSION,
       prepared_at: new Date().toISOString(),
-      variants: Object.fromEntries(
-        variants.map((v) => [
-          v.size,
-          { checksum: v.checksum, width: v.width, height: v.height, bytes: v.bytes.length },
-        ]),
-      ),
     });
     return { processed: true, state: "ready" };
   } catch (error) {
-    const state = error instanceof UncertainAnalysis ? "uncertain" : "failed";
+    const state = "failed";
     const message =
       error instanceof Error ? error.message.slice(0, 240) : "O tratamento não foi concluído.";
     await finish(state, { error: message });
@@ -388,7 +215,7 @@ export async function runFeatured(
   if (!parsed.success || !parsed.data.enabled) return { skipped: "desligado" };
   const expired = await db
     .from(A.photos)
-    .select("id,parameters")
+    .select("id")
     .eq("state", "processing")
     .lt("lease_until", now.toISOString());
   failure(expired.error, "Não foi possível conferir trabalhos interrompidos.");
@@ -396,7 +223,7 @@ export async function runFeatured(
     await db
       .from(A.photos)
       .update({
-        state: p.parameters ? "queued" : "uncertain",
+        state: "queued",
         lease: null,
         lease_until: null,
         error: "Processamento interrompido.",

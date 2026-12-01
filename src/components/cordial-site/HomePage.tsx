@@ -333,6 +333,7 @@ function HeroImage({ property, image, onSettled }: HomeHeroData & { onSettled?: 
   }, []);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const editUrl = image?.url;
+  const focus = image ?? property.cover;
   const showEdit = Boolean(editUrl && failedUrl !== editUrl);
   useEffect(() => {
     const img = edited.current;
@@ -346,9 +347,9 @@ function HeroImage({ property, image, onSettled }: HomeHeroData & { onSettled?: 
       ref={ref}
       aria-hidden
       style={
-        image
+        focus
           ? ({
-              "--cs-hx-focal": `${Math.round(image.focalX * 100)}% ${Math.round(image.focalY * 100)}%`,
+              "--cs-hx-focal": `${Math.round((focus.focalX ?? 0.5) * 100)}% ${Math.round((focus.focalY ?? 0.5) * 100)}%`,
             } as React.CSSProperties)
           : undefined
       }

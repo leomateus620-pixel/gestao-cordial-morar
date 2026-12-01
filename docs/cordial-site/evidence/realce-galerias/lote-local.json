@@ -1,0 +1,20 @@
+{
+  "results": {
+    "cordial": {
+      "photosViewed": 24,
+      "chosenCoverSourceNumber": 6,
+      "lastPhoto": "24 / 24"
+    },
+    "morar": {
+      "photosViewed": 24,
+      "chosenCoverSourceNumber": 6,
+      "lastPhoto": "24 / 24"
+    }
+  },
+  "provider": "simulado",
+  "analysisCalls": 24,
+  "brandRenders": 48,
+  "servedVariants": 144,
+  "batchMs": 10850,
+  "chosenCoverSourceNumber": 6
+}

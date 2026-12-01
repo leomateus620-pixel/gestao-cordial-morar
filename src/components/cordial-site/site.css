@@ -4989,7 +4989,23 @@ body:has(.cs-audience-consent[data-editing]) .cs-analytics-consent:not(.cs-audie
 .cs-hx-card-media .cs-card-photo-prev,
 .cs-hx-card-media .cs-card-photo-next { width: 32px; height: 36px; top: calc(50% - 18px); opacity: 0.88; }
 .cs-hx-card-media img { transition: opacity 120ms ease; }
-.cs-featured-photo-layer { position: absolute; inset: 0; pointer-events: none; }
+.cs-featured-photo,
+.cs-featured-photo-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.cs-featured-photo-layer.is-framed { background: var(--cs-dark, #19282c); }
+.cs-hx-card .cs-hx-card-media .cs-featured-photo-layer img {
+  object-position: var(--cs-featured-focal, 50% 50%);
+  transform: none;
+}
+.cs-hx-card .cs-hx-card-media .cs-featured-photo-layer.is-framed img { object-fit: contain; }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .cs-hx-card .cs-hx-card-media .cs-featured-photo-layer img {
+    transition: transform 230ms ease-out, opacity 120ms ease;
+  }
+  .cs-hx-card .cs-hx-card-media .cs-featured-photo.is-moving .cs-featured-photo-layer img {
+    transform: translate(var(--cs-featured-x, 0px), var(--cs-featured-y, 0px)) scale(var(--cs-featured-zoom, 1));
+  }
+  .cs-featured-photo.is-moving .cs-featured-photo-layer:not(.is-framed) { --cs-featured-zoom: 1.035; }
+}
 .cs-featured-photo-outgoing.is-releasing { animation: cs-featured-photo-release 140ms ease-out both; }
 @keyframes cs-featured-photo-release { from { opacity: 1; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {

@@ -11,9 +11,9 @@ import { decode as decodePng } from "fast-png";
 
 export type Raster = { width: number; height: number; data: Uint8Array }; // RGBA
 
-export function decodeRaster(bytes: Uint8Array, type: string): Raster {
+export function decodeRaster(bytes: Uint8Array, type: string, maxResolutionInMP = 60): Raster {
   if (type === "image/jpeg") {
-    const img = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxMemoryUsageInMB: 1024, maxResolutionInMP: 60 });
+    const img = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxMemoryUsageInMB: 1024, maxResolutionInMP });
     return { width: img.width, height: img.height, data: img.data as Uint8Array };
   }
   if (type === "image/png") {

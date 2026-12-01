@@ -112,7 +112,7 @@ let photonModulePromise: Promise<PhotonModule> | null = null;
 /** A exportação condicional escolhe WASM pré-compilado em workerd e a variante
  * Node no desenvolvimento local. Forçar /node no Worker exige compilação WASM
  * dinâmica, que o runtime publicado bloqueia. */
-function loadPhoton(): Promise<PhotonModule> {
+export function loadPhoton(): Promise<PhotonModule> {
   photonModulePromise ??= import("@cf-wasm/photon");
   return photonModulePromise;
 }
@@ -309,4 +309,15 @@ async function applyWatermarkPureJs(
     width: photo.width,
     height: photo.height,
   };
+}
+
+/** Compose the destination's logo once on a raster that has never been watermarked. */
+export async function watermarkRaster(photo: import("./watermark-purejs.server").Raster, variant: WatermarkVariant) {
+  const { decodeRaster, resizeRaster, overlay } = await import("./watermark-purejs.server");
+  const template = decodeRaster(templateBytes(variant), "image/png");
+  const placement = computePlacement(photo.width, photo.height, template.width, template.height, variant);
+  const mark = resizeRaster(template, placement.width, placement.height);
+  for (let i = 3; i < mark.data.length; i += 4) mark.data[i] = Math.round(mark.data[i] * WATERMARK_GEOMETRY.opacity);
+  overlay(photo, mark, placement.x, placement.y);
+  return photo;
 }

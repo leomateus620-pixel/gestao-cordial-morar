@@ -4,6 +4,7 @@ import { leadSchema } from "./contract";
 import { readSite, siteDb, siteEnvironment, SiteUnavailable } from "./service.server";
 import type { SiteBrand } from "./brand";
 import { siteChannel } from "./channel.server";
+import { publicationAsset, publicationPhotoResponse } from "@/lib/imoveis/owned-photo-storage.server";
 import {
   derivativeKey,
   derivativeOptions,
@@ -97,6 +98,17 @@ export async function mediaResponse(
     .maybeSingle();
   if (error) throw new SiteUnavailable();
   if (!data) return json({ error: "Imagem não disponível." }, 404);
+  if (data.storage_path?.startsWith("owned-photos/")) {
+    const asset = publicationAsset(brand, data.storage_path);
+    if (!asset) return json({ error: "Imagem não disponível." }, 404);
+    return publicationPhotoResponse(db, data.storage_path, asset, brand, size as MediaSize, async () => {
+      const { data: current, error: readError } = await db
+        .from(`${siteChannel(brand).namespace}_authorized_media`).select("id")
+        .eq("id", id).eq("version", version).maybeSingle();
+      if (readError) throw new SiteUnavailable();
+      return Boolean(current);
+    }, request);
+  }
   const etag = `"${version}-${size}-purejs-v2"`;
   // Versioned URL (id/version/size): bytes never change for the same address,
   // so browsers and the CDN may keep them. Withdrawal removes the URL from pages

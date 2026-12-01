@@ -74,6 +74,8 @@ export function searchParams(value: Partial<SiteSearch>): string {
 }
 export const mediaSchema = z.object({
   enhancement: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  focalX: z.number().min(0).max(1).nullish(),
+  focalY: z.number().min(0).max(1).nullish(),
   id: z.string().uuid(),
   version: z.string().regex(/^[a-f0-9]{32}$/),
   width: z.number().positive().nullable(),

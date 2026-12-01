@@ -1,0 +1,54 @@
+{
+  "migration": {
+    "rows": [
+      {
+        "validation": {
+          "brands": 2,
+          "finalMorarPhotos": 26,
+          "historicalNewAnalyses": 1,
+          "historicalPhotosRetained": 5,
+          "initialAnalyses": 24,
+          "initialPhotos": 24,
+          "newAnalyses": 4,
+          "rateLimitRespected": true,
+          "withdrawnCordial": true
+        }
+      }
+    ],
+    "warning": "This project records schema changes as Drizzle migrations in drizzle/migrations. This query changed the schema, but no migration recorded the change. Do not add a migration file for this change to the repository: Lovable runs it again on its next migration, and that migration fails. Tell the user that this schema change is not in the project's migrations, and that if a later Lovable migration fails because an object already exists, they should contact Lovable support. For later schema changes, ask Lovable's agent in the project chat to make them instead of running DDL with this query."
+  },
+  "ordenacaoDosSites": {
+    "rows": [
+      {
+        "brand": "cordial",
+        "distinct_listings": 24,
+        "out_of_order": 0,
+        "photos_independent_listings": 24
+      },
+      {
+        "brand": "morar",
+        "distinct_listings": 24,
+        "out_of_order": 0,
+        "photos_independent_listings": 24
+      }
+    ]
+  },
+  "checksDoSchema": {
+    "rows": [
+      {
+        "analysis_jobs": 0,
+        "anon_gallery": false,
+        "enabled": false,
+        "photo_bucket": {
+          "file_limit": 10485760,
+          "public": false
+        },
+        "remaining_fixtures": 0,
+        "renders": 0,
+        "restrictive_policies": 8,
+        "schedule": "10 seconds",
+        "user_worker": false
+      }
+    ]
+  }
+}

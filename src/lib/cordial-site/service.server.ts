@@ -180,13 +180,7 @@ export async function summaries(
 export async function gallery(id: string, brand: SiteBrand = "cordial", signal?: AbortSignal) {
   if (!z.string().uuid().safeParse(id).success) return [];
   const db = siteDb(signal);
-  const photos = db
-    .from(`${siteChannel(brand).namespace}_authorized_media`)
-    .select("id,version,width,height,position")
-    .eq("public_id", id)
-    .order("position")
-    .order("id")
-    .limit(100)
+  const photos = db.rpc("owned_photo_read_gallery", { _brand: brand, _public_id: id })
     .then(({ data, error }) => {
       if (error) throw new SiteUnavailable();
       return z.array(mediaSchema).parse(data ?? []);
@@ -216,7 +210,8 @@ export async function detail(
     ...item,
     description: plainText(item.description),
     features: item.features.map(plainText),
-    cover: media.find((m) => m.id === item.cover?.id) ?? item.cover,
+    cover: media[0] ?? null,
+    photoCount: media.length,
     images: media,
   };
 }
@@ -242,7 +237,7 @@ export async function tours(id: string, brand: SiteBrand = "cordial", signal?: A
   if (brand !== "cordial" || !z.string().uuid().safeParse(id).success) return [];
   const result = await siteDb(signal)
     .from("cordial_site_authorized_tours")
-    .select("id,version,width,height,position")
+    .select("id,version,width,height,position,focal_x,focal_y")
     .eq("public_id", id)
     .limit(1);
   if (result.error) throw new SiteUnavailable();

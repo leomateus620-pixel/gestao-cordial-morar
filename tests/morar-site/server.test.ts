@@ -109,6 +109,11 @@ test("server boundaries use a closed brand and isolate public data, settings and
       return Response.json(
         url.searchParams.get("public_id") === `eq.${morarId}` ? { document: property } : null,
       );
+    if (name === "owned_photo_read_gallery") {
+      const input = JSON.parse(String(init?.body));
+      assert.equal(input._brand, "morar");
+      return Response.json([]);
+    }
     if (name === "morar_site_authorized_media") {
       if (url.searchParams.has("public_id")) return Response.json([]);
       mediaChecks++;

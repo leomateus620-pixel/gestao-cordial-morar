@@ -30,7 +30,7 @@ export function useOwnedPublicationStatus(propertyId: string | undefined) {
     queryKey: ["property-sync", propertyId, "owned"],
     queryFn: () => get({ data: { propertyId: propertyId as string } }),
     enabled: !!propertyId,
-    refetchInterval: 30_000,
+    refetchInterval: (query) => query.state.data?.some((r) => r.photoProgress?.working) ? 5_000 : 30_000,
   });
 }
 

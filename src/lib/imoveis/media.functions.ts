@@ -143,6 +143,23 @@ function rowKey(row: ImageRow) {
   return galleryUploadKey(row.original_storage_path ?? row.storage_path) ?? row.id;
 }
 
+async function removeUnreferencedPropertyPhotos(supabase: Client, propertyId: string, paths: string[]) {
+  if (!paths.length) return;
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const result = await supabaseAdmin.rpc("owned_photo_unreferenced_paths" as never, {
+    _property: propertyId, _paths: paths,
+  } as never);
+  if (result.error) {
+    console.warn("[image_storage_reference_check]", JSON.stringify({ propertyId, code: result.error.code }));
+    return;
+  }
+  const unused = result.data as string[] | null;
+  if (unused?.length) {
+    const removed = await supabase.storage.from(BUCKET).remove(unused);
+    if (removed.error) console.warn("[image_storage_cleanup]", JSON.stringify({ propertyId, error: removed.error.message }));
+  }
+}
+
 export type PropertyGallerySnapshot = GalleryOrderSnapshot & {
   images: PropertyImage[];
   recovering: { key: string; name: string; status: "reserved" | "missing" }[];
@@ -799,10 +816,7 @@ export const deletePropertyImage = createServerFn({ method: "POST" })
     });
     if (error) throw new Error(error.message);
     const orphanPaths = ((result as { orphanStoragePaths?: string[] } | null)?.orphanStoragePaths ?? []).filter(Boolean);
-    if (orphanPaths.length) {
-      const removed = await context.supabase.storage.from(BUCKET).remove(orphanPaths);
-      if (removed.error) console.warn("[image_storage_cleanup]", JSON.stringify({ propertyId: data.propertyId, imageId: data.imageId, error: removed.error.message }));
-    }
+    await removeUnreferencedPropertyPhotos(context.supabase, data.propertyId, orphanPaths);
     await kickSyncWorker();
     return signImages(context.supabase, await listRows(context.supabase, data.propertyId));
   });
@@ -834,10 +848,7 @@ export const replacePropertyImage = createServerFn({ method: "POST" })
         throw new Error(response.error.message);
     }
     const orphanPaths = ((result as { orphanStoragePaths?: string[] } | null)?.orphanStoragePaths ?? []).filter(Boolean);
-    if (orphanPaths.length) {
-      const removed = await context.supabase.storage.from(BUCKET).remove(orphanPaths);
-      if (removed.error) console.warn("[image_storage_cleanup]", JSON.stringify({ propertyId: data.propertyId, imageId: data.oldImageId, error: removed.error.message }));
-    }
+    await removeUnreferencedPropertyPhotos(context.supabase, data.propertyId, orphanPaths);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { enqueueImageJobs } = await import("@/lib/imoveis/image-pipeline.server");
     try {

@@ -397,8 +397,8 @@ export const listImoveis = createServerFn({ method: "GET" })
     }
     }
 
-    // Catálogo e busca por código: disponíveis primeiro, depois desativados e arquivados.
-    if (data.situacao || code) query = query.order("situacao_rank", { ascending: true });
+    // Em buscas por código repetido, prefira o cadastro ativo.
+    if (code) query = query.order("situacao_rank", { ascending: true });
 
     switch (data.sort) {
       case "codigo":
@@ -413,14 +413,10 @@ export const listImoveis = createServerFn({ method: "GET" })
       case "area_desc":
         query = query.order("area_principal", { ascending: false, nullsFirst: false });
         break;
-      case "recentes":
-        // Cadastro ou última edição feita por pessoa; mexidas automáticas não contam.
-        query = query.order("recent_sort_at" as never, { ascending: false, nullsFirst: false });
-        break;
-      default:
-        query = query.order("created_at", { ascending: true });
     }
-    query = query.order("id", { ascending: true });
+    query = query
+      .order("created_at", { ascending: false, nullsFirst: false })
+      .order("id", { ascending: true });
 
     const from = page * pageSize;
     const { data: rows, count, error } = await query.range(from, from + pageSize - 1);
