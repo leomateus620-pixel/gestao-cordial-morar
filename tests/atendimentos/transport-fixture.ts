@@ -199,6 +199,7 @@ export async function updateAttendance({
     throw new Error("Falha sintética: alteração não salva.");
   const row = rows.find((item) => item.id === data.id);
   if (!row) throw new Error("Atendimento não encontrado.");
+  storeTestLinks(row.id, data.patch.alternativas);
   Object.assign(row, data.patch, { atualizadoEm: new Date().toISOString() });
   fixtureMetrics.mutations += 1;
   changed();
@@ -246,6 +247,7 @@ export async function createAttendance({ data }: { data: AtendimentoCreateInput 
     criadoEm: new Date().toISOString(),
     atualizadoEm: new Date().toISOString(),
   };
+  storeTestLinks(row.id, data.alternativas);
   rows = [row, ...rows];
   fixtureMetrics.mutations += 1;
   changed();
@@ -299,4 +301,49 @@ export async function listAttendanceReportContacts() {
 }
 export async function listClientAttendanceHistoryReport() {
   return [];
+}
+
+// Browser transport for this isolated route. The SQL suite exercises the same operations with RLS.
+const testProperties = Array.from({ length: 4 }, (_, i) => ({
+  id: `40000000-0000-4000-8000-00000000000${i}`,
+  title: ["Casa Horizonte", "Casa Aurora", "Casa Jardim", "Casa Oliveira"][i],
+  code: `QA-${i + 1}`,
+  type: "Casa",
+  operation: "venda" as const,
+  price: 350000 + i * 20000,
+  area: 110 + i,
+  unit: "m²",
+  rooms: 3,
+  parking: 1,
+  city: "Santa Rosa",
+  district: "Centro",
+  cover: "/tests/dashboard/audience-fixture-house.jpg",
+  reasons: [] as string[],
+}));
+const propertyLinks = new Map<
+  string,
+  { linkId: string; property: (typeof testProperties)[number] | null }[]
+>();
+function storeTestLinks(id: string, changes: AtendimentoCreateInput["alternativas"]) {
+  if (!changes) return;
+  const links = (propertyLinks.get(id) ?? []).filter((l) => changes.keep.includes(l.linkId));
+  for (const propertyId of changes.add)
+    links.push({
+      linkId: crypto.randomUUID(),
+      property: testProperties.find((p) => p.id === propertyId)!,
+    });
+  propertyLinks.set(id, links);
+}
+export async function getAttendancePropertyLinks({data}: {data:string}) {
+  checkAccess(); return structuredClone(propertyLinks.get(data) ?? []);
+}
+export async function getAttendanceProperties({data}: {data:{mode:string;id?:string;term?:string;agency:string;purpose:string}}) {
+  checkAccess();
+  if (data.agency === 'morar' || data.purpose === 'aluguel') return [];
+  if (data.mode === 'property') return testProperties.filter(p=>p.id === data.id);
+  if (data.mode === 'search') return testProperties.filter(p=>`${p.title} ${p.code}`.toLowerCase().includes((data.term ?? '').toLowerCase()));
+  await new Promise(resolve => setTimeout(resolve, data.id === testProperties[0].id ? 700 : 35));
+  if (data.id === testProperties[3].id) throw new Error('Catálogo indisponível');
+  if (data.id === testProperties[2].id) return [];
+  return (data.id === testProperties[0].id ? testProperties.slice(1,3) : testProperties.slice(2,4)).map(p=>({...p,reasons:['Mesmo bairro','Mesma faixa de valor']}));
 }

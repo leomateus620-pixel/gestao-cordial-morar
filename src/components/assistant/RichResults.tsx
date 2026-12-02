@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   Circle,
+  CircleAlert,
   Clock3,
   MapPin,
   Plus,
@@ -82,10 +83,11 @@ export function StepTimeline({
   const [open, setOpen] = useState(false);
   if (!steps.length) return null;
   const running = steps.some((s) => s.status === "running");
+  const hasFailure = steps.some(step => step.status === "error");
   const operations = steps.filter((step) => step.label !== "Aguardando sua escolha");
   const summary = awaitingChoice
     ? "Aguardando sua escolha"
-    : steps.some((step) => step.status === "error")
+    : hasFailure
       ? "Uma etapa precisa de revisão"
       : operations.length
         ? `${operations.length} ${operations.length === 1 ? "etapa concluída" : "etapas concluídas"}`
@@ -99,7 +101,7 @@ export function StepTimeline({
         className="flex w-full items-center gap-2 text-left text-xs text-muted-foreground"
       >
         <span className={running ? "assistant-pulse" : ""}>
-          {running ? <Clock3 size={13} /> : <Check size={13} />}
+          {running ? <Clock3 size={13} /> : hasFailure ? <CircleAlert size={13} /> : <Check size={13} />}
         </span>
         {running ? steps.find((s) => s.status === "running")?.label : summary}
         <ChevronDown

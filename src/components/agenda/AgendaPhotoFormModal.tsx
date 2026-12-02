@@ -95,7 +95,7 @@ export function AgendaPhotoFormModal({
   const eventId = event?.id;
 
   const referenceQuery = useQuery({
-    queryKey: ["agenda", "attachments", eventId ?? "novo"],
+    queryKey: ["agenda", "attachments", currentUser?.id, event?.imobiliaria, eventId ?? "novo"],
     queryFn: () => loadAttachments({ data: { eventId: eventId! } }),
     enabled: open && Boolean(eventId),
     staleTime: 30_000,
@@ -107,7 +107,7 @@ export function AgendaPhotoFormModal({
   const existingLink = references.find((item) => item.kind === "link");
 
   const photoUrlQuery = useQuery({
-    queryKey: ["agenda", "attachments", "urls", existingPhoto?.filePath ?? ""],
+    queryKey: ["agenda", "attachments", "urls", currentUser?.id, event?.imobiliaria, existingPhoto?.filePath ?? ""],
     queryFn: () => signUrls({ data: { paths: [existingPhoto!.filePath as string] } }),
     enabled: Boolean(existingPhoto?.filePath) && !removedPhoto,
     staleTime: 10 * 60_000,
@@ -123,8 +123,12 @@ export function AgendaPhotoFormModal({
     }
   }, [open]);
 
+  const hydratedForm = useRef<string | null>(null);
   useEffect(() => {
-    if (!open) return;
+    if (!open) { hydratedForm.current = null; return; }
+    const key = event?.id ?? "novo";
+    if (hydratedForm.current === key) return;
+    hydratedForm.current = key;
     setForm(initialForm(event));
     setErrors({});
     setSubmitError(null);

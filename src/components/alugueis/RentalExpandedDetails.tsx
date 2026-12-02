@@ -7,6 +7,7 @@ import {
   CircleDollarSign,
   ClipboardCheck,
   FileText,
+  FolderOpen,
   Home,
   Mail,
   MapPin,
@@ -88,7 +89,7 @@ const SECTION_NAVIGATION: {
   { id: "imovel", label: "Imóvel e proprietário", icon: Building2 },
   { id: "nfse", label: "NFS-e", icon: Receipt },
   { id: "vistoria-entrada", label: "Vistoria de entrada", icon: ClipboardCheck },
-  { id: "documentos", label: "Documentos", icon: WalletCards },
+  { id: "documentos", label: "Documentos", icon: FolderOpen },
 ];
 
 const CONTRACT_STATUS_LABELS: Record<RentalContractStatus, string> = {
@@ -622,7 +623,7 @@ export function RentalExpandedDetails({
               size="sm"
               onClick={() => setView("emissions")}
             >
-              Emissões
+              <Receipt aria-hidden className="size-4" /> Emissões
             </Button>
             <Button
               id="rental-details-tab"
@@ -633,7 +634,7 @@ export function RentalExpandedDetails({
               size="sm"
               onClick={() => setView("details")}
             >
-              Detalhes
+              <FolderOpen aria-hidden className="size-4" /> Detalhes
             </Button>
           </div>
         </div>
@@ -651,10 +652,7 @@ export function RentalExpandedDetails({
               className="px-4 py-5 sm:px-6 lg:px-8"
             >
               <div className="mb-5 flex flex-wrap items-center justify-end gap-2">
-                <span className="rounded-full bg-emission-surface px-3 py-1 text-xs font-semibold text-foreground ring-1 ring-border">
-                  Competência: {formatCompetenceLong(competencia)}
-                </span>
-                <CompetenceSwitcher compact value={competencia} onChange={onCompetenciaChange} />
+                <CompetenceSwitcher brand={contract.brand} compact value={competencia} onChange={onCompetenciaChange} />
               </div>
               <RentalEmissions
                 key={contract.id}
@@ -691,7 +689,7 @@ export function RentalExpandedDetails({
                         onClick={() => navigateTo(id)}
                         aria-current={active ? "location" : undefined}
                         className={cn(
-                          "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl px-3 text-[11px] font-bold transition duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 motion-reduce:transition-none",
+                          "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl px-3 text-[11px] font-bold transition duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 motion-reduce:transition-none",
                           active
                             ? "bg-primary text-primary-foreground shadow-sm"
                             : "text-foreground/58 hover:bg-white/70 hover:text-foreground",

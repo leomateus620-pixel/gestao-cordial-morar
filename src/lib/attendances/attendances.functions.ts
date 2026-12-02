@@ -1,6 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database, Json } from "@/integrations/supabase/types";
 import type {
+  AttendancePropertyChanges,
   Atendimento,
   AtendimentoCreateInput,
   AtendimentoFinalidade,
@@ -473,6 +476,24 @@ export const listAttendanceBrokers = createServerFn({ method: "GET" })
     }));
   });
 
+async function saveWithProperties(
+  db: SupabaseClient<Database>,
+  id: string | null,
+  fields: Record<string, unknown>,
+  selection: AttendancePropertyChanges,
+) {
+  const { data, error } = await db.rpc("attendance_save_with_properties", {
+    p_id: id,
+    p_fields: fields as Json,
+    p_expected: selection.expected,
+    p_keep: selection.keep,
+    p_add: selection.add,
+    p_version: selection.version,
+  });
+  if (error) throw new Error(friendlyAttendanceError(error));
+  return rowToAtendimento(data as unknown as DbRow);
+}
+
 export const createAttendance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: AtendimentoCreateInput) => d)
@@ -496,6 +517,9 @@ export const createAttendance = createServerFn({ method: "POST" })
           `Este cliente já está em atendimento com ${owned.corretorNome ?? "outro corretor"}. Fale com a secretaria para reatribuir.`,
         );
       }
+    }
+    if (data.alternativas) {
+      return saveWithProperties(context.supabase, null, inputToPayload(data, context.userId), data.alternativas);
     }
     let { data: inserted, error } = await context.supabase
       .from("attendances")
@@ -601,6 +625,7 @@ export const updateAttendance = createServerFn({ method: "POST" })
       }
     }
 
+    if (p.alternativas) return saveWithProperties(context.supabase, data.id, patch, p.alternativas);
     if (Object.keys(patch).length === 0) {
       const { data: unchanged, error: unchangedError } = await context.supabase
         .from("attendances")

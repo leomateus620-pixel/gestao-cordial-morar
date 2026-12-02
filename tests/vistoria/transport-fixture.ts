@@ -11,6 +11,7 @@ import { emptyMeters, itemsForRoom } from "../../src/lib/vistoria/model";
 const params =
   typeof location === "undefined" ? new URLSearchParams() : new URLSearchParams(location.search);
 const termQa = params.has("termQa");
+const fieldQa = params.has("fieldQa");
 const externalQa = params.has("externalQa");
 export const id = termQa
   ? "60000000-0000-4000-8000-000000000002"
@@ -48,11 +49,15 @@ const inspection: InspectionRow = {
   id,
   numero: 42,
   revision: 1,
-  kind: "entrada",
+  kind: fieldQa && params.get("kind") === "saida" ? "saida" : "entrada",
   status: "em_andamento",
   agency: brand,
   rental_contract_id: isRental ? contractId : undefined,
-  rental_kind: isRental ? "entrada" : undefined,
+  rental_kind: isRental
+    ? fieldQa && params.get("kind") === "saida"
+      ? "saida"
+      : "entrada"
+    : undefined,
   responsible_id: "20000000-0000-4000-8000-000000000001",
   responsible_name: "Corretora de demonstração",
   created_by: "20000000-0000-4000-8000-000000000001",
@@ -88,25 +93,26 @@ const rooms: RoomRow[] = ["Sala", "Cozinha"].map((name, i) => ({
 let full: InspectionData = {
   inspection,
   rooms,
-  items: isRental
-    ? []
-    : rooms.flatMap((r, ri) =>
-        itemsForRoom(r.kind as "sala", false).map((it, i) => ({
-          ...it,
-          id: `50000000-0000-4000-8000-${String(ri * 100 + i).padStart(12, "0")}`,
-          inspection_id: id,
-          room_id: r.id,
-          state: i === 0 ? "bom" : "pendente",
-          revision: 1,
-          position: i,
-          material: i === 0 ? "Cerâmica" : null,
-          color: i === 0 ? "Bege" : null,
-          quantity: null,
-          notes: null,
-          damage: null,
-          untested_reason: null,
-        })),
-      ),
+  items:
+    isRental && !fieldQa
+      ? []
+      : rooms.flatMap((r, ri) =>
+          itemsForRoom(r.kind as "sala", false).map((it, i) => ({
+            ...it,
+            id: `50000000-0000-4000-8000-${String(ri * 100 + i).padStart(12, "0")}`,
+            inspection_id: id,
+            room_id: r.id,
+            state: i === 0 ? "bom" : "pendente",
+            revision: 1,
+            position: i,
+            material: i === 0 ? "Cerâmica" : null,
+            color: i === 0 ? "Bege" : null,
+            quantity: null,
+            notes: null,
+            damage: null,
+            untested_reason: null,
+          })),
+        ),
   media: [],
   notes: [],
   documents: [],
@@ -213,7 +219,7 @@ export const searchInspectionProperties = async () => [
 ];
 export const listInspectionResponsibles = async () => ({ canChoose: false, options: [] });
 export const getVoiceStatus = async () => ({
-  transcribe: { ready: false, missing: [] },
+  transcribe: { ready: fieldQa && params.has("voiceQa"), missing: [] },
   live: { ready: false, missing: [] },
 });
 const update =
@@ -365,7 +371,26 @@ export const registerMedia = async ({
   persist();
   return row;
 };
-export const transcribeNote = async () => ({});
+export const transcribeNote = async ({ data }: { data: { noteId: string } }) => {
+  if (!fieldQa) return {};
+  const note = full.notes.find((n) => n.id === data.noteId);
+  if (!note) throw new Error("Relato de teste ausente");
+  note.transcription_state = "transcrevendo";
+  note.transcription_lease_until = new Date(Date.now() + 60_000).toISOString();
+  const result = (await termRequest("voice-result", data)) as {
+    transcript?: string;
+    error?: string;
+  };
+  note.transcription_attempts = (note.transcription_attempts ?? 0) + 1;
+  note.transcription_error = result.error ?? null;
+  note.transcription_lease_until = null;
+  note.transcription_next_at = result.error ? new Date(Date.now() + 300_000).toISOString() : null;
+  note.transcription_state = result.error ? "falhou" : "concluida";
+  note.transcript_original = result.transcript ?? null;
+  if (result.transcript) note.status = "transcrito";
+  persist();
+  return structuredClone(note);
+};
 export const deleteVoiceNote = async () => ({});
 export const signInspectionFiles = async ({ data }: { data: { paths: string[] } }) =>
   termQa
@@ -380,6 +405,29 @@ export const finalizeInspection = async ({ data }: { data: unknown }) =>
 export const reopenInspection = async () => ({});
 // Só o transporte de demonstração usa data URLs. O app usa blobs no IndexedDB.
 export const supabase = {
+  from: (table: string) => {
+    const filters = new Map<string, string>();
+    const builder = {
+      select: () => builder,
+      abortSignal: () => builder,
+      eq: (column: string, value: string) => {
+        filters.set(column, value);
+        return builder;
+      },
+      maybeSingle: async () => {
+        if (!fieldQa || table !== "inspection_notes" || filters.get("inspection_id") !== id)
+          return { data: null };
+        const note = full.notes.find((n) => n.id === filters.get("id"));
+        return {
+          data: note && {
+            transcription_state: note.transcription_state,
+            transcription_lease_until: note.transcription_lease_until,
+          },
+        };
+      },
+    };
+    return builder;
+  },
   storage: {
     from: () => ({
       upload: async (path: string, blob: Blob) => {

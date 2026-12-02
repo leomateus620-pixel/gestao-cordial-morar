@@ -23,7 +23,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { useApp } from "@/store/app-store";
+import { lazy, Suspense } from "react";
+import type { AttendanceProperty } from "@/lib/attendances/property-options.functions";
+import type { PropertyDraft } from "./AttendancePropertyPicker";
+import { useAttendancePropertyLinks } from "./AttendancePropertyCards";
+const AttendancePropertyPicker = lazy(() => import("./AttendancePropertyPicker"));
 import { useSession } from "@/lib/auth-mock";
 import { brokerCanServeAgency, type ScopedBrokerOption } from "@/lib/attendances/broker-scope";
 import {
@@ -160,7 +164,8 @@ export function AtendimentoFormModal({
   canDelete?: boolean;
 }) {
   const navigate = useNavigate();
-  const imoveis = useApp((state) => state.imoveis);
+  const initialRef = useRef(initialValue);
+  const recordId = initialValue?.id;
   const currentUser = useSession();
   const [form, setForm] = useState<FormState>(() => formFromAtendimento(initialValue));
   const eligibleBrokers = brokerOptions.filter((broker) =>
@@ -175,7 +180,15 @@ export function AtendimentoFormModal({
     }))
     .concat({ id: "a_definir", label: "A definir" });
 
-  const [imovelBusca, setImovelBusca] = useState("");
+  const [property, setProperty] = useState<AttendanceProperty | null>(null);
+  const [draft, setDraft] = useState<PropertyDraft>({ added: [], removed: [] });
+  const [propertyNotice, setPropertyNotice] = useState("");
+  const saved = useAttendancePropertyLinks(recordId, initialRef.current?.atualizadoEm, open);
+  const expectedLinks = useRef<string[] | null>(null);
+  function changeDraft(next: PropertyDraft) {
+    expectedLinks.current ??= (saved.data ?? []).map(l => l.linkId);
+    setDraft(next);
+  }
   const [matches, setMatches] = useState<ContactMatch[]>([]);
   const [matchError, setMatchError] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
@@ -188,7 +201,7 @@ export function AtendimentoFormModal({
   const [saving, setSaving] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [mounted, setMounted] = useState(open);
+  const [mounted, setMounted] = useState(false);
   const [closing, setClosing] = useState(false);
   const closeTimer = useRef<number | null>(null);
 
@@ -221,17 +234,24 @@ export function AtendimentoFormModal({
     [],
   );
 
+  // Pin the edit opened by the user. A background refresh of the board must not reset their form.
+  const latestRecord = useRef(initialValue);
+  latestRecord.current = initialValue;
   useEffect(() => {
     if (!open) return;
-    const base = formFromAtendimento(initialValue);
-    // Preseleciona finalidade conforme a trilha aberta (apenas em novo cadastro
-    // ou quando o registro legado estava marcado como "ambos").
-    if (presetTrack && (!initialValue || initialValue.finalidade === "ambos")) {
+    initialRef.current = latestRecord.current;
+    const base = formFromAtendimento(initialRef.current);
+    setProperty(null);
+    setDraft({ added: [], removed: [] });
+    expectedLinks.current = null;
+    setPropertyNotice("");
+    // Um registro reaberto conserva a modalidade e seus vínculos.
+    if (presetTrack && !initialRef.current) {
       base.finalidade = presetTrack === "aluguel" ? "aluguel" : "compra";
     }
     setForm(base);
     setValidation({});
-  }, [initialValue, open, presetTrack]);
+  }, [recordId, open, presetTrack]);
 
   // Lookup automático (debounce ~400ms) de cliente já cadastrado — só em novo cadastro.
   useEffect(() => {
@@ -294,7 +314,37 @@ export function AtendimentoFormModal({
     }
   }
 
+  function replacePrimary(next: AttendanceProperty | null, contextChange = false) {
+    if (!contextChange && (next?.id ?? "") === form.imovelId) return true;
+    if (recordId && (!saved.data || saved.isError)) {
+      setPropertyNotice("Aguarde a consulta aos vínculos salvos ou tente carregá-los novamente.");
+      return false;
+    }
+    const keep = (saved.data ?? []).filter((l) => !draft.removed.includes(l.linkId));
+    if (
+      (keep.length || draft.added.length || (contextChange && form.imovelId)) &&
+      !window.confirm(
+        "Trocar o vínculo do imóvel? A seleção atual será removida ao salvar. Os outros dados do atendimento serão mantidos.",
+      )
+    )
+      return false;
+    setPropertyNotice("");
+    if (keep.length || draft.added.length)
+      changeDraft({ added: [], removed: (saved.data ?? []).map((l) => l.linkId) });
+    setProperty(next);
+    setForm((current) => ({
+      ...current,
+      imovelId: next?.id ?? "",
+      imovelCodigo: next?.code ?? "",
+      imovelDescricao: next?.title ?? "",
+    }));
+    return true;
+  }
+  function changeContext<K extends "imobiliaria" | "finalidade">(key: K, value: FormState[K]) {
+    if (value !== form[key] && replacePrimary(null, true)) update(key, value);
+  }
   function applyMatch(match: ContactMatch) {
+    if (match.imobiliaria && match.imobiliaria !== form.imobiliaria && !replacePrimary(null, true)) return;
     const clientMatch = matches.find((m) => m.source === "client");
     setForm((current) => ({
       ...current,
@@ -345,7 +395,8 @@ export function AtendimentoFormModal({
     event.preventDefault();
     if (saving) return;
     const broker = brokerOptions.find((item) => item.id === form.corretorId);
-    const selectedProperty = imoveis.find((item) => item.id === form.imovelId);
+    const editing = initialRef.current;
+    const primaryChanged = form.imovelId !== (editing?.imovelId ?? "");
     const input: AtendimentoCreateInput = {
       clienteId: optional(form.clienteId),
       clienteNome: form.clienteNome,
@@ -363,24 +414,17 @@ export function AtendimentoFormModal({
       bairroInteresse: optional(form.bairroInteresse),
       orcamentoMin: parseCurrencyBR(form.orcamentoMin),
       orcamentoMax: parseCurrencyBR(form.orcamentoMax),
-      imovelId: optional(form.imovelId),
-      imovelCodigo: selectedProperty?.codigoInterno,
-      imovelDescricao: selectedProperty?.titulo,
-      imovel: selectedProperty
-        ? {
-            id: selectedProperty.id,
-            titulo: selectedProperty.titulo,
-            codigo: selectedProperty.codigoInterno,
-            endereco: selectedProperty.endereco,
-            bairro: selectedProperty.bairro,
-            cidade: selectedProperty.cidade,
-            tipo: selectedProperty.tipo,
-            valor:
-              selectedProperty.valorVenda ||
-              selectedProperty.valorAluguel ||
-              selectedProperty.valor,
-          }
-        : undefined,
+      ...(primaryChanged && {
+        imovelId: form.imovelId,
+        imovelCodigo: property?.code ?? undefined,
+        imovelDescricao: property?.title,
+        imovel: property ? { id: property.id, titulo: property.title, codigo: property.code ?? undefined,
+          bairro: property.district ?? undefined, cidade: property.city ?? undefined, tipo: property.type ?? undefined, valor: property.price ?? undefined } : undefined,
+      }),
+      ...((primaryChanged || draft.added.length > 0 || draft.removed.length > 0) && { alternativas: {
+        expected: expectedLinks.current ?? [], keep: (expectedLinks.current ?? []).filter(id => !draft.removed.includes(id)),
+        add: draft.added.map(p => p.id), version: editing?.atualizadoEm ?? null,
+      } }),
       interesseDescricao: optional(form.interesseDescricao),
       prioridade: form.prioridade,
       status: form.status,
@@ -613,6 +657,7 @@ export function AtendimentoFormModal({
                         key={option.value}
                         type="button"
                         aria-pressed={active}
+                        aria-label={option.label}
                         onClick={() => update("fonteProspeccao", option.value)}
                         className={cn(
                           "rounded-2xl border px-3 py-3 text-left text-sm font-semibold transition",
@@ -638,7 +683,7 @@ export function AtendimentoFormModal({
                 <Field label="Tipo de atendimento" error={validation.finalidade}>
                   <TypedSelect
                     value={form.finalidade}
-                    onChange={(value) => update("finalidade", value as AtendimentoFinalidade)}
+                    onChange={(value) => changeContext("finalidade", value as AtendimentoFinalidade)}
                     options={atendimentoFinalidadeOptions.filter(
                       (opt) => opt.value !== "ambos" || form.finalidade === "ambos",
                     )}
@@ -705,52 +750,13 @@ export function AtendimentoFormModal({
                 />
               </Field>
 
-              <Field label="Vincular imóvel existente (opcional)">
-                <input
-                  value={imovelBusca}
-                  onChange={(event) => setImovelBusca(event.target.value)}
-                  className={cn(inputClass(), "mb-2")}
-                  placeholder="Filtrar por código, bairro ou título do imóvel"
-                />
-                <select
-                  value={form.imovelId}
-                  onChange={(event) => {
-                    const nextId = event.target.value;
-                    const property = imoveis.find((item) => item.id === nextId);
-                    setForm((current) => ({
-                      ...current,
-                      imovelId: nextId,
-                      imovelCodigo: property?.codigoInterno ?? "",
-                      imovelDescricao: property?.titulo ?? "",
-                    }));
-                  }}
-                  className={inputClass()}
-                >
-                  <option value="">Nenhum imóvel vinculado</option>
-                  {imoveis
-                    .filter((property) => {
-                      const term = imovelBusca.trim().toLowerCase();
-                      if (!term) return true;
-                      if (property.id === form.imovelId) return true;
-                      return `${property.titulo ?? ""} ${property.codigoInterno ?? ""}`
-                        .toLowerCase()
-                        .includes(term);
-                    })
-                    .map((property) => (
-                      <option key={property.id} value={property.id}>
-                        {property.codigoInterno ? `${property.codigoInterno} · ` : ""}
-                        {property.titulo}
-                      </option>
-                    ))}
-                </select>
-                {form.imovelId ? (
-                  <p className="mt-1.5 text-[11px] font-medium text-foreground/60">
-                    {form.imovelCodigo ? `${form.imovelCodigo} · ` : ""}
-                    {form.imovelDescricao}
-                  </p>
-                ) : null}
-              </Field>
             </FormSection>
+            <Suspense fallback={<p role="status" className="col-span-full text-sm">Carregando o seletor de imóveis…</p>}>
+              <AttendancePropertyPicker key={`${form.imobiliaria}/${form.finalidade}/${form.imovelId}`} agency={form.imobiliaria} purpose={form.finalidade} id={form.imovelId}
+                historicalLabel={[form.imovelCodigo, form.imovelDescricao].filter(Boolean).join(" · ")}
+                editing={!!recordId} originalContext={initialRef.current?.imovelId === form.imovelId && initialRef.current?.imobiliaria === form.imobiliaria && initialRef.current?.finalidade === form.finalidade} saved={saved} draft={draft} onDraft={changeDraft} onPrimary={replacePrimary} />
+            </Suspense>
+            {propertyNotice && <p role="alert" className="col-span-full text-sm text-destructive">{propertyNotice}</p>}
 
             <FormSection
               step="3"
@@ -761,7 +767,7 @@ export function AtendimentoFormModal({
                 <Field label="Imobiliária" error={validation.imobiliaria}>
                   <TypedSelect
                     value={form.imobiliaria}
-                    onChange={(value) => update("imobiliaria", value as ImobiliariaAtendimento)}
+                    onChange={(value) => changeContext("imobiliaria", value as ImobiliariaAtendimento)}
                     options={atendimentoImobiliariaOptions}
                   />
                 </Field>

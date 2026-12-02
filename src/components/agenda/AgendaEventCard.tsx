@@ -71,7 +71,7 @@ export function AgendaEventCard({
   const start = new Date(event.inicio);
   const end = event.fim ? new Date(event.fim) : undefined;
   const ownerName = event.responsavelPrincipalNome || event.criadoPorNome;
-  const property = isPhotoVariant ? undefined : event.imovelDescricao || event.imovelNome;
+  const property = event.imovelNome || event.imovelDescricao;
   const location =
     event.local && event.local !== property
       ? event.local

@@ -232,6 +232,13 @@ export interface Atendimento {
   atualizadoEm: string;
 }
 
+export type AttendancePropertyChanges = {
+  expected: string[];
+  keep: string[];
+  add: string[];
+  version: string | null;
+};
+
 export type AtendimentoCreateInput = Omit<
   Atendimento,
   | "id"
@@ -242,7 +249,7 @@ export type AtendimentoCreateInput = Omit<
   | "clienteConvertidoId"
   | "lastStageTransition"
   | "criadoPorId"
->;
+> & { alternativas?: AttendancePropertyChanges };
 
 export type AtendimentoUpdatePatch = Partial<
   Omit<

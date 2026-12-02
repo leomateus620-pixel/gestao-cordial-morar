@@ -1,138 +1,94 @@
-import { brl } from "@/lib/format";
-import type { RentalKpis } from "@/types/rental";
 import {
   AlertTriangle,
   CalendarClock,
-  CheckCircle2,
   Clock,
-  Home,
+  FileSignature,
+  House,
   Percent,
   PiggyBank,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { brl } from "@/lib/format";
+import type { RentalKpis } from "@/types/rental";
 
-type Tone = "primary" | "warning" | "danger" | "success" | "neutral";
-
-function Kpi({
+function Metric({
   icon: Icon,
   label,
   value,
-  tone = "neutral",
-  featured = false,
 }: {
   icon: LucideIcon;
   label: string;
-  value: string;
-  tone?: Tone;
-  featured?: boolean;
+  value?: string | number;
 }) {
-  const iconTone: Record<Tone, string> = {
-    primary: "text-cyan-100",
-    warning: "text-amber-600",
-    danger: "text-rose-600",
-    success: "text-emerald-600",
-    neutral: "text-primary/70",
-  };
-
   return (
-    <article
-      className={cn(
-        "group relative min-w-0 overflow-hidden rounded-2xl border px-3.5 py-3 transition-all duration-200",
-        "shadow-[0_14px_36px_-30px_rgba(23,27,33,0.36)] hover:-translate-y-0.5 hover:shadow-[0_20px_42px_-28px_rgba(23,27,33,0.44)]",
-        featured
-          ? "border-[#245f70] bg-[#174d61] text-white"
-          : "border-white/72 bg-white/68 text-foreground backdrop-blur-lg",
-      )}
-    >
-      {featured && (
-        <span
-          aria-hidden
-          className="pointer-events-none absolute -right-8 -top-10 size-28 rounded-full bg-cyan-300/25 blur-2xl"
-        />
-      )}
-      <div className="relative flex items-start justify-between gap-2">
-        <p
-          className={cn(
-            "text-[10px] font-semibold uppercase tracking-[0.14em]",
-            featured ? "text-white/75" : "text-foreground/60",
-          )}
-        >
-          {label}
-        </p>
-        <Icon
-          aria-hidden
-          className={cn("size-[1.05rem] shrink-0", featured ? iconTone.primary : iconTone[tone])}
-          strokeWidth={2}
-        />
-      </div>
-      <p
-        className={cn(
-          "relative mt-2 truncate text-2xl font-extrabold leading-none tracking-[-0.035em] tabular-nums",
-          featured ? "text-white" : "text-foreground",
-        )}
-      >
-        {value}
-      </p>
-    </article>
+    <div className="min-w-0 rounded-xl border border-border/70 bg-card px-3 py-2.5">
+      <dt className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+        <Icon aria-hidden className="size-3.5 shrink-0 text-primary" />
+        {label}
+      </dt>
+      <dd className="mt-1 break-words font-display text-lg font-semibold leading-tight tabular-nums">
+        {value ?? "—"}
+      </dd>
+    </div>
   );
 }
-
 export function RentalKpiCards({
-  kpis,
-  canViewFinancialInsights = true,
+  kpis: k,
+  canViewFinancialInsights,
 }: {
   kpis?: RentalKpis;
-  canViewFinancialInsights?: boolean;
+  canViewFinancialInsights: boolean;
 }) {
-  const k = kpis ?? {
-    receitaMensalAtiva: 0,
-    comissaoMensalAtiva: 0,
-    comissaoPercentualMedio: 0,
-    contratosAtivos: 0,
-    contratosPendentes: 0,
-    vencendoEm30: 0,
-    atrasos: 0,
-    imoveisDisponiveis: 0,
-  };
   return (
-    <section className="grid grid-cols-2 gap-2.5 md:grid-cols-4 lg:grid-cols-8">
+    <div className="space-y-3">
+      <section aria-label="Carteira de contratos">
+        <h2 className="mb-1.5 text-xs font-semibold text-muted-foreground">
+          Carteira de contratos
+        </h2>
+        <dl className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5">
+          <Metric icon={FileSignature} label="Contratos ativos" value={k?.contratosAtivos} />
+          <Metric icon={Clock} label="Aguardando assinatura" value={k?.contratosPendentes} />
+          <Metric icon={CalendarClock} label="Vencendo em 30 dias" value={k?.vencendoEm30} />
+          <Metric icon={AlertTriangle} label="Pagamentos em atraso" value={k?.atrasos} />
+          <Metric
+            icon={House}
+            label="Imóveis disponíveis na carteira geral"
+            value={k?.imoveisDisponiveis}
+          />
+        </dl>
+      </section>
       {canViewFinancialInsights && (
-        <Kpi
-          icon={Wallet}
-          label="Receita mensal"
-          value={brl(k.receitaMensalAtiva, { compact: true })}
-          tone="primary"
-          featured
-        />
+        <section
+          aria-label="Valores dos contratos ativos"
+          className="rounded-xl border border-primary/15 bg-primary/5 p-3"
+        >
+          <h2 className="mb-2 text-xs font-semibold text-primary">Valores dos contratos ativos</h2>
+          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <Metric
+              icon={Wallet}
+              label="Receita mensal contratada"
+              value={k && brl(k.receitaMensalAtiva, { compact: true })}
+            />
+            <Metric
+              icon={PiggyBank}
+              label="Comissão mensal contratada"
+              value={k && brl(k.comissaoMensalAtiva, { compact: true })}
+            />
+            <Metric
+              icon={Percent}
+              label="Comissão média"
+              value={
+                k &&
+                k.comissaoPercentualMedio.toLocaleString("pt-BR", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                }) + "%"
+              }
+            />
+          </dl>
+        </section>
       )}
-      {canViewFinancialInsights && (
-        <Kpi
-          icon={PiggyBank}
-          label="Comissão mensal"
-          value={brl(k.comissaoMensalAtiva, { compact: true })}
-          tone="success"
-        />
-      )}
-      {canViewFinancialInsights && (
-        <Kpi
-          icon={Percent}
-          label="% comissão"
-          value={`${k.comissaoPercentualMedio.toFixed(2).replace(".", ",")}%`}
-          tone="primary"
-        />
-      )}
-      <Kpi icon={CheckCircle2} label="Ativos" value={String(k.contratosAtivos)} tone="success" />
-      <Kpi icon={Clock} label="Pendentes" value={String(k.contratosPendentes)} tone="warning" />
-      <Kpi
-        icon={CalendarClock}
-        label="Vencendo 30d"
-        value={String(k.vencendoEm30)}
-        tone="warning"
-      />
-      <Kpi icon={AlertTriangle} label="Atrasos" value={String(k.atrasos)} tone="danger" />
-      <Kpi icon={Home} label="Disponíveis" value={String(k.imoveisDisponiveis)} tone="neutral" />
-    </section>
+    </div>
   );
 }

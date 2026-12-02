@@ -19,8 +19,9 @@ import {
 import { cn } from "@/lib/utils";
 import { DraftStatus, useDraftRow, useDrafts } from "@/lib/vistoria/drafts";
 import { discardRoomPending, newClientKey, type PendingEntry } from "@/lib/vistoria/local-store";
-import { startRecorder, type Recorder } from "@/lib/vistoria/media-client";
+import { startRecorder, type AudioSegment, type Recorder } from "@/lib/vistoria/media-client";
 import { checkDeviceStorage, LOW_MESSAGE } from "@/lib/vistoria/storage-persist";
+import { EvidenceToolbar, type VoiceCaptureState } from "./evidence-toolbar";
 import { InAppCamera } from "./in-app-camera";
 import { useInspectionPhotos } from "./use-inspection-photos";
 import {
@@ -60,16 +61,11 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  Camera,
   Check,
   CloudOff,
-  Images,
-  Keyboard,
   Loader2,
-  Mic,
   Pencil,
   Plus,
-  Square,
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -130,6 +126,7 @@ export function VistoriaWorkspace({
 
   const data = full.data;
   const [preparingPhotos, setPreparingPhotos] = useState(false);
+  const [capturingVoice, setCapturingVoice] = useState(false);
   const pending = useMemo(() => {
     const confirmed = new Set(data?.media.map((photo) => photo.client_key));
     return queue.pending.filter(
@@ -188,7 +185,9 @@ export function VistoriaWorkspace({
     );
 
   const insp = data.inspection;
-  const external = data.documents.find(d => d.version === insp.current_version && d.origin === "externo");
+  const external = data.documents.find(
+    (d) => d.version === insp.current_version && d.origin === "externo",
+  );
   const readOnly = insp.status === "concluida";
   const prog = progress(data.rooms, data.items);
   const snap = insp.property_snapshot ?? {};
@@ -288,13 +287,15 @@ export function VistoriaWorkspace({
         {queue.unpersisted.map((p) => (
           <div key={p.key} role="alert" className="text-sm text-destructive">
             {p.error}. Não feche a tela.
-            <button
-              type="button"
-              className="min-h-11 underline"
-              onClick={() => void queue.retryLocal(p.key)}
-            >
-              Tentar salvar no aparelho
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                className="min-h-11 underline"
+                onClick={() => void queue.retryLocal(p.key)}
+              >
+                Tentar salvar no aparelho
+              </button>
+            )}
           </div>
         ))}
         <nav
@@ -332,8 +333,10 @@ export function VistoriaWorkspace({
           saver={saver}
           queue={{ ...queue, pending }}
           onPreparingChange={setPreparingPhotos}
+          onVoiceBusy={setCapturingVoice}
           userId={session?.id}
           voiceReady={voiceReady}
+          voiceLookup={voice.isError ? "error" : voice.data ? "loaded" : "loading"}
           voiceAdmin={voiceAdmin}
           runner={runner}
           onReview={() => setTab("revisao")}
@@ -342,12 +345,16 @@ export function VistoriaWorkspace({
       </div>
       {tab === "dados" && <DataTab data={data} readOnly={readOnly} saver={saver} />}
       {tab === "revisao" && external && (
-        <ExternalInspectionTerm term={{
-          inspectionId: insp.id, version: external.version,
-          fileName: external.external_file_name ?? "Termo de vistoria.pdf",
-          inspectedOn: external.external_inspected_on ?? null,
-          registeredAt: external.created_at, available: !data.cacheMode,
-        }} />
+        <ExternalInspectionTerm
+          term={{
+            inspectionId: insp.id,
+            version: external.version,
+            fileName: external.external_file_name ?? "Termo de vistoria.pdf",
+            inspectedOn: external.external_inspected_on ?? null,
+            registeredAt: external.created_at,
+            available: !data.cacheMode,
+          }}
+        />
       )}
       {tab === "revisao" && !external && (
         <ReviewTab
@@ -355,6 +362,7 @@ export function VistoriaWorkspace({
           pending={pending}
           queueBlocked={
             preparingPhotos ||
+            capturingVoice ||
             Boolean(queue.error) ||
             queue.unpersisted.length > 0 ||
             Boolean(data.cacheMode)
@@ -465,8 +473,10 @@ function RoomsTab(props: {
   saver: Saver;
   queue: Queue;
   onPreparingChange: (active: boolean) => void;
+  onVoiceBusy: (busy: boolean) => void;
   userId?: string;
   voiceReady: boolean;
+  voiceLookup: "error" | "loaded" | "loading";
   voiceAdmin: boolean;
   runner: Runner;
   onReview: () => void;
@@ -545,94 +555,143 @@ function RoomsTab(props: {
   const resume = photos.resume;
   const camera = photos.camera;
   function targetFor(itemId: string | null) {
-    if (!props.userId || !room) return null;
+    if (!props.userId || !room || readOnly || !canOpenPhoto()) return null;
     return { userId: props.userId, inspectionId: insp.id, roomId: room.id, itemId };
   }
   function openCamera(itemId: string | null) {
     const target = targetFor(itemId);
-    if (target) photos.openCamera(target);
+    if (target) {
+      setEvidenceItem(itemId);
+      photos.openCamera(target);
+    }
   }
   function openGallery(itemId: string | null) {
     const target = targetFor(itemId);
-    if (target) photos.openPicker(target, "galeria");
+    if (target) {
+      setEvidenceItem(itemId);
+      photos.openPicker(target, "galeria");
+    }
   }
 
   /* ---------- Voz ---------- */
   const openingRecorder = useRef(false);
-  const recorderMounted = useRef(false);
+  const generation = useRef(0);
+  const finalizing = useRef<Promise<void> | null>(null);
   const recRef = useRef<{
     rec: Recorder;
     ctx: VoiceContext;
-    startedAt: number;
+    destination: string;
     timer: number;
+    checkpoint: Promise<void>;
   } | null>(null);
-  const [recording, setRecording] = useState<{ startedAt: number; roomName: string } | null>(null);
-  const [level, setLevel] = useState(0);
+  const [capture, setCapture] = useState<VoiceCaptureState | null>(null);
+  const [captureError, setCaptureError] = useState<{ roomId: string; text: string } | null>(null);
   const currentCtx = useRef<VoiceContext | null>(null);
   const sessionId = useRef(newClientKey());
   currentCtx.current =
-    room && props.active
+    room && props.active && !readOnly
       ? { inspectionId: insp.id, roomId: room.id, sessionId: sessionId.current }
       : null;
-
+  function canOpenPhoto() {
+    if (!recRef.current && !openingRecorder.current && !finalizing.current) return true;
+    toast.info("Finalize a gravação e aguarde o salvamento antes de abrir a câmera ou a galeria.");
+    return false;
+  }
+  const reportVoiceError = useCallback((roomId: string, text: string) => {
+    setCaptureError({ roomId, text });
+    if (currentCtx.current?.roomId !== roomId) toast.error(text);
+  }, []);
   const saveSegment = useCallback(
-    async (rec: Recorder, ctx: VoiceContext) => {
-      try {
-        const { blob, seconds } = await rec.stop();
-        if (!props.userId) return;
-        await queue.stage({
-          userId: props.userId,
-          inspectionId: ctx.inspectionId,
-          roomId: ctx.roomId,
-          itemId: ctx.itemId ?? null,
-          clientKey: newClientKey(),
-          kind: "audio",
-          blob,
-          mime: "audio/wav",
-          seconds,
-          replacesNoteId: ctx.replacesNoteId ?? null,
-          takenAt: new Date().toISOString(),
-          timeSource: "captura",
-          status: "local",
-          attempts: 0,
-          createdAt: new Date().toISOString(),
-        });
+    async (segment: AudioSegment, ctx: VoiceContext) => {
+      if (!props.userId) return;
+      const now = new Date().toISOString();
+      const stored = await queue.stage({
+        userId: props.userId,
+        inspectionId: ctx.inspectionId,
+        roomId: ctx.roomId,
+        itemId: ctx.itemId ?? null,
+        clientKey: newClientKey(),
+        kind: "audio",
+        blob: segment.blob,
+        mime: "audio/wav",
+        seconds: segment.seconds,
+        replacesNoteId: ctx.replacesNoteId ?? null,
+        takenAt: now,
+        timeSource: "captura",
+        status: "local",
+        attempts: 0,
+        createdAt: now,
+      });
+      if (stored) {
         await queue.refresh();
         void queue.process();
-      } catch (e) {
-        toast.error(e instanceof Error ? e.message : "Falha ao salvar o áudio");
       }
     },
     [props.userId, queue],
   );
-
-  const stopRecording = useCallback(async () => {
+  const stopRecording = useCallback((): Promise<void> => {
+    if (finalizing.current) return finalizing.current;
     const cur = recRef.current;
-    if (!cur) return;
+    if (!cur) return Promise.resolve();
     recRef.current = null;
     window.clearInterval(cur.timer);
-    setRecording(null);
-    await saveSegment(cur.rec, cur.ctx);
-  }, [saveSegment]);
-
+    setCapture({ phase: "saving", destination: cur.destination });
+    const finish = async () => {
+      try {
+        const segment = await cur.rec.stop();
+        await cur.checkpoint;
+        if (segment) await saveSegment(segment, cur.ctx);
+      } catch (error) {
+        reportVoiceError(
+          cur.ctx.roomId,
+          error instanceof Error ? error.message : "Falha ao salvar o áudio.",
+        );
+      } finally {
+        finalizing.current = null;
+        setCapture(null);
+      }
+    };
+    finalizing.current = finish();
+    return finalizing.current;
+  }, [reportVoiceError, saveSegment]);
   const startRecording = useCallback(
-    async (replaces?: NoteRow, itemId = evidenceItem) => {
-      if (!room || recRef.current || openingRecorder.current) return;
+    async (replaces?: NoteRow) => {
+      if (
+        !room ||
+        !currentCtx.current ||
+        recRef.current ||
+        openingRecorder.current ||
+        finalizing.current ||
+        camera ||
+        photos.isPreparing()
+      )
+        return;
+      if (queue.hasUnpersisted()) {
+        toast.error("Salve a mídia pendente no aparelho antes de gravar.");
+        return;
+      }
       openingRecorder.current = true;
+      const request = generation.current;
       const ctx: VoiceContext = {
-        inspectionId: insp.id,
-        roomId: room.id,
-        sessionId: sessionId.current,
-        itemId: replaces ? replaces.item_id : itemId,
+        ...currentCtx.current,
+        itemId: replaces ? replaces.item_id : evidenceItem,
         replacesNoteId: replaces?.id ?? null,
       };
+      const item = ctx.itemId
+        ? data.items.find((i) => i.id === ctx.itemId && i.room_id === room.id)
+        : null;
+      const destination = ctx.itemId
+        ? `${room.name} · Item ${item?.name ?? "da vistoria"}`
+        : room.name;
+      setCaptureError(null);
+      setCapture({ phase: "permission", destination });
       try {
         const rec = await startRecorder(() => {
-          toast.warning("Gravação interrompida pelo sistema. O trecho gravado foi salvo.");
+          toast.warning("Gravação interrompida pelo sistema.");
           void stopRecording();
         });
         if (
-          !recorderMounted.current ||
+          request !== generation.current ||
           currentCtx.current?.roomId !== ctx.roomId ||
           document.hidden
         ) {
@@ -640,83 +699,87 @@ function RoomsTab(props: {
           return;
         }
         const startedAt = Date.now();
-        let segmenting = false;
-        const timer = window.setInterval(async () => {
+        const timer = window.setInterval(() => {
           const cur = recRef.current;
-          if (!cur) return;
-          setLevel(cur.rec.level());
-          // Segmenta a cada 60 s: cada trecho é um WAV completo salvo localmente.
-          if (Date.now() - cur.startedAt > 60_000 && !segmenting) {
-            segmenting = true;
-            const next = await startRecorder().catch(() => null);
-            if (recRef.current !== cur) {
-              next?.cancel();
-              segmenting = false;
-              return;
-            }
-            const old = cur.rec;
-            if (next) {
-              recRef.current = { ...cur, rec: next, startedAt: Date.now() };
-            } else {
-              recRef.current = null;
-              window.clearInterval(cur.timer);
-              setRecording(null);
-            }
-            await saveSegment(old, cur.ctx);
-            segmenting = false;
-          }
-        }, 250);
-        recRef.current = { rec, ctx, startedAt, timer };
-        setRecording({
-          startedAt,
-          roomName: [room.name, data.items.find((i) => i.id === ctx.itemId)?.name]
-            .filter(Boolean)
-            .join(" · "),
-        });
+          if (!cur || cur.rec !== rec) return;
+          const segment = rec.cutSegment();
+          if (!segment) return;
+          const source = cur.ctx;
+          cur.ctx = { ...source, replacesNoteId: null };
+          cur.checkpoint = cur.checkpoint
+            .then(() => saveSegment(segment, source))
+            .catch(() => reportVoiceError(source.roomId, "Falha ao guardar o trecho de áudio."));
+        }, 60_000);
+        recRef.current = { rec, ctx, destination, timer, checkpoint: Promise.resolve() };
+        setCapture({ phase: "recording", destination, startedAt, level: rec.level });
         void markStarted();
-      } catch (e) {
-        const name = (e as { name?: string })?.name;
-        toast.error(
-          name === "NotAllowedError"
-            ? "Permissão do microfone negada. Libere o microfone nas configurações do navegador."
-            : name === "NotFoundError"
-              ? "Nenhum microfone encontrado."
-              : e instanceof Error
-                ? e.message
-                : "Não foi possível gravar.",
-        );
+      } catch (error) {
+        if (request === generation.current) {
+          const name = (error as { name?: string })?.name;
+          reportVoiceError(
+            ctx.roomId,
+            name === "NotAllowedError"
+              ? "Permissão do microfone negada. Libere o microfone no navegador ou escreva a descrição."
+              : name === "NotFoundError"
+                ? "Nenhum microfone encontrado. Você pode escrever a descrição."
+                : error instanceof Error
+                  ? error.message
+                  : "Não foi possível gravar.",
+          );
+        }
       } finally {
         openingRecorder.current = false;
+        if (!recRef.current && !finalizing.current) setCapture(null);
       }
     },
-    [room, insp.id, stopRecording, saveSegment, markStarted, evidenceItem, data.items],
+    [
+      room,
+      evidenceItem,
+      data.items,
+      camera,
+      photos,
+      queue,
+      markStarted,
+      reportVoiceError,
+      saveSegment,
+      stopRecording,
+    ],
   );
 
   const stopRef = useRef(stopRecording);
   stopRef.current = stopRecording;
+  const voiceBusy = capture !== null;
+  const { onVoiceBusy } = props;
+  useEffect(() => {
+    onVoiceBusy(voiceBusy);
+  }, [voiceBusy, onVoiceBusy]);
   useBlocker({
     shouldBlockFn: async () => {
-      if (recRef.current) await stopRef.current();
+      generation.current++;
+      await stopRef.current();
       return photos.isPreparing() || queue.hasUnpersisted();
     },
     enableBeforeUnload: () =>
-      Boolean(recRef.current) || photos.isPreparing() || queue.hasUnpersisted(),
+      Boolean(recRef.current || finalizing.current) ||
+      photos.isPreparing() ||
+      queue.hasUnpersisted(),
   });
   useEffect(() => {
-    recorderMounted.current = true;
-    return () => {
-      recorderMounted.current = false;
+    const suspend = () => {
+      generation.current++;
+      void stopRef.current();
     };
-  }, []);
-  useEffect(() => {
-    if (!props.active && recRef.current) void stopRef.current();
-  }, [props.active]);
-  // Only a real room/context change ends a recording, never a callback rerender.
-  useEffect(() => {
-    return () => {
-      if (recRef.current) void stopRef.current();
+    const visibility = () => {
+      if (document.hidden) suspend();
     };
-  }, [roomId, insp.id, props.userId]);
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("pagehide", suspend);
+    return () => {
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("pagehide", suspend);
+      suspend();
+    };
+  }, [props.active, readOnly, roomId, insp.id, props.userId]);
   useEffect(() => {
     setEvidenceItem(null);
     setMode("none");
@@ -818,7 +881,7 @@ function RoomsTab(props: {
               className="min-h-11 rounded-lg border border-amber-400 px-3 font-semibold"
               onClick={() => {
                 setRoomId(resume.roomId);
-                photos.openCamera(resume);
+                if (canOpenPhoto()) photos.openCamera(resume);
               }}
             >
               Tirar foto
@@ -828,7 +891,7 @@ function RoomsTab(props: {
               className="min-h-11 rounded-lg border border-amber-400 px-3 font-semibold"
               onClick={() => {
                 setRoomId(resume.roomId);
-                photos.openPicker(resume, "galeria");
+                if (canOpenPhoto()) photos.openPicker(resume, "galeria");
               }}
             >
               Escolher da galeria
@@ -1150,41 +1213,19 @@ function RoomsTab(props: {
           </div>
 
           {!readOnly && (
-            <div
-              className="mx-auto mb-5 grid max-w-3xl grid-cols-2 gap-2 sm:grid-cols-4"
-              role="group"
-              aria-label="Ações do cômodo"
-            >
-              <BarButton
-                icon={<Camera className="size-5" aria-hidden />}
-                label="Tirar foto"
-                onClick={() => openCamera(null)}
-                primary
-              />
-              <BarButton
-                icon={<Images className="size-5" aria-hidden />}
-                label="Adicionar fotos"
-                onClick={() => openGallery(null)}
-              />
-              <BarButton
-                icon={
-                  recording ? (
-                    <Square className="size-5" aria-hidden />
-                  ) : (
-                    <Mic className="size-5" aria-hidden />
-                  )
-                }
-                label={recording ? "Parar e salvar" : "Gravar áudio"}
-                onClick={() =>
-                  recording ? void stopRecording() : void startRecording(undefined, null)
-                }
-              />
-              <BarButton
-                icon={<Keyboard className="size-5" aria-hidden />}
-                label="Escrever descrição"
-                onClick={() => openDescription()}
-              />
-            </div>
+            <EvidenceToolbar
+              agency={insp.agency}
+              room={room.name}
+              item={roomItems.find((i) => i.id === evidenceItem)?.name}
+              capture={capture}
+              error={captureError?.roomId === room.id ? captureError.text : null}
+              onRecord={() => void startRecording()}
+              onStop={() => void stopRecording()}
+              onCamera={() => openCamera(evidenceItem)}
+              onGallery={() => openGallery(evidenceItem)}
+              onRoom={() => setEvidenceItem(null)}
+              onWrite={() => openDescription(evidenceItem)}
+            />
           )}
           <div className="grid gap-4 xl:grid-cols-2">
             <section
@@ -1208,8 +1249,6 @@ function RoomsTab(props: {
                 saver={saver}
                 onRetry={queue.retry}
                 items={roomItems}
-                onCamera={() => openCamera(null)}
-                onGallery={() => openGallery(null)}
               />
               {!roomMedia.some((m) => m.status === "confirmada") && (
                 <NoPhotoReason
@@ -1230,41 +1269,12 @@ function RoomsTab(props: {
                 readOnly={readOnly}
                 saver={saver}
                 voiceReady={props.voiceReady}
+                voiceLookup={props.voiceLookup}
                 voiceAdmin={props.voiceAdmin}
                 runner={props.runner}
                 onRerecord={(n) => void startRecording(n)}
-                onRecord={() => void startRecording()}
                 onRetry={queue.retry}
                 pending={roomPending}
-                recording={
-                  recording && (
-                    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-destructive/25 bg-destructive/5 p-2">
-                      <span
-                        className="relative grid size-9 place-items-center text-destructive"
-                        aria-hidden
-                      >
-                        <span
-                          className="absolute inset-0 rounded-full bg-destructive/15"
-                          style={{ transform: `scale(${0.7 + level * 1.5})` }}
-                        />
-                        <Mic className="size-4" />
-                      </span>
-                      <div className="min-w-0 flex-1 text-sm">
-                        <p role="status" className="break-words font-semibold">
-                          Gravando · {recording.roomName}
-                        </p>
-                        <RecTimer startedAt={recording.startedAt} />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void stopRecording()}
-                        className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-destructive px-3 text-sm font-semibold text-destructive-foreground"
-                      >
-                        <Square className="size-4" aria-hidden /> Parar e salvar
-                      </button>
-                    </div>
-                  )
-                }
                 inspectionId={insp.id}
                 currentCtx={currentCtx}
                 mode={mode}
@@ -1294,7 +1304,11 @@ function RoomsTab(props: {
                     readOnly={readOnly}
                     saver={saver}
                     onTouched={markStarted}
-                    photos={roomMedia.filter((m) => m.item_id === it.id).length}
+                    photos={
+                      roomMedia.filter((m) => m.item_id === it.id).length +
+                      roomPending.filter((p) => p.kind === "photo" && p.itemId === it.id).length
+                    }
+                    photoDisabled={voiceBusy}
                     onPhoto={() => openCamera(it.id)}
                     onNarrate={() => openDescription(it.id)}
                     forceOpen={props.jump?.itemId === it.id}
@@ -1362,10 +1376,28 @@ function RoomsTab(props: {
         <InAppCamera
           open={props.active}
           title={data.rooms.find((r) => r.id === camera.roomId)?.name ?? "Cômodo"}
-          count={
-            data.media.filter((m) => m.room_id === camera.roomId).length +
-            queue.pending.filter((p) => p.roomId === camera.roomId && p.kind === "photo").length
+          itemName={
+            camera.itemId
+              ? (data.items.find((i) => i.id === camera.itemId && i.room_id === camera.roomId)
+                  ?.name ?? "Item da vistoria")
+              : undefined
           }
+          count={
+            data.media.filter((m) => m.room_id === camera.roomId && m.item_id === camera.itemId)
+              .length +
+            queue.pending.filter(
+              (p) => p.roomId === camera.roomId && p.itemId === camera.itemId && p.kind === "photo",
+            ).length
+          }
+          photoStatus={(key) => {
+            const remote = data.media.find((m) => m.client_key === key);
+            if (remote)
+              return remote.status === "confirmada" ? "Sincronizada" : "Aguardando confirmação";
+            const entry = queue.pending.find((p) => p.clientKey === key);
+            if (entry?.status === "enviando") return "Enviando";
+            if (entry?.status === "erro") return "Falha no envio · Salva neste aparelho";
+            return "Salva neste aparelho · Aguardando envio";
+          }}
           onClose={photos.closeCamera}
           onCapture={(video) => photos.shoot(camera, video)}
           onNative={() => photos.openPicker(camera, "camera")}
@@ -1374,7 +1406,10 @@ function RoomsTab(props: {
       )}
 
       {!readOnly && props.active && (
-        <footer className="inspection-footer fixed inset-x-0 bottom-0 z-40 px-3 pt-2">
+        <footer
+          data-voice-busy={voiceBusy}
+          className="inspection-footer fixed inset-x-0 bottom-0 z-40 px-3 pt-2"
+        >
           <div className="mx-auto flex max-w-5xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
             {reviewNotice && (
               <p
@@ -1413,48 +1448,6 @@ function RoomsTab(props: {
         </footer>
       )}
     </div>
-  );
-}
-
-function RecTimer({ startedAt }: { startedAt: number }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(t);
-  }, []);
-  const s = Math.floor((now - startedAt) / 1000);
-  return (
-    <p className="text-xs tabular-nums text-foreground/60">
-      {Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}
-    </p>
-  );
-}
-
-function BarButton({
-  icon,
-  label,
-  onClick,
-  primary,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  onClick: () => void;
-  primary?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-center text-sm font-semibold",
-        primary
-          ? "border-primary bg-primary text-primary-foreground"
-          : "border-border bg-card text-foreground hover:bg-primary/5",
-      )}
-    >
-      {icon}
-      {label}
-    </button>
   );
 }
 

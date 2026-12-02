@@ -18,6 +18,7 @@ const periods: { value: AgendaPeriod; label: string; shortLabel?: string }[] = [
 ];
 
 type SecondaryKey =
+  | "corretorContexto"
   | "tipo"
   | "status"
   | "responsavel"
@@ -27,6 +28,7 @@ type SecondaryKey =
   | "cliente";
 
 const secondaryLabels: Record<SecondaryKey, string> = {
+  corretorContexto: "Corretor",
   tipo: "Tipo",
   status: "Status",
   responsavel: "Responsável",
@@ -74,6 +76,7 @@ export function AgendaFilters({
       case "tipo":
         return agendaTipoOptions.find((option) => option.value === value)?.label ?? value;
       case "status":
+        if (value === "abertos") return "Em aberto";
         return agendaStatusOptions.find((option) => option.value === value)?.label ?? value;
       case "prioridade":
         return agendaPrioridadeOptions.find((option) => option.value === value)?.label ?? value;
@@ -139,6 +142,7 @@ export function AgendaFilters({
               "bg-teal-700/10 text-teal-900 ring-1 ring-teal-700/15",
           )}
           aria-expanded={showFilters}
+          aria-label="Filtros da agenda"
           aria-controls="agenda-advanced-filters"
         >
           <SlidersHorizontal className="size-4" />
@@ -186,6 +190,7 @@ export function AgendaFilters({
                 }
               >
                 <option value="todos">Todos os status</option>
+                <option value="abertos">Em aberto</option>
                 {agendaStatusOptions.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
@@ -217,22 +222,6 @@ export function AgendaFilters({
                     {person.nome}
                   </option>
                 ))}
-              </Select>
-            </Field>
-            <Field label="Imobiliária">
-              <Select
-                value={filters.imobiliaria}
-                onChange={(value) =>
-                  onFiltersChange({
-                    ...filters,
-                    imobiliaria: value as AgendaFiltersState["imobiliaria"],
-                  })
-                }
-              >
-                <option value="todas">Todas</option>
-                <option value="cordial">Cordial</option>
-                <option value="morar">Morar</option>
-                <option value="ambas">Ambas</option>
               </Select>
             </Field>
             <Field label="Prioridade">

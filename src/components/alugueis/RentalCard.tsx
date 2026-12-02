@@ -1,142 +1,132 @@
-import { AlertTriangle, CalendarClock, MapPin, User, Wallet } from "lucide-react";
+import {
+  CalendarClock,
+  ChevronRight,
+  FileText,
+  MapPin,
+  Receipt,
+  UserRound,
+  Wallet,
+} from "lucide-react";
 import { brl } from "@/lib/format";
 import { formatRentalDate } from "@/lib/rentals/rental-detail.utils";
 import type { RentalContractFull } from "@/types/rental";
 import type { CompetenceBadge } from "@/lib/rentals/competence-status";
 import { RentalPaymentBadge, RentalStatusBadge } from "./RentalStatusBadge";
 
-function BrandBadge({ brand }: { brand?: string | null }) {
-  const b = brand === "morar" ? "morar" : "cordial";
-  const label = b === "morar" ? "Morar" : "Cordial";
-  const cls =
-    b === "morar"
-      ? "bg-[color:var(--morar-primary,#8b5cf6)]/12 text-[color:var(--morar-primary,#8b5cf6)] ring-[color:var(--morar-primary,#8b5cf6)]/25"
-      : "bg-[color:var(--cordial-primary,#0ea5e9)]/12 text-[color:var(--cordial-primary,#0ea5e9)] ring-[color:var(--cordial-primary,#0ea5e9)]/25";
-  return (
-    <span
-      className={`inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ring-1 ${cls}`}
-    >
-      {label}
-    </span>
-  );
-}
-
 export function RentalCard({
   contract,
   onClick,
   badges,
   badgesLoading = false,
+  badgesError = false,
+  showCommission = false,
 }: {
   contract: RentalContractFull;
   onClick: () => void;
   badges?: CompetenceBadge[];
   badgesLoading?: boolean;
+  badgesError?: boolean;
+  showCommission?: boolean;
 }) {
-  const today = new Date();
-  const fim = new Date(contract.dataFim);
-  const diffDias = Math.ceil((fim.getTime() - today.getTime()) / 86400000);
-  const venceLogo = contract.status === "ativo" && diffDias > 0 && diffDias <= 30;
-  const atrasado = contract.paymentStatus === "atrasado";
-
+  const { property, brand } = contract;
+  const title = property.apelido || property.logradouro || "Contrato de aluguel";
+  const end = new Date(contract.dataFim);
+  const days = Math.ceil((end.getTime() - Date.now()) / 86400000);
   return (
-    <button
-      onClick={onClick}
-      className="group block w-full text-left transition active:scale-[0.997]"
-    >
-      <article className="liquid-panel relative overflow-hidden rounded-3xl p-4 transition will-change-transform hover:-translate-y-0.5 hover:shadow-xl">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <p className="truncate text-sm font-semibold leading-tight">
-                {contract.property.apelido}
-              </p>
-              <BrandBadge brand={contract.brand} />
-            </div>
-            <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-foreground/55">
-              <MapPin className="size-3 shrink-0" />
-              {[contract.property.bairro, contract.property.cidade].filter(Boolean).join(" · ") ||
-                contract.property.logradouro}
-            </p>
-          </div>
-          <div className="flex flex-col items-end gap-1">
-            <RentalStatusBadge status={contract.status} />
-            <RentalPaymentBadge status={contract.paymentStatus} />
-          </div>
+    <article className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-card p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <h3 className="break-words text-base font-semibold leading-tight">{title}</h3>
+          <p className="mt-1 flex items-start gap-1 text-xs text-muted-foreground">
+            <MapPin aria-hidden className="size-3.5 shrink-0" />
+            {[property.bairro, property.cidade].filter(Boolean).join(" · ") || property.logradouro}
+          </p>
         </div>
-
-        <div className="mt-3 flex items-end justify-between border-t border-white/40 pt-3">
-          <div className="min-w-0">
-            <p className="flex items-center gap-1 text-[11px] text-foreground/60">
-              <User className="size-3 shrink-0" />
-              <span className="truncate">{contract.tenant.nome}</span>
-              {contract.tenants && contract.tenants.length > 1 && (
-                <span className="ml-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold text-primary">
-                  +{contract.tenants.length - 1}
-                </span>
-              )}
-            </p>
-            <p className="mt-1 flex items-center gap-1 text-[10px] text-foreground/55">
-              <CalendarClock className="size-3 shrink-0" />
-              {formatRentalDate(contract.dataInicio)} → {formatRentalDate(contract.dataFim)}
-            </p>
-          </div>
-          <div className="text-right">
-            <p className="flex items-center justify-end gap-1 font-mono text-sm font-bold text-primary">
-              <Wallet className="size-3" />
-              {brl(contract.valorMensal)}
-            </p>
-            {contract.comissaoMensal ? (
-              <p className="text-[10px] font-medium text-[color:var(--success)]">
-                Comissão {brl(contract.comissaoMensal)} (
-                {((contract.comissaoMensal / (contract.valorMensal || 1)) * 100)
-                  .toFixed(2)
-                  .replace(".", ",")}
-                %)
-              </p>
-            ) : null}
-            <p className="text-[10px] text-foreground/55">
-              Próx: {formatRentalDate(contract.proximoVencimento)}
-            </p>
-
-          </div>
+        <span
+          className={
+            (brand === "morar" ? "bg-orange-100 text-orange-900" : "bg-primary/10 text-primary") +
+            " rounded-full px-2 py-1 text-xs font-semibold"
+          }
+        >
+          {brand === "morar" ? "Morar" : brand === "cordial" ? "Cordial" : "Cordial e Morar"}
+        </span>
+      </div>
+      <div className="space-y-1 text-xs text-muted-foreground">
+        <p className="flex items-center gap-1.5">
+          <UserRound aria-hidden className="size-3.5" />
+          {contract.tenant.nome}
+          {contract.tenants && contract.tenants.length > 1 && " +" + (contract.tenants.length - 1)}
+        </p>
+        <p className="flex flex-wrap items-center gap-1.5">
+          <CalendarClock aria-hidden className="size-3.5" />
+          {formatRentalDate(contract.dataInicio)} a {formatRentalDate(contract.dataFim)}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-y border-border py-2 text-xs">
+        <span className="inline-flex items-center gap-1">
+          <FileText aria-hidden className="size-3.5 text-primary" />
+          Contrato <RentalStatusBadge status={contract.status} />
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <Wallet aria-hidden className="size-3.5 text-primary" />
+          Pagamento <RentalPaymentBadge status={contract.paymentStatus} />
+        </span>
+      </div>
+      <div className="flex flex-wrap items-baseline justify-between gap-1 text-xs">
+        <strong className="text-base text-primary">
+          {brl(contract.valorMensal)} <span className="text-xs font-medium">/ mês</span>
+        </strong>
+        {contract.proximoVencimento && (
+          <span>Próx. vencimento {formatRentalDate(contract.proximoVencimento)}</span>
+        )}
+        {showCommission && !!contract.comissaoMensal && (
+          <span>Comissão {brl(contract.comissaoMensal)}</span>
+        )}
+        {contract.status === "ativo" && days > 0 && days <= 30 && (
+          <span className="text-amber-800">
+            Contrato vence em {days} {days === 1 ? "dia" : "dias"}
+          </span>
+        )}
+      </div>
+      {badgesLoading || badgesError || badges?.length ? (
+        <div className="space-y-1.5 text-xs">
+          <p className="flex items-center gap-1.5 font-semibold">
+            <Receipt aria-hidden className="size-3.5 text-primary" />
+            Emissões da competência
+          </p>
+          {badgesError ? (
+            <p>Situação indisponível</p>
+          ) : badgesLoading ? (
+            <p>Consultando…</p>
+          ) : (
+            <ul className="flex flex-wrap gap-1">
+              {badges?.map((b) => (
+                <li
+                  key={b.kind}
+                  className={
+                    (b.state === "pendente"
+                      ? "bg-amber-50 text-amber-900"
+                      : b.state === "pago" || b.state === "emitido"
+                        ? "bg-emerald-50 text-emerald-900"
+                        : "bg-muted text-foreground") + " rounded-md px-2 py-1"
+                  }
+                >
+                  {b.label}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-
-        {(venceLogo || atrasado) && (
-          <div
-            className={
-              "mt-3 flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[10px] font-medium " +
-              (atrasado ? "bg-rose-500/10 text-rose-700" : "bg-amber-500/10 text-amber-700")
-            }
-          >
-            <AlertTriangle className="size-3" />
-            {atrasado
-              ? "Pagamento em atraso"
-              : `Contrato vence em ${diffDias} dia${diffDias === 1 ? "" : "s"}`}
-          </div>
-        )}
-        {badgesLoading && !badges && (
-          <div className="mt-3 h-5 w-40 animate-pulse rounded-full bg-muted" aria-hidden />
-        )}
-        {badges && badges.length > 0 && (
-          <ul className="mt-3 flex flex-wrap gap-1.5" aria-label="Situação do mês">
-            {badges.map((b) => (
-              <li
-                key={b.kind}
-                className={
-                  "rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 " +
-                  (b.state === "emitido" || b.state === "pago"
-                    ? "bg-[color:var(--success)]/10 text-[color:var(--success)] ring-[color:var(--success)]/25"
-                    : b.state === "pendente"
-                      ? "bg-destructive/10 text-destructive ring-destructive/25"
-                      : "bg-muted text-muted-foreground ring-border")
-                }
-              >
-                {b.label}
-              </li>
-            ))}
-          </ul>
-        )}
-      </article>
-    </button>
+      ) : null}
+      <button
+        type="button"
+        aria-label={"Abrir aluguel · " + title}
+        onClick={onClick}
+        className="mt-auto flex min-h-11 w-full items-center justify-between rounded-lg bg-primary/5 px-3 text-sm font-semibold text-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary"
+      >
+        Abrir aluguel
+        <ChevronRight aria-hidden className="size-4" />
+      </button>
+    </article>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -132,8 +132,12 @@ export function AgendaFormModal({
     }
   }, [open]);
 
+  const hydratedForm = useRef<string | null>(null);
   useEffect(() => {
-    if (!open) return;
+    if (!open) { hydratedForm.current = null; return; }
+    const key = event?.id ?? "novo";
+    if (hydratedForm.current === key) return;
+    hydratedForm.current = key;
     setForm(initialForm(event, currentUser));
     setErrors({});
     setConfirmingDelete(false);

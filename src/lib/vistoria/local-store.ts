@@ -98,7 +98,8 @@ export function transactionResult<T>(
   return new Promise((resolve, reject) => {
     let result: T;
     r.onsuccess = () => {
-      result = r.result;
+      // cursor.continue() volta a deixar a requisição pendente no mesmo evento.
+      if (r.readyState !== "pending") result = r.result;
     };
     r.onerror = () => {
       /* transaction abort is the authoritative outcome */
@@ -174,15 +175,58 @@ export async function discardRoomPending(userId: string, inspectionId: string, r
 export const pendingKey = (userId: string, inspectionId: string, clientKey: string) =>
   `${userId}|${inspectionId}|${clientKey}`;
 
+type StoredPending = Omit<PendingEntry, "blob" | "thumb"> & {
+  blob: Blob | ArrayBuffer;
+  thumb?: Blob | ArrayBuffer | null;
+  thumbMime?: string;
+};
+let needsBinaryMedia = false;
+
 export async function putPending(e: Omit<PendingEntry, "key">) {
-  const entry: PendingEntry = { ...e, key: pendingKey(e.userId, e.inspectionId, e.clientKey) };
-  await tx("readwrite", (s) => s.put(entry));
+  const entry = { ...e, key: pendingKey(e.userId, e.inspectionId, e.clientKey) };
+  if (!needsBinaryMedia) {
+    try {
+      await tx("readwrite", (s) => s.put(entry));
+      return entry;
+    } catch (error) {
+      // Em alguns contextos WebKit, a transação aceita bytes mas recusa Blob/File.
+      const { name, message } = error as DOMException;
+      if (name !== "DataCloneError" && !(name === "UnknownError" && /blob|file/i.test(message)))
+        throw error;
+    }
+  }
+  const stored: StoredPending = {
+    ...entry,
+    blob: await entry.blob.arrayBuffer(),
+    thumb: entry.thumb ? await entry.thumb.arrayBuffer() : null,
+    thumbMime: entry.thumb?.type,
+  };
+  await tx("readwrite", (s) => s.put(stored));
+  needsBinaryMedia = true;
   return entry;
 }
+
 export async function listPending(userId: string, inspectionId: string): Promise<PendingEntry[]> {
-  const all = await tx<PendingEntry[]>("readonly", (s) =>
-    s.index("byInspection").getAll([userId, inspectionId]),
-  );
+  const all: PendingEntry[] = [];
+  // O cursor reconstrói uma mídia por vez e também lê registros Blob das versões anteriores.
+  await tx("readonly", (store) => {
+    const read = store.index("byInspection").openCursor([userId, inspectionId]);
+    read.addEventListener("success", () => {
+      const cursor = read.result;
+      if (!cursor) return;
+      const { blob, thumb, thumbMime, ...rest } = cursor.value as StoredPending;
+      all.push({
+        ...rest,
+        blob: blob instanceof ArrayBuffer ? new Blob([blob], { type: rest.mime }) : blob,
+        thumb:
+          thumb instanceof ArrayBuffer
+            ? new Blob([thumb], { type: thumbMime || "image/jpeg" })
+            : thumb,
+      });
+      cursor.continue();
+    });
+    return read;
+  });
   return all.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 export async function patchPending(key: string, patch: Partial<PendingEntry>) {

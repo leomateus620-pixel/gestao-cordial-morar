@@ -134,6 +134,18 @@ function resolvePeriod(period: MetricPeriod, now: Date) {
   }
 }
 
+export function agendaVisitSearch(period: MetricPeriod, now = new Date()) {
+  const { start, end } = resolvePeriod(period, now);
+  const date = (day: number) => new Date(day * DAY).toISOString().slice(0, 10);
+  return {
+    tipo: "visita" as const,
+    status: "abertos" as const,
+    periodo: period.kind === "all" ? ("todos" as const) : ("personalizado" as const),
+    dataInicio: Number.isFinite(start) ? date(start) : undefined,
+    dataFim: Number.isFinite(end) ? date(end - 1) : undefined,
+  };
+}
+
 function makeBuckets(days: number[], start: number, end: number) {
   const span = end - start;
   const monthly = span > 90;

@@ -13,7 +13,7 @@ export function AgendaFeedback({ feedback }: { feedback: AgendaFeedbackState }) 
       aria-live="polite"
       className={cn(
         "fixed left-1/2 top-5 z-[70] flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-2.5 rounded-2xl border px-4 py-3 text-sm font-semibold shadow-xl shadow-stone-950/12 backdrop-blur-xl",
-        "animate-in fade-in slide-in-from-top-2 duration-200",
+        "animate-in fade-in slide-in-from-top-2 duration-200 motion-reduce:animate-none",
         isError
           ? "border-rose-200/70 bg-white/92 text-rose-900"
           : "border-white/70 bg-white/90 text-teal-950",

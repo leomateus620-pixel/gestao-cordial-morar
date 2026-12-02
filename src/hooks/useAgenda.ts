@@ -8,57 +8,25 @@ import {
   completeAgendaEvent,
 } from "@/lib/agenda/agenda.functions";
 import { agendaMatchesSearch, canEditAgendaEvent } from "@/services/agenda";
-import type {
-  AgendaEvent,
-  AgendaEventInput,
-  AgendaImobiliaria,
-  AgendaPrioridade,
-  AgendaStatus,
-  AgendaTipo,
-} from "@/types/agenda";
+import type { AgendaEvent, AgendaEventInput } from "@/types/agenda";
 
-export type AgendaPeriod = "hoje" | "sete_dias" | "mes" | "todos" | "personalizado";
-
-export type AgendaFilters = {
-  periodo: AgendaPeriod;
-  tipo: "todos" | AgendaTipo;
-  status: "todos" | AgendaStatus;
-  corretorContexto: "todos" | string;
-  responsavel: "todos" | string;
-  participante: "todos" | string;
-  imobiliaria: "todas" | AgendaImobiliaria;
-  prioridade: "todas" | AgendaPrioridade;
-  cliente: "todos" | string;
-  dataInicio: string;
-  dataFim: string;
-};
-
-export const defaultAgendaFilters: AgendaFilters = {
-  periodo: "todos",
-  tipo: "todos",
-  status: "todos",
-  corretorContexto: "todos",
-  responsavel: "todos",
-  participante: "todos",
-  imobiliaria: "todas",
-  prioridade: "todas",
-  cliente: "todos",
-  dataInicio: "",
-  dataFim: "",
-};
-
-/** True when any filter differs from the defaults (used to offer a "clear filters" action). */
-export function hasActiveAgendaFilters(filters: AgendaFilters) {
-  return (Object.keys(defaultAgendaFilters) as (keyof AgendaFilters)[]).some(
-    (key) => filters[key] !== defaultAgendaFilters[key],
-  );
-}
+import type { AgendaFilters } from "@/lib/agenda/filters";
+export {
+  defaultAgendaFilters,
+  hasActiveAgendaFilters,
+  type AgendaFilters,
+  type AgendaPeriod,
+} from "@/lib/agenda/filters";
 
 export type AgendaScope = "todos" | "geral" | "fotos";
 
 export const AGENDA_QUERY_KEY = ["agenda", "events"] as const;
-export const agendaQueryKey = (scope: AgendaScope = "todos") =>
-  ["agenda", "events", scope] as const;
+export const agendaQueryKey = (
+  scope: AgendaScope,
+  userId: string | undefined,
+  profile: string | undefined,
+  agency: AgendaFilters["imobiliaria"],
+) => [...AGENDA_QUERY_KEY, scope, userId, profile, agency] as const;
 
 export function useAgenda(
   query: string,
@@ -70,8 +38,8 @@ export function useAgenda(
   const qc = useQueryClient();
 
   const eventsQuery = useQuery({
-    queryKey: agendaQueryKey(scope),
-    queryFn: () => listAgendaEvents({ data: { scope } }),
+    queryKey: agendaQueryKey(scope, user?.id, user?.perfil, filters.imobiliaria),
+    queryFn: () => listAgendaEvents({ data: { scope, imobiliaria: filters.imobiliaria } }),
     enabled: Boolean(user),
     staleTime: 15_000,
   });
@@ -157,7 +125,9 @@ export function useAgenda(
 
 function matchesFilters(event: AgendaEvent, filters: AgendaFilters) {
   if (filters.tipo !== "todos" && event.tipo !== filters.tipo) return false;
-  if (filters.status !== "todos" && event.status !== filters.status) return false;
+  if (filters.status === "abertos") {
+    if (event.status === "concluido" || event.status === "cancelado") return false;
+  } else if (filters.status !== "todos" && event.status !== filters.status) return false;
   if (
     filters.corretorContexto !== "todos" &&
     event.responsavelPrincipalId !== filters.corretorContexto &&

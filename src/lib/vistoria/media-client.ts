@@ -59,76 +59,92 @@ export function wavFromInt16(chunks: Int16Array[], rate = WAV_RATE): Blob {
   return new Blob([h, ...(chunks as BlobPart[])], { type: "audio/wav" });
 }
 
+export type AudioSegment = { blob: Blob; seconds: number };
+
 export type Recorder = {
-  /** Encerra o segmento atual e devolve WAV completo (decodificável em iOS/Android). */
-  stop: () => Promise<{ blob: Blob; seconds: number }>;
-  /** Cancela sem gerar arquivo e libera microfone. */
+  stop: () => Promise<AudioSegment | null>;
+  /** Separa um WAV completo mantendo o mesmo microfone e a mesma cadeia de áudio. */
+  cutSegment: () => AudioSegment | null;
   cancel: () => void;
   level: () => number;
 };
 
-/**
- * Grava PCM via Web Audio e gera WAV completo — evita MP4 fragmentado do Safari
- * e fragmentos sem cabeçalho do MediaRecorder. Sempre encerra as trilhas.
- */
 export async function startRecorder(onInterrupted?: () => void): Promise<Recorder> {
-  if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador não permite gravar áudio.");
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-  const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  const ctx = new Ctx();
-  await ctx.resume();
-  const source = ctx.createMediaStreamSource(stream);
-  const node = ctx.createScriptProcessor(4096, 1, 1);
-  const chunks: Int16Array[] = [];
-  const resampler = createPcmResampler(ctx.sampleRate);
-  let lastLevel = 0;
-  node.onaudioprocess = (e) => {
-    const d = e.inputBuffer.getChannelData(0);
-    const out = resampler.push(d);
-    if (out.length) chunks.push(out);
-    let peak = 0;
-    for (let i = 0; i < d.length; i += 64) peak = Math.max(peak, Math.abs(d[i]));
-    lastLevel = peak;
-  };
-  source.connect(node);
-  node.connect(ctx.destination);
-  const track = stream.getAudioTracks()[0];
-  const interrupted = () => onInterrupted?.();
-  track?.addEventListener("ended", interrupted);
-  ctx.addEventListener("statechange", () => {
-    if (ctx.state === "interrupted" as AudioContextState || ctx.state === "suspended") interrupted();
+  if (!navigator.mediaDevices?.getUserMedia)
+    throw new Error("Este navegador não permite gravar áudio.");
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true },
   });
-  let done = false;
-  const release = () => {
-    stream.getTracks().forEach((t) => t.stop());
-    track?.removeEventListener("ended", interrupted);
-    node.onaudioprocess = null;
-    try {
+  const Ctx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  let context: AudioContext | undefined;
+  try {
+    const ctx = (context = new Ctx());
+    await ctx.resume();
+    const source = ctx.createMediaStreamSource(stream);
+    const node = ctx.createScriptProcessor(4096, 1, 1);
+    const resampler = createPcmResampler(ctx.sampleRate);
+    const chunks: Int16Array[] = [];
+    let consumed = 0;
+    let peak = 0;
+    let done = false;
+    node.onaudioprocess = (event) => {
+      const input = event.inputBuffer.getChannelData(0);
+      const out = resampler.push(input);
+      if (out.length) chunks.push(out);
+      peak = 0;
+      for (let i = 0; i < input.length; i += 64) peak = Math.max(peak, Math.abs(input[i]));
+    };
+    source.connect(node);
+    node.connect(ctx.destination);
+    const track = stream.getAudioTracks()[0];
+    const interrupt = () => {
+      if (!done) onInterrupted?.();
+    };
+    const onState = () => {
+      if (ctx.state === ("interrupted" as AudioContextState) || ctx.state === "suspended")
+        interrupt();
+    };
+    if (!track || track.readyState === "ended") throw new Error("O microfone foi interrompido.");
+    track.addEventListener("ended", interrupt);
+    ctx.addEventListener("statechange", onState);
+    const release = () => {
+      done = true;
+      track.removeEventListener("ended", interrupt);
+      ctx.removeEventListener("statechange", onState);
+      stream.getTracks().forEach((t) => t.stop());
+      node.onaudioprocess = null;
       node.disconnect();
       source.disconnect();
-    } catch {
-      /* já desconectado */
-    }
-    void ctx.close().catch(() => undefined);
-  };
-  return {
-    level: () => lastLevel,
-    cancel() {
-      if (done) return;
-      done = true;
-      release();
-    },
-    async stop() {
-      if (done) throw new Error("Gravação já encerrada");
-      done = true;
-      release();
-      const seconds = resampler.samples / WAV_RATE;
-      if (seconds < 0.6) throw new Error("Gravação muito curta. Fale por mais tempo.");
-      const blob = wavFromInt16(chunks);
-      chunks.length = 0;
-      return { blob, seconds };
-    },
-  };
+      void ctx.close().catch(() => undefined);
+    };
+    const cut = (final: boolean) => {
+      const seconds = (resampler.samples - consumed) / WAV_RATE;
+      if (seconds === 0 || (seconds < 0.6 && (!final || !consumed))) {
+        if (final && !consumed) throw new Error("Gravação muito curta. Fale por mais tempo.");
+        return null;
+      }
+      consumed = resampler.samples;
+      return { blob: wavFromInt16(chunks.splice(0)), seconds };
+    };
+    return {
+      level: () => peak,
+      cutSegment: () => (done ? null : cut(false)),
+      cancel() {
+        if (!done) release();
+      },
+      async stop() {
+        if (done) throw new Error("Gravação já encerrada");
+        release();
+        return cut(true);
+      },
+    };
+  } catch (error) {
+    stream.getTracks().forEach((track) => track.stop());
+    if (context) void context.close().catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function sha256Hex(bytes: Uint8Array): Promise<string> {
@@ -140,7 +156,9 @@ export async function sha256Hex(bytes: Uint8Array): Promise<string> {
 export async function deliverPdf(bytes: Uint8Array, filename: string) {
   const blob = new Blob([bytes as BlobPart], { type: "application/pdf" });
   const file = new File([blob], filename, { type: "application/pdf" });
-  const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isIOS =
+    /iP(hone|ad|od)/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   if (isIOS && navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file], title: filename });

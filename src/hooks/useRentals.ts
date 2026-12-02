@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSession } from "@/lib/auth-mock";
 import { matchesRentalSearch } from "@/lib/rentals/search";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -29,12 +30,14 @@ import type {
 
 type UseRentalsOptions = {
   initialFilter?: RentalFilter;
+  search?: string;
   corretorId?: string;
   periodo?: RentalPeriodFilter;
   imobiliaria?: "todas" | Exclude<RentalBrand, "ambas">;
 };
 
 export function useRentals(options: UseRentalsOptions = {}) {
+  const session = useSession();
   const queryClient = useQueryClient();
   const list = useServerFn(listRentalContracts);
   const kpis = useServerFn(kpisFn);
@@ -51,7 +54,8 @@ export function useRentals(options: UseRentalsOptions = {}) {
   const listDrafts = useServerFn(listRentalWorkspaceDrafts);
   const saveDraft = useServerFn(saveRentalWorkspaceDraft);
   const draftsQuery = useQuery({
-    queryKey: ["rentals", "workspace-drafts"],
+    queryKey: ["rentals", "workspace-drafts", session?.id, session?.perfil],
+    enabled: Boolean(session),
     queryFn: () => listDrafts(),
     staleTime: 30_000,
   });
@@ -63,24 +67,28 @@ export function useRentals(options: UseRentalsOptions = {}) {
   });
 
   const contractsQuery = useQuery<RentalContractFull[]>({
-    queryKey: ["rentals", "contracts"],
+    queryKey: ["rentals", "contracts", session?.id, session?.perfil],
+    enabled: Boolean(session),
     queryFn: () => list(),
     staleTime: 30_000,
   });
 
   const kpisQuery = useQuery<RentalKpis>({
-    queryKey: ["rentals", "kpis"],
+    queryKey: ["rentals", "kpis", session?.id, session?.perfil],
+    enabled: Boolean(session),
     queryFn: () => kpis(),
     staleTime: 30_000,
   });
 
   const propsQuery = useQuery({
-    queryKey: ["rentals", "properties"],
+    queryKey: ["rentals", "properties", session?.id, session?.perfil],
+    enabled: Boolean(session),
     queryFn: () => lookupProps(),
     staleTime: 60_000,
   });
   const tenantsQuery = useQuery({
-    queryKey: ["rentals", "tenants"],
+    queryKey: ["rentals", "tenants", session?.id, session?.perfil],
+    enabled: Boolean(session),
     queryFn: () => lookupTenants(),
     staleTime: 60_000,
   });
@@ -128,7 +136,8 @@ export function useRentals(options: UseRentalsOptions = {}) {
   });
 
   const [filter, setFilter] = useState<RentalFilter>(options.initialFilter ?? "todos");
-  const [search, setSearch] = useState("");
+  const [localSearch, setSearch] = useState("");
+  const search = options.search ?? localSearch;
   const selectedAgency = useApp((s) => s.agency);
   const agency = options.imobiliaria ?? selectedAgency;
 
@@ -159,10 +168,15 @@ export function useRentals(options: UseRentalsOptions = {}) {
     });
   }, [agency, contracts, filter, options.corretorId, options.periodo, search]);
   const hasOperationalContext = Boolean(
-    options.corretorId || options.periodo || options.imobiliaria || options.initialFilter,
+    options.corretorId ||
+    options.periodo ||
+    options.imobiliaria ||
+    options.initialFilter ||
+    agency !== "todas",
   );
   const contextualKpis = useMemo<RentalKpis | undefined>(() => {
     if (!hasOperationalContext) return kpisQuery.data;
+    if (!contractsQuery.isSuccess || !kpisQuery.isSuccess) return undefined;
     const today = new Date();
     const in30Days = new Date(today);
     in30Days.setDate(in30Days.getDate() + 30);
@@ -189,7 +203,13 @@ export function useRentals(options: UseRentalsOptions = {}) {
       atrasos: filtered.filter((contract) => contract.paymentStatus === "atrasado").length,
       imoveisDisponiveis: kpisQuery.data?.imoveisDisponiveis ?? 0,
     };
-  }, [filtered, hasOperationalContext, kpisQuery.data]);
+  }, [
+    filtered,
+    hasOperationalContext,
+    kpisQuery.data,
+    contractsQuery.isSuccess,
+    kpisQuery.isSuccess,
+  ]);
 
   return {
     contracts: filtered,
@@ -199,6 +219,9 @@ export function useRentals(options: UseRentalsOptions = {}) {
     refreshContracts: contractsQuery.refetch,
     allContracts: contracts,
     kpis: contextualKpis,
+    kpisError: kpisQuery.isError,
+    retryKpis: kpisQuery.refetch,
+    agency,
     properties: propsQuery.data ?? [],
     tenants: tenantsQuery.data ?? [],
     isLoading: contractsQuery.isLoading,

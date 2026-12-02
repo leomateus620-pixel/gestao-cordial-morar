@@ -1,3 +1,5 @@
+import { useSession } from "@/lib/auth-mock";
+import { canAccessModule } from "@/lib/access-control";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
@@ -18,6 +20,7 @@ import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useDashboardMetrics } from "@/hooks/useDashboardMetrics";
 import {
+  agendaVisitSearch,
   defaultDashboardPeriods,
   isValidMetricMonth,
   validateMetricDates,
@@ -375,6 +378,7 @@ function MetricChart({ metric, label }: { metric: DashboardMetric; label: string
 export function DashboardMetricCards() {
   const [periods, setPeriods] = useState<DashboardPeriods>(defaultDashboardPeriods);
   const metrics = useDashboardMetrics(periods);
+  const session = useSession();
   return (
     <section className="dashboard-metrics" aria-label="Indicadores do painel">
       <div className="dashboard-metrics-grid">
@@ -394,15 +398,26 @@ export function DashboardMetricCards() {
                 <div className="metric-heading">
                   <div className="metric-heading-copy">
                     <h2 id={`metric-title-${card.id}`}>
-                      <Link
-                        to={card.to}
-                        search={card.search as never}
-                        className="metric-link"
-                        title={`Abrir ${card.to === "/agenda" ? "agenda" : "atendimentos"}`}
-                      >
-                        {card.label}
-                        <ArrowUpRight size={13} aria-hidden="true" />
-                      </Link>
+                      {canAccessModule(
+                        session,
+                        card.to === "/agenda" ? "agenda" : "atendimentos",
+                      ) ? (
+                        <Link
+                          to={card.to}
+                          search={
+                            card.id === "visitas"
+                              ? agendaVisitSearch(periods.visitas)
+                              : (card.search as never)
+                          }
+                          className="metric-link"
+                          title={`Abrir ${card.to === "/agenda" ? "agenda" : "atendimentos"}`}
+                        >
+                          {card.label}
+                          <ArrowUpRight size={13} aria-hidden="true" />
+                        </Link>
+                      ) : (
+                        card.label
+                      )}
                     </h2>
                     <p className="metric-selected-period">
                       <CalendarDays size={12} aria-hidden="true" />

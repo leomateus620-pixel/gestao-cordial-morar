@@ -1,11 +1,18 @@
 import { createFileRoute, type SearchSchemaInput } from "@tanstack/react-router";
 import { RequireModuleAccess } from "@/components/auth/RequireModuleAccess";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getRentalWorkspaceDraft } from "@/lib/rentals/rentals.functions";
 import { Button } from "@/components/ui/button";
-import { CalendarClock, CheckCircle2, Plus, Wallet } from "lucide-react";
+import {
+  ClipboardCheck,
+  ClipboardClock,
+  FolderPen,
+  ListChecks,
+  Plus,
+  RotateCcw,
+} from "lucide-react";
 import { useRentals } from "@/hooks/useRentals";
 import { RentalKpiCards } from "@/components/alugueis/RentalKpiCards";
 import { RentalFilters } from "@/components/alugueis/RentalFilters";
@@ -28,11 +35,10 @@ import {
 import { listRentalCompetenceStatus } from "@/lib/rentals/competence-status.functions";
 import { RentalFormModal } from "@/components/alugueis/RentalFormModal";
 import { RentalSkeleton } from "@/components/alugueis/RentalSkeleton";
-import { EmptyRentalState } from "@/components/alugueis/EmptyRentalState";
 import type { RentalContractFull, RentalFilter, RentalPeriodFilter } from "@/types/rental";
 import { useSession } from "@/lib/auth-mock";
 import { canSeeFinancialInsights } from "@/lib/access-control";
-import { brl } from "@/lib/format";
+import { RentalMark } from "@/components/brand/RentalMark";
 import { useRegisterPageSearch } from "@/lib/page-search";
 import { useRentalFormRequest } from "@/lib/rentals/rental-form-ui";
 
@@ -60,6 +66,8 @@ export const Route = createFileRoute("/_app/alugueis")({
       imobiliaria?: unknown;
       status?: unknown;
       competencia?: unknown;
+      pendencias?: unknown;
+      busca?: unknown;
     } & SearchSchemaInput,
   ) => ({
     id: typeof search.id === "string" ? search.id : undefined,
@@ -70,6 +78,11 @@ export const Route = createFileRoute("/_app/alugueis")({
     imobiliaria: parseAgency(search.imobiliaria),
     status: parseRentalStatus(search.status),
     competencia: parseCompetenciaParam(search.competencia),
+    pendencias: search.pendencias === true || search.pendencias === "true" ? true : undefined,
+    busca:
+      typeof search.busca === "string" && search.busca.trim()
+        ? search.busca.slice(0, 160)
+        : undefined,
   }),
   component: GuardedPage,
 });
@@ -92,6 +105,8 @@ function Page() {
     imobiliaria,
     status,
     competencia: competenciaParam,
+    pendencias,
+    busca,
   } = Route.useSearch();
   const competencia = effectiveCompetence(competenciaParam);
   const navigate = Route.useNavigate();
@@ -101,13 +116,25 @@ function Page() {
     corretorId,
     periodo,
     imobiliaria,
+    search: busca ?? "",
   });
+  const setSearch = useCallback(
+    (value: string) => {
+      void navigate({
+        search: (prev) => rentalSearch(prev, { busca: value || undefined }),
+        replace: true,
+        resetScroll: false,
+      });
+    },
+    [navigate],
+  );
   useRegisterPageSearch({
     placeholder: "Buscar inquilino, proprietário, fiador ou imóvel…",
     value: r.search,
-    onChange: r.setSearch,
+    onChange: setSearch,
   });
   const session = useSession();
+  const canWrite = session?.permissions.includes("alugueis:write") === true;
   const canViewFinancialInsights = canSeeFinancialInsights(session);
   const [freshFormId, setFreshFormId] = useState<string>();
   const [editing, setEditing] = useState<{ contract: RentalContractFull; field?: string } | null>(
@@ -135,7 +162,7 @@ function Page() {
   useEffect(() => {
     if (!newContractRequested) return;
     useRentalFormRequest.getState().consume();
-    openNew();
+    if (canWrite) openNew();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newContractRequested]);
 
@@ -163,190 +190,242 @@ function Page() {
     }
   }
 
-  function changeCompetencia(next: string) {
+  function changeCompetencia(next: string, replace = false) {
     rememberCompetence(next);
     void navigate({
       to: ".",
-      search: (prev) => rentalSearch(prev, { competencia: next, id: prev.id, formulario: prev.formulario, etapa: prev.etapa }),
-      replace: true,
+      search: (prev) =>
+        rentalSearch(prev, {
+          competencia: next,
+          id: prev.id,
+          formulario: prev.formulario,
+          etapa: prev.etapa,
+        }),
+      replace,
+      resetScroll: false,
     });
   }
 
-  // Última escolha da sessão vale só quando a URL não traz a competência; aplicada uma vez.
-  const restored = useRef(false);
+  const viewedCompetence = useRef<string | null>(null);
   useEffect(() => {
-    if (restored.current) return;
-    restored.current = true;
-    if (competenciaParam) return;
-    const saved = readRememberedCompetence();
-    if (saved && saved !== competencia) changeCompetencia(saved);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (viewedCompetence.current === competencia) return;
+    const firstVisit = viewedCompetence.current === null;
+    viewedCompetence.current = competencia;
+    if (firstVisit && !competenciaParam) {
+      const saved = readRememberedCompetence();
+      if (saved && saved !== competencia) {
+        changeCompetencia(saved, true);
+        return;
+      }
+    }
+    rememberCompetence(competencia);
+  }, [competencia, competenciaParam]);
 
   const statusContracts = r.contracts.filter((c) => eligibleForBadges(c.status));
-  const statusIds = statusContracts.map((c) => c.id).slice(0, 200);
+  const statusIds = statusContracts.map((c) => c.id);
   const loadStatus = useServerFn(listRentalCompetenceStatus);
   const competenceStatus = useQuery({
-    queryKey: ["rentals", "competence-status", competencia, statusIds.join(",")],
-    queryFn: () => loadStatus({ data: { competencia, contractIds: statusIds } }),
-    enabled: statusIds.length > 0,
+    queryKey: [
+      "rentals",
+      "competence-status",
+      session?.id,
+      session?.perfil,
+      r.agency,
+      competencia,
+      statusIds.join(","),
+    ],
+    queryFn: async () => {
+      const result: ReturnType<typeof buildCompetenceBadges> = {};
+      for (let start = 0; start < statusIds.length; start += 200) {
+        const contracts = statusContracts.slice(start, start + 200);
+        const batch = await loadStatus({
+          data: { competencia, contractIds: contracts.map((c) => c.id) },
+        });
+        Object.assign(
+          result,
+          buildCompetenceBadges(
+            contracts,
+            batch.rows,
+            batch.gates,
+            batch.showNf && canViewFinancialInsights,
+          ),
+        );
+      }
+      return result;
+    },
+    enabled: statusIds.length > 0 && !!session,
     staleTime: 30_000,
   });
-  const badges = competenceStatus.data
-    ? buildCompetenceBadges(
-        statusContracts,
-        competenceStatus.data.rows,
-        competenceStatus.data.gates,
-        competenceStatus.data.showNf && canViewFinancialInsights,
-      )
-    : {};
-  const pendingCount = countPending(badges);
-  const [onlyPending, setOnlyPending] = useState(false);
+  const monthlyError = r.isError || competenceStatus.isError;
+  const monthlyReady =
+    !r.isLoading && !monthlyError && (!statusIds.length || competenceStatus.isSuccess);
+  const badges = monthlyReady ? (competenceStatus.data ?? {}) : {};
+  const pendingCount = monthlyReady ? countPending(badges) : null;
+  const PendingIcon =
+    pendingCount === null ? ListChecks : pendingCount > 0 ? ClipboardClock : ClipboardCheck;
+  const onlyPending = !!pendencias;
   const visibleContracts = onlyPending
     ? r.contracts.filter((c) => hasPending(badges[c.id]))
     : r.contracts;
-
-  const k = r.kpis;
+  const drafts = r.drafts.filter(
+    (item) => r.agency === "todas" || item.brand === "ambas" || item.brand === r.agency,
+  );
+  const filtered =
+    r.filter !== "todos" || !!busca || onlyPending || !!corretorId || !!periodo || !!imobiliaria;
+  const clearFilters = () =>
+    void navigate({
+      search: (prev) =>
+        rentalSearch(prev, {
+          status: undefined,
+          pendencias: undefined,
+          busca: undefined,
+          corretorId: undefined,
+          periodo: undefined,
+          imobiliaria: undefined,
+        }),
+      resetScroll: false,
+    });
 
   return (
     <>
-      <header
-        className={
-          "relative mb-4 overflow-hidden rounded-[1.75rem] border border-white/70 " +
-          "bg-white/65 px-5 py-5 backdrop-blur-xl sm:px-7 sm:py-6 " +
-          "shadow-[0_28px_60px_-40px_rgba(23,60,80,0.55),inset_0_1px_0_rgba(255,255,255,0.75)] " +
-          "animate-in fade-in slide-in-from-top-1 duration-500"
-        }
-      >
-        <span
-          aria-hidden
-          className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-[radial-gradient(circle_at_center,rgba(23,77,97,0.28),transparent_65%)]"
-        />
-        <span
-          aria-hidden
-          className="pointer-events-none absolute -left-16 bottom-[-40%] size-56 rounded-full bg-[radial-gradient(circle_at_center,rgba(217,120,45,0.14),transparent_70%)]"
-        />
-
-        <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex h-6 items-center rounded-full border border-[#174d61]/20 bg-[#174d61]/10 px-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#174d61]">
-                Módulo
-              </span>
-              <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-foreground/50">
-                Locação
-              </span>
-            </div>
-            <h1 className="mt-2 text-3xl font-extrabold leading-none tracking-[-0.04em] text-foreground sm:text-[2.15rem]">
+      <header className="mb-3 rounded-2xl border border-border bg-card px-3 py-2.5 shadow-sm sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground">
+              <RentalMark className="size-6" aria-hidden />
+            </span>
+            <h1 className="font-display text-xl font-semibold tracking-tight sm:text-2xl">
               Aluguéis
             </h1>
-            <p className="mt-1.5 max-w-md text-[12px] leading-snug text-foreground/62">
-              Controle real de contratos, locatários e pagamentos.
-            </p>
-
-            {k && (
-              <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200/70 bg-emerald-50/80 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
-                  <CheckCircle2 className="size-3" strokeWidth={2.4} />
-                  {k.contratosAtivos} ativos
-                </span>
-                {canViewFinancialInsights && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[#174d61]/20 bg-[#174d61]/8 px-2.5 py-1 text-[11px] font-semibold text-[#174d61]">
-                    <Wallet className="size-3" strokeWidth={2.4} />
-                    {brl(k.receitaMensalAtiva, { compact: true })} / mês
-                  </span>
-                )}
-                {k.vencendoEm30 > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-200/80 bg-amber-50/80 px-2.5 py-1 text-[11px] font-semibold text-amber-700">
-                    <CalendarClock className="size-3" strokeWidth={2.4} />
-                    {k.vencendoEm30} vencendo em 30d
-                  </span>
-                )}
-              </div>
-            )}
           </div>
-
-          <div className="flex shrink-0 sm:justify-end">
-            <button
-              onClick={() => openNew()}
-              className={
-                "group inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-white " +
-                "bg-gradient-to-br from-[#1f6a80] via-[#174d61] to-[#0f3a4a] " +
-                "shadow-[0_18px_36px_-14px_rgba(23,77,97,0.65),inset_0_1px_0_rgba(255,255,255,0.25)] " +
-                "transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_22px_42px_-14px_rgba(23,77,97,0.75)] active:translate-y-0 active:scale-[0.98]"
-              }
-            >
-              <span className="grid size-5 place-items-center rounded-full bg-white/18 transition-transform duration-200 group-hover:rotate-90">
-                <Plus className="size-3.5" strokeWidth={2.6} />
-              </span>
+          {canWrite && (
+            <Button className="min-h-11" onClick={() => openNew()}>
+              <Plus aria-hidden className="size-4" />
               Novo aluguel
-            </button>
-          </div>
+            </Button>
+          )}
         </div>
       </header>
-
-      <section className="mb-4">
-        <RentalKpiCards kpis={r.kpis} canViewFinancialInsights={canViewFinancialInsights} />
+      <section
+        aria-label="Operação mensal"
+        data-rental-brand={r.agency}
+        className="rental-month-workspace"
+      >
+        <CompetenceSwitcher value={competencia} onChange={changeCompetencia} brand={r.agency} />
+        <button
+          type="button"
+          className="rental-pending"
+          aria-pressed={onlyPending}
+          data-pending={pendingCount === null ? "loading" : pendingCount > 0 ? "yes" : "clear"}
+          onClick={() =>
+            void navigate({
+              search: (prev) => rentalSearch(prev, { pendencias: onlyPending ? undefined : true }),
+              resetScroll: false,
+            })
+          }
+        >
+          <span className="rental-pending-icon">
+            <PendingIcon size={19} aria-hidden />
+          </span>
+          <span>Pendentes nesta competência</span>
+          <strong aria-live="polite">{pendingCount ?? "—"}</strong>
+        </button>
+        {monthlyError ? (
+          <p role="alert" className="w-full text-xs text-destructive">
+            Situação do mês indisponível.{" "}
+            <Button
+              variant="link"
+              size="sm"
+              onClick={() =>
+                r.isError ? void r.refreshContracts() : void competenceStatus.refetch()
+              }
+            >
+              Tentar novamente
+            </Button>
+          </p>
+        ) : (
+          !monthlyReady && (
+            <p role="status" className="text-xs text-muted-foreground">
+              Consultando a competência…
+            </p>
+          )
+        )}
       </section>
-
-      {r.drafts.length > 0 && (
-        <section className="mb-4 rounded-2xl border bg-card p-4" aria-label="Rascunhos de aluguel">
-          <h2 className="mb-2 text-sm font-semibold">Rascunhos</h2>
-          <ul className="flex flex-wrap gap-2">
-            {r.drafts
-              .filter(
-                (item) =>
-                  !imobiliaria ||
-                  imobiliaria === "todas" ||
-                  item.brand === "ambas" ||
-                  item.brand === imobiliaria,
-              )
-              .map((item) => (
-                <li key={item.id}>
-                  <Button variant="outline" onClick={() => openNew(item.id)} className="min-h-11">
-                    Retomar{" "}
-                    {item.name || (item.brand === "morar" ? "aluguel Morar" : "aluguel Cordial")}
-                  </Button>
-                </li>
-              ))}
+      <section className="mb-4">
+        <RentalKpiCards
+          kpis={r.kpisError ? undefined : r.kpis}
+          canViewFinancialInsights={canViewFinancialInsights}
+        />
+        {r.kpisError && (
+          <p role="alert" className="text-xs text-destructive">
+            Indicadores indisponíveis.{" "}
+            <Button variant="link" onClick={() => void r.retryKpis()}>
+              Tentar novamente
+            </Button>
+          </p>
+        )}
+      </section>
+      {canWrite && drafts.length > 0 && (
+        <details className="mb-4 rounded-xl border border-dashed border-border bg-muted/25 px-3">
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">
+            <FolderPen aria-hidden className="mr-1 inline size-4 text-primary" /> Rascunhos (
+            {drafts.length})
+          </summary>
+          <ul className="mb-3 flex flex-wrap gap-2">
+            {drafts.map((item) => (
+              <li key={item.id}>
+                <Button variant="outline" className="min-h-11" onClick={() => openNew(item.id)}>
+                  Retomar{" "}
+                  {item.name || (item.brand === "morar" ? "aluguel Morar" : "aluguel Cordial")}
+                </Button>
+              </li>
+            ))}
           </ul>
-        </section>
+        </details>
       )}
       {r.isDraftsError && (
-        <p role="alert" className="mb-4 text-sm text-destructive">
+        <p role="alert" className="mb-3 text-sm text-destructive">
           Não foi possível carregar os rascunhos.
         </p>
       )}
-
-      <section className="mb-4 flex flex-wrap items-center gap-3">
-        <CompetenceSwitcher value={competencia} onChange={changeCompetencia} />
-        {competenceStatus.isError && (
-          <span role="status" className="text-xs text-destructive">
-            Não foi possível carregar a situação do mês.
-          </span>
-        )}
-        {competenceStatus.isSuccess && statusIds.length > 0 && (
-          <Button
-            variant={onlyPending ? "default" : "outline"}
-            size="sm"
-            aria-pressed={onlyPending}
-            onClick={() => setOnlyPending((v) => !v)}
-            className="min-h-10"
-          >
-            Pendentes nesta competência
-            <span className="ml-1 rounded-full bg-background/70 px-2 text-xs text-foreground">
-              {pendingCount === 1 ? "1 pendente" : `${pendingCount} pendentes`}
-            </span>
-          </Button>
-        )}
-      </section>
-
       <section className="mb-4">
+        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-1">
+          <h2 className="font-display text-lg font-semibold">Contratos de aluguel</h2>
+          {filtered && (
+            <Button variant="ghost" size="sm" onClick={clearFilters}>
+              <RotateCcw aria-hidden className="size-3.5" />
+              Limpar filtros
+            </Button>
+          )}
+        </div>
+        {(corretorId || periodo || imobiliaria) && (
+          <p className="mb-2 text-xs text-muted-foreground">
+            {[
+              corretorId && "Corretor selecionado",
+              periodo &&
+                {
+                  todos: "Todo o período",
+                  mes: "Este mês",
+                  ultimos_30: "Últimos 30 dias",
+                  trimestre: "Trimestre",
+                  ano: "Ano",
+                }[periodo],
+              imobiliaria && "Imobiliária: " + imobiliaria,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        )}
         <RentalFilters
           filter={r.filter}
-          onFilterChange={r.setFilter}
+          onFilterChange={(next) =>
+            void navigate({
+              search: (prev) => rentalSearch(prev, { status: next === "todos" ? undefined : next }),
+              resetScroll: false,
+            })
+          }
           search={r.search}
-          onSearchChange={r.setSearch}
+          onSearchChange={setSearch}
         />
       </section>
 
@@ -355,13 +434,26 @@ function Page() {
           <RentalSkeleton />
         ) : r.isError ? (
           <div className="glass-panel rounded-3xl p-6 text-center text-xs text-rose-700">
-            Erro ao carregar aluguéis. Tente novamente.
+            Não foi possível carregar os aluguéis.{" "}
+            <Button variant="link" onClick={() => void r.refreshContracts()}>
+              Tentar novamente
+            </Button>
           </div>
         ) : r.allContracts.length === 0 ? (
-          <EmptyRentalState onCreate={() => openNew()} />
+          <p className="rounded-xl border bg-card p-5 text-sm">
+            Nenhum aluguel cadastrado neste escopo.
+          </p>
+        ) : onlyPending && !monthlyReady ? (
+          <p role="status" className="rounded-xl border bg-card p-5 text-sm">
+            {monthlyError
+              ? "A lista de pendências depende da consulta do mês."
+              : "Consultando os contratos pendentes…"}
+          </p>
         ) : visibleContracts.length === 0 ? (
           <div className="glass-panel rounded-3xl p-6 text-center text-xs text-foreground/60">
-            Nenhum contrato encontrado para este filtro.
+            {onlyPending
+              ? "Nenhuma pendência nesta competência para os contratos filtrados."
+              : "Nenhum contrato encontrado para este filtro."}
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -370,7 +462,9 @@ function Page() {
                 key={c.id}
                 contract={c}
                 badges={badges[c.id]}
-                badgesLoading={competenceStatus.isLoading && eligibleForBadges(c.status)}
+                badgesLoading={!monthlyReady && eligibleForBadges(c.status)}
+                badgesError={monthlyError && eligibleForBadges(c.status)}
+                showCommission={canViewFinancialInsights}
                 onClick={() => selectContract(c.id)}
               />
             ))}

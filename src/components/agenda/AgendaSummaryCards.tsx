@@ -118,6 +118,7 @@ type Props = (
       stats: AgendaFotosStats;
     }
 ) & {
+  ready?: boolean;
   filters?: AgendaFilters;
   onFiltersChange?: (filters: AgendaFilters) => void;
 };
@@ -158,7 +159,7 @@ export function AgendaSummaryCards(props: Props) {
     >
       <div className="grid grid-cols-3 gap-2 lg:grid-cols-6">
         {items.map((item) => {
-          const value = stats[item.key] ?? 0;
+          const value = props.ready === false ? "—" : (stats[item.key] ?? 0);
           const active = isActive(item, filters);
           const meta = itemMeta[item.key] ?? itemMeta.today;
           const ItemIcon = meta.icon;
