@@ -1,0 +1,1 @@
+SELECT 'attendance_crm.alternatives'::regclass, 'public.attendance_property_search(text,text,text,uuid)'::regprocedure, 'public.attendance_property_similar(text,text,uuid)'::regprocedure, 'public.attendance_property_links(uuid)'::regprocedure, 'public.attendance_save_with_properties(uuid,jsonb,uuid[],uuid[],uuid[],timestamp with time zone)'::regprocedure;

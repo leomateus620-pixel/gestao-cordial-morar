@@ -14117,6 +14117,34 @@ export type Database = {
         Args: { _attendance_id: string }
         Returns: boolean
       }
+      attendance_property_links: {
+        Args: { p_attendance: string }
+        Returns: Json[]
+      }
+      attendance_property_search: {
+        Args: {
+          p_agency: string
+          p_id?: string
+          p_purpose: string
+          p_term?: string
+        }
+        Returns: Json[]
+      }
+      attendance_property_similar: {
+        Args: { p_agency: string; p_id: string; p_purpose: string }
+        Returns: Json[]
+      }
+      attendance_save_with_properties: {
+        Args: {
+          p_add: string[]
+          p_expected: string[]
+          p_fields: Json
+          p_id: string
+          p_keep: string[]
+          p_version: string
+        }
+        Returns: Json
+      }
       can_edit_rental_insurer: {
         Args: { _brands: Database["public"]["Enums"]["rental_brand"][] }
         Returns: boolean
