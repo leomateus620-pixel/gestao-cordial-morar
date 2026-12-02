@@ -121,10 +121,6 @@ export function inspectionTerm(full: InspectionData) {
   const address = i.property_snapshot?.endereco?.trim() || i.term_address?.trim() || "";
   if (!address) issues.push("Dados → Endereço do imóvel vistoriado: preencha o endereço.");
   if (!i.inspected_at) issues.push("Dados → Data e hora: registre a data da vistoria.");
-  if (brand && purpose && (purpose !== "residencial" || i.kind !== "entrada"))
-    issues.push(
-      `Redação institucional pendente de aprovação para ${brand === "morar" ? "Morar" : "Cordial"}: vistoria de ${i.kind === "saida" ? "saída" : "entrada"} ${purpose}.`,
-    );
   for (const [key, meter] of Object.entries(i.meters ?? {}) as [
     keyof Meters,
     Meters[keyof Meters],
@@ -146,4 +142,13 @@ export function inspectionTerm(full: InspectionData) {
   }
   return { brand, address, purpose, city, parties, issues, conditions: i.term_conditions ?? {} };
 }
+/** Approved institutional wording exists only for residential entry; other combinations use the standard report. */
+export function institutionalTerm(full: InspectionData) {
+  const kind = full.inspection.kind;
+  if (!isRentalTerm(kind) || kind !== "entrada") return undefined;
+  const term = inspectionTerm(full);
+  return term.purpose === "comercial" ? undefined : term;
+}
+export const STANDARD_REPORT_NOTICE =
+  "Termo institucional ainda não aprovado para esta combinação; será emitido no modelo de laudo padrão.";
 export type InspectionTerm = ReturnType<typeof inspectionTerm>;

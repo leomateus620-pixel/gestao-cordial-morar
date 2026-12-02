@@ -1,5 +1,10 @@
 import { TERM_BRANDS } from "@/lib/vistoria/term-brands";
-import { inspectionTerm, isRentalTerm, reviewedTermText } from "@/lib/vistoria/term";
+import {
+  institutionalTerm,
+  isRentalTerm,
+  reviewedTermText,
+  STANDARD_REPORT_NOTICE,
+} from "@/lib/vistoria/term";
 import { Input } from "@/components/ui/input";
 import { useDrafts } from "@/lib/vistoria/drafts";
 import { type PendingEntry } from "@/lib/vistoria/local-store";
@@ -46,7 +51,8 @@ export function ReviewTab({
   refetch: () => void;
 }) {
   const i = data.inspection;
-  const term = useMemo(() => (isRentalTerm(i.kind) ? inspectionTerm(data) : null), [data, i.kind]);
+  const term = useMemo(() => institutionalTerm(data) ?? null, [data]);
+  const standardReport = isRentalTerm(i.kind) && !term;
   const termIssues = term?.issues.length ?? 0;
   const drafts = useDrafts();
   const [reviewed, setReviewed] = useState(false);
@@ -191,6 +197,9 @@ export function ReviewTab({
                 ? "Aguardando sincronização"
                 : "Tudo pronto para concluir"}
           </h2>
+          {standardReport && (
+            <p className="mt-2 text-xs text-muted-foreground">{STANDARD_REPORT_NOTICE}</p>
+          )}
           {term && (
             <div className="my-3 space-y-2 text-sm">
               {term.brand && (

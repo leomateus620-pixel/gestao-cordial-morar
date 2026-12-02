@@ -1,4 +1,4 @@
-import { inspectionTerm, isRentalTerm, reviewedTermText } from "./term";
+import { institutionalTerm, reviewedTermText } from "./term";
 import {
   pathBelongsTo,
   emptyMeters,
@@ -33,7 +33,7 @@ export function toPdfModel(
   const cad = i.property_snapshot?.cadastro ?? {};
   const conf = i.property_snapshot?.confirmado ?? {};
   const codes = inspectionPropertyCodes(cad) || "Sem código";
-  const term = isRentalTerm(i.kind) ? inspectionTerm(full) : undefined;
+  const term = institutionalTerm(full);
   if (term && !term.brand) throw new Error(term.issues[0]);
   if (i.agency !== "cordial" && i.agency !== "morar")
     throw new Error("Confirme a imobiliária da vistoria.");

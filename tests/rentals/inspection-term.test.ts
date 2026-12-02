@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import { rentalDatabase } from "./database";
 import { seedTerm, inspectionId } from "../vistoria/term-fixture";
-import { inspectionTerm } from "../../src/lib/vistoria/term";
+import { inspectionTerm, institutionalTerm } from "../../src/lib/vistoria/term";
 import { renderOfficialInspection } from "../../src/lib/vistoria/official-pdf.server";
 import { toPdfModel } from "../../src/lib/vistoria/pdf-model";
 
@@ -56,13 +56,14 @@ for (const brand of ["cordial", "morar"] as const)
     );
     const commercial = structuredClone(before);
     commercial.inspection.term_purpose = "comercial";
-    assert.match(inspectionTerm(commercial).issues.join(" "), /aprovação.*comercial/);
+    assert.equal(institutionalTerm(commercial), undefined);
+    assert.doesNotMatch(inspectionTerm(commercial).issues.join(" "), /aprovação/);
     const missing = structuredClone(before);
     missing.termRental!.tenants[0].document = null;
     await assert.rejects(renderOfficialInspection(missing, f.loader), /Partes.*Locatário 1.*CPF/);
     const exit = structuredClone(before);
     exit.inspection.kind = exit.inspection.rental_kind = "saida";
-    await assert.rejects(renderOfficialInspection(exit, f.loader), /pendente de aprovação.*saída/);
+    await assert.doesNotReject(renderOfficialInspection(exit, f.loader));
     const failed = model.rooms[1].photos[0].path,
       restore = f.photos.get(failed)!;
     f.photos.delete(failed);
