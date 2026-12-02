@@ -13757,6 +13757,13 @@ export type Database = {
       }
     }
     Functions: {
+      attendance_property_search: { Args: { p_agency: string; p_purpose: string; p_term?: string; p_id?: string }; Returns: Json[] }
+      attendance_property_similar: { Args: { p_agency: string; p_purpose: string; p_id: string }; Returns: Json[] }
+      attendance_property_links: { Args: { p_attendance: string }; Returns: Json[] }
+      attendance_save_with_properties: {
+        Args: { p_id: string | null; p_fields: Json; p_expected: string[]; p_keep: string[]; p_add: string[]; p_version: string | null }
+        Returns: Json
+      }
       _try_uuid: { Args: { _txt: string }; Returns: string }
       ad_connections_public: {
         Args: Record<PropertyKey, never>

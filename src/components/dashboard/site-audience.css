@@ -213,13 +213,13 @@
   box-shadow: 0 0 0 1px var(--sa-line);
 }
 .sa-tab svg,
-.sa-segment svg {
+.sa-period svg {
   width: 0.875rem;
   height: 0.875rem;
   flex: none;
 }
 .sa-date-controls,
-.sa-segment,
+.sa-period,
 .sa-range {
   display: flex;
   align-items: center;
@@ -231,35 +231,39 @@
   justify-content: flex-end;
   column-gap: 0.6rem;
 }
-.sa-segment {
-  gap: 0.15rem;
-  padding: 0.17rem;
-  border: 1px solid var(--border);
-  border-radius: 0.68rem;
-  background: var(--card);
-}
-.sa-segment button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.3rem;
-  min-height: 2rem;
-  padding: 0.2rem 0.53rem;
-  border-radius: 0.48rem;
-  color: var(--muted-foreground);
-  white-space: nowrap;
-  font-size: 0.72rem;
-  font-weight: 750;
-  cursor: pointer;
-}
-.sa-segment button:hover {
-  background: var(--muted);
-  color: var(--foreground);
-}
-.sa-segment button[aria-pressed="true"] {
+.sa-static-brand {
+  padding: .45rem .65rem;
+  border-inline-start: 3px solid var(--sa-mark);
+  border-radius: .4rem;
+  color: var(--sa-accent);
   background: var(--sa-soft);
+  font-size: .8rem;
+  font-weight: 750;
+}
+.sa-period {
+  position: relative;
+  min-height: 2.75rem;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+  background: var(--card);
   color: var(--sa-accent);
 }
+.sa-period select {
+  appearance: none;
+  padding: .65rem 1.6rem .65rem 1.8rem;
+  background: transparent;
+  border-radius: inherit;
+  font-size: .78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.sa-period select:focus-visible { outline: 2px solid var(--sa-mark); }
+.sa-period svg { position: absolute; pointer-events: none; }
+.sa-period svg:first-child { left: .55rem; }
+.sa-period svg:last-child { right: .45rem; }
+.sa-kpi[data-metric="sessions"] { border-inline-start: 3px solid var(--sa-mark); }
+.sa-kpi[data-metric="sessions"] > strong { color: var(--sa-accent); }
+@media (prefers-reduced-motion: reduce) { .sa-loading * { animation: none; } }
 .sa-range {
   gap: 0;
   flex: none;
@@ -839,12 +843,8 @@
     flex: 1 0 100%;
     justify-content: center;
   }
-  .sa-tab,
-  .sa-date-controls .sa-segment button {
+  .sa-tab {
     padding-inline: 0.34rem;
-  }
-  .sa-segment button {
-    min-height: 2.45rem;
   }
   .sa-range {
     justify-content: space-between;

@@ -38,9 +38,11 @@ export type RentalSearch = {
   imobiliaria?: string;
   status?: string;
   competencia?: string;
+  pendencias?: boolean;
+  busca?: string;
 };
 
-const KEPT = ["corretorId", "periodo", "imobiliaria", "status", "competencia"] as const;
+const KEPT = ["corretorId", "periodo", "imobiliaria", "status", "competencia", "pendencias", "busca"] as const;
 
 /**
  * Único jeito de navegar na tela de Aluguéis: competência e filtros são sempre mantidos;

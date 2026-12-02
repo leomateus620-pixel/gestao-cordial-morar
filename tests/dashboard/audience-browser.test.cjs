@@ -21,10 +21,13 @@ async function checkDashboard(page, hasTouch) {
   const morarLeader = "Casa com varanda no Jardim das Oliveiras";
   const heading = (name) => page.getByRole("heading", { name });
   const button = (name) => page.getByRole("button", { name, exact: true });
+  const period = page.getByRole("combobox", { name: "Período da audiência" });
   const text = (value) => page.getByText(value, { exact: true });
 
   await navigate({ state: "loading" });
   await loading.waitFor(timeout);
+  await heading(cordialLeader).waitFor(timeout);
+  await button("Cliques").click(timeout);
   await heading("Apartamento na Vila Madalena").waitFor(timeout);
   assert.equal(await button("Cliques").getAttribute("aria-pressed"), "true");
   await text("Nº 1 em cliques").waitFor(timeout);
@@ -34,7 +37,7 @@ async function checkDashboard(page, hasTouch) {
   const brandBounds = await page.getByRole("tablist", { name: "Imobiliária" }).boundingBox();
   assert.ok(brandBounds.x >= titleBounds.x + titleBounds.width - 1);
 
-  await button("Mês").click(timeout);
+  await period.selectOption("month");
   await heading("Top 10 do mês").waitFor(timeout);
 
   const morarTab = page.getByRole("tab", { name: /Morar Imóveis/ });
@@ -54,7 +57,7 @@ async function checkDashboard(page, hasTouch) {
     0,
     "A troca oculta imediatamente a marca anterior.",
   );
-  assert.equal(await button("Mês").getAttribute("aria-pressed"), "true");
+  assert.equal(await period.inputValue(), "month");
   await heading(morarLeader).waitFor(timeout);
   assert.equal(await heading("Top 10 do mês").count(), 1);
   assert.equal(
@@ -86,8 +89,8 @@ async function checkDashboard(page, hasTouch) {
   await button("Período anterior").click(timeout);
   await text("outubro de 2026").waitFor(timeout);
   await navigate({ brand: "morar", theme: "dark" });
-  await heading("Apartamento no Alto do Lago").waitFor(timeout);
-  await button("Dia").click(timeout);
+  await heading(morarLeader).waitFor(timeout);
+  await period.selectOption("day");
   await text("Por hora").waitFor(timeout);
   const chart = page.locator(".sa-chart");
   const { width, height } = await chart.boundingBox();

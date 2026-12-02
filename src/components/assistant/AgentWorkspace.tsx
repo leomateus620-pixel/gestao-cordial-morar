@@ -1,3 +1,4 @@
+import { AssistantResponseStatus } from "./AssistantResponseStatus";
 import {
   ArrowLeft,
   ArrowRight,
@@ -22,7 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
   Sheet,
   SheetContent,
@@ -766,17 +767,8 @@ export function AssistantWorkspaceView({
                           />
                         )}
                         <div className="assistant-message-content">
-                          {m.content ||
-                            (!m.failed && busy && i === messages.length - 1 ? (
-                              <span
-                                className="inline-flex items-center gap-1"
-                                aria-label="Preparando resposta"
-                              >
-                                <span className="assistant-pulse size-1.5 rounded-full bg-primary" />
-                                <span className="assistant-pulse size-1.5 rounded-full bg-primary/50" />
-                                <span className="assistant-pulse size-1.5 rounded-full bg-primary/25" />
-                              </span>
-                            ) : null)}
+                          {m.content}
+                          {!m.failed && busy && i === messages.length - 1 && <AssistantResponseStatus streaming={!!m.content} />}
                         </div>
                         {m.results.map((r, j) => (
                           <RichToolResult key={j} result={r} />
@@ -1237,7 +1229,7 @@ export function AgentWorkspace({
   );
 }
 
-const briefingLabels: Record<string, { title: string; href: string; bot: string }> = {
+const briefingLabels: Record<string, { title: string; href: "/agenda" | "/atendimentos" | "/agenciamentos" | "/alugueis"; bot: string }> = {
   agenda_today: { title: "Compromissos", href: "/agenda", bot: "agenda" },
   stale_attendances: { title: "Atendimentos parados", href: "/atendimentos", bot: "lead" },
   expiring_agenciamentos: {
@@ -1295,9 +1287,10 @@ export function DailyBriefingView({
                 : Object.values(data ?? {}).find(Array.isArray)?.length;
             const unavailable = data?.status === "unavailable";
             return (
-              <a
+              <Link
                 key={index}
-                href={label.href}
+                to={label.href}
+                search={label.href === "/agenda" ? { periodo: "hoje" } : undefined}
                 className="flex items-center justify-between gap-3 rounded-2xl bg-muted/35 px-3 py-3 transition-colors hover:bg-primary/5"
               >
                 <div>
@@ -1308,7 +1301,7 @@ export function DailyBriefingView({
                   </p>
                 </div>
                 <ArrowRight className="size-3.5 text-primary/60" />
-              </a>
+              </Link>
             );
           })}
         </div>

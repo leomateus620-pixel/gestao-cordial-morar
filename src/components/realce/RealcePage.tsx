@@ -49,6 +49,7 @@ export function RealcePage({ testId }: { testId: string | null }) {
   const [local, setLocal] = useState<LocalPhoto[]>([]);
   const [technique, setTechnique] = useState<RealceTechnique>("ia");
   const [busy, setBusy] = useState(false);
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const [viewer, setViewer] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -89,7 +90,8 @@ export function RealcePage({ testId }: { testId: string | null }) {
     enabled: paths.length > 0,
     staleTime: 8 * 60_000,
     queryFn: async () => {
-      const { data } = await supabase.storage.from("realce").createSignedUrls(paths, 900);
+      const { data, error } = await supabase.storage.from("realce").createSignedUrls(paths, 900);
+      if (error) throw error;
       const map: Record<string, string> = {};
       for (const d of data ?? []) if (d.path && d.signedUrl) map[d.path] = d.signedUrl;
       return map;
@@ -387,7 +389,7 @@ export function RealcePage({ testId }: { testId: string | null }) {
               </div>
               <Button size="sm" variant="ghost" onClick={simulate25} title={`Sugere ${suggestedCount(totalEligible)} foto(s)`}>Simular seleção de 25%</Button>
               <Button onClick={realcar} disabled={busy || preparing || toProcess === 0} className="min-w-[10rem]">
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <span aria-hidden>✦</span>}
+                {busy ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> : <span aria-hidden>✦</span>}
                 {busy ? "Enviando…" : "Realçar fotos"}
               </Button>
             </div>
@@ -416,16 +418,18 @@ export function RealcePage({ testId }: { testId: string | null }) {
       )}
 
       <Dialog open={!!viewing} onOpenChange={(o) => !o && setViewer(null)}>
-        <DialogContent className="max-w-5xl gap-3 p-3 sm:p-5">
+        <DialogContent className="max-h-[94dvh] overflow-y-auto gap-3 p-3 sm:max-w-5xl sm:p-5">
           {viewing && (
             <>
               <DialogTitle className="truncate pr-8 font-display text-base">{viewing.original_name}</DialogTitle>
               {url(viewing.work_path) && url(viewing.result_path) ? (
-                <BeforeAfter before={url(viewing.work_path)!} after={url(viewing.result_path)!}
+                <BeforeAfter key={`${viewing.id}/${previewAttempt}/${url(viewing.work_path)}/${url(viewing.result_path)}`} onRetry={async () => { await urls.refetch(); setPreviewAttempt(n => n + 1); }} before={url(viewing.work_path)!} after={url(viewing.result_path)!}
                   ratio={viewing.work_width / viewing.work_height}
-                  afterLabel={viewing.technique === "ia" ? "Realçada · IA" : "Realçada · Preset"} />
+                  afterLabel={viewing.technique === "ia" ? "Realçada · IA" : "Realçada · Preset sem IA"} />
               ) : (
-                <div className="grid aspect-[4/3] place-items-center"><Loader2 className="h-6 w-6 animate-spin" /></div>
+                <div className="grid aspect-[4/3] place-content-center gap-2 text-center text-sm">
+                  {urls.isPending || urls.isFetching ? <p role="status">Carregando prévia…</p> : <><p role="alert">Não foi possível carregar esta prévia.</p><Button variant="outline" onClick={() => void urls.refetch()}>Tentar novamente</Button></>}
+                </div>
               )}
               {viewing.result_note && (
                 <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{viewing.result_note}</p>
@@ -437,12 +441,14 @@ export function RealcePage({ testId }: { testId: string | null }) {
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button onClick={async () => {
-                  await supabase.from("realce_items").update({ decision: "realcada" }).eq("id", viewing.id);
+                  const { error } = await supabase.from("realce_items").update({ decision: "realcada" }).eq("id", viewing.id).select("id").single();
+                  if (error) { toast.error("Não foi possível salvar a escolha da foto realçada."); return; }
                   downloadResult(viewing.result_path!, viewing.original_name).catch(() => toast.error("Falha no download."));
                   qc.invalidateQueries({ queryKey: ["realce", "items", testId] });
                 }}><Download className="h-4 w-4" />Baixar foto realçada</Button>
                 <Button variant="outline" onClick={async () => {
-                  await supabase.from("realce_items").update({ decision: "original" }).eq("id", viewing.id);
+                  const { error } = await supabase.from("realce_items").update({ decision: "original" }).eq("id", viewing.id).select("id").single();
+                  if (error) { toast.error("Não foi possível salvar a escolha do original."); return; }
                   qc.invalidateQueries({ queryKey: ["realce", "items", testId] });
                   setViewer(null);
                 }}><Check className="h-4 w-4" />Manter original</Button>
@@ -482,7 +488,7 @@ function PhotoCard(props: {
       props.selectable && props.selected && "ring-2 ring-primary", props.selectable && !props.selected && "opacity-60")}>
       <button type="button" className="block aspect-[4/3] w-full" onClick={props.onOpen ?? (props.selectable ? props.onToggle : undefined)}>
         {props.src ? <img src={props.src} alt={props.name} loading="lazy" className="h-full w-full object-cover" />
-          : <span className="grid h-full w-full place-items-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></span>}
+          : <span className="grid h-full w-full place-items-center"><Loader2 className="h-5 w-5 motion-safe:animate-spin text-muted-foreground" /></span>}
       </button>
       {props.selectable && (
         <button type="button" aria-label={props.selected ? "Desmarcar" : "Marcar"} onClick={props.onToggle}
@@ -499,7 +505,7 @@ function PhotoCard(props: {
       )}
       <div className="absolute inset-x-2 bottom-2 flex items-center gap-1.5">
         <span className={cn("inline-flex items-center gap-1 truncate rounded-full px-2 py-0.5 text-[11px] font-medium backdrop-blur", tone)}>
-          {inFlight(status) && <Loader2 className="h-3 w-3 animate-spin" />}
+          {inFlight(status) && <Loader2 className="h-3 w-3 motion-safe:animate-spin" />}
           {status === "pronta" && <CheckCircle2 className="h-3 w-3" />}
           {props.preparing ? "Preparando" : statusLabel[status]}
           {status === "pronta" && props.technique && <span className="opacity-80">· {props.technique === "ia" ? "IA" : "Preset"}</span>}

@@ -7,8 +7,12 @@ import { buildDashboardMetrics, type DashboardPeriods } from "@/lib/dashboard/me
 /** Reuses the authenticated module caches and their agency/access scope. */
 export function useDashboardMetrics(periods: DashboardPeriods) {
   const attendances = useAttendances("", defaultAtendimentoFilters);
-  const agenda = useAgenda("", defaultAgendaFilters);
   const agency = useApp((state) => state.agency);
+  const agenda = useAgenda(
+    "",
+    { ...defaultAgendaFilters, imobiliaria: agency },
+    { scope: "geral" },
+  );
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(
     new Date(),
   );

@@ -1,3 +1,4 @@
+import { AssistantResponseStatus } from "./AssistantResponseStatus";
 import { AssistantDialogContent as DialogContent } from "./AssistantDialog";
 import { ArrowRight, Command, Expand, Search } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -191,6 +192,7 @@ function GlobalAssistantPanel() {
                         />
                       )}
                       <p className="assistant-message-content">{m.content}</p>
+                      {chat.busy && !m.failed && index === chat.messages.length - 1 && <AssistantResponseStatus streaming={!!m.content} />}
                       {m.results.map((r, i) => (
                         <RichToolResult key={i} result={r} />
                       ))}

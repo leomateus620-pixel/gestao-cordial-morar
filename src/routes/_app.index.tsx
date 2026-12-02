@@ -33,6 +33,8 @@ import { brl } from "@/lib/format";
 import { dashboardPrevisaoFinanceira } from "@/lib/mock/data";
 import { NovoAtendimentoSheet } from "@/components/sheets/novo-atendimento";
 import { cn } from "@/lib/utils";
+import { DashboardTodayAgenda } from "@/components/dashboard/DashboardTodayAgenda";
+import { canAccessModule } from "@/lib/access-control";
 import { useSession } from "@/lib/auth-mock";
 import { useAgenciamentos } from "@/hooks/useAgenciamentos";
 import {
@@ -158,10 +160,12 @@ function Dashboard() {
       </section>
 
       {/* ── Métricas do painel — dados reais de Atendimentos e Agenda ───── */}
+      {canAccessModule(session, "agenda") && <DashboardTodayAgenda agency={agency} />}
+      {session && session.perfil !== "financeiro_admin" && <DailyBriefing />}
+      {!isAdminOwner && <OperationalShortcuts profile={session?.perfil} />}
       <DashboardMetricCards />
       <SiteAudienceSection />
       {isAdminOwner && <PublicBotInsightsSection />}
-      {session && session.perfil !== "financeiro_admin" && <DailyBriefing />}
 
       {/* ── Agenciamentos — resumo compacto ─────────────────────────────── */}
       {isAdminOwner && <AgenciamentosQuickStrip summary={agenciamentosSummary} />}
@@ -197,7 +201,6 @@ function Dashboard() {
         </section>
       )}
 
-      {!isAdminOwner && <OperationalShortcuts profile={session?.perfil} />}
 
       {/* ── Gráficos (admin) ────────────────────────────────────────────── */}
       {isAdminOwner && (

@@ -30,7 +30,7 @@ export function useHydrateCorretores() {
   const session = useSession();
   const list = useServerFn(listCorretores);
   const query = useQuery({
-    queryKey: ["corretores", "profiles"],
+    queryKey: ["corretores", "profiles", session?.id, session?.perfil],
     queryFn: () => list(),
     enabled: Boolean(session),
     staleTime: 60_000,

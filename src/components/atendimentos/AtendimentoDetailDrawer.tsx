@@ -1,3 +1,4 @@
+import { SavedAttendanceProperties } from "./AttendancePropertyCards";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAttendanceReadOnly } from "./attendance-read-only";
 import { AtendimentoConvertSaleCard } from "./AtendimentoConvertSaleCard";
@@ -442,6 +443,8 @@ export function AtendimentoDetailDrawer({
                           </p>
                         )}
                       </div>
+
+                      {!readOnly && <SavedAttendanceProperties id={atendimento.id} version={atendimento.atualizadoEm} />}
 
                       {atendimento.interesseDescricao ? (
                         <div className="mt-3">

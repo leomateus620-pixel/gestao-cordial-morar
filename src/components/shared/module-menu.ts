@@ -8,7 +8,6 @@ import {
   FolderArchive,
   HousePlus,
   Inbox,
-  KeyRound,
   LayoutDashboard,
   LayoutGrid,
   ListChecks,
@@ -22,6 +21,7 @@ import {
   Wallet,
   type LucideIcon,
 } from "lucide-react";
+import { RentalMark } from "@/components/brand/RentalMark";
 import type { AppModule, UserProfile } from "@/lib/mock/permissions";
 import { CORDIAL_BOT_NAME } from "@/components/brand/CordialBotBrand";
 import { AssistantMark } from "@/components/brand/AssistantMark";
@@ -230,7 +230,7 @@ export const moduleItems: ModuleItem[] = [
     to: "/alugueis",
     label: "Aluguéis",
     desc: "Locações e repasses",
-    icon: KeyRound,
+    icon: RentalMark,
     module: "alugueis",
     sidebar: { section: "locacao", order: 10 },
   },

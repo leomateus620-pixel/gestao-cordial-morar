@@ -904,6 +904,13 @@
       "when": 1796157778131,
       "tag": "0128_rental_contract_safe_delete",
       "breakpoints": true
+    },
+    {
+      "idx": 129,
+      "version": "7",
+      "when": 1796202000000,
+      "tag": "0129_attendance_property_alternatives",
+      "breakpoints": true
     }
   ]
 }

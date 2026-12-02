@@ -1,0 +1,307 @@
+.rental-month-workspace,
+.rental-period {
+  --rental-accent: var(--cordial-primary);
+  --rental-ink: var(--system-primary-dark);
+}
+[data-rental-brand="morar"] {
+  --rental-accent: var(--morar-primary);
+  --rental-ink: #783b17;
+}
+.rental-month-workspace {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+  padding: 0.85rem 1rem;
+  margin-bottom: 0.85rem;
+  border-radius: 1rem;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--rental-accent);
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--rental-accent) 7%, var(--card)),
+    var(--card) 58%
+  );
+}
+.rental-period,
+.rental-month-picker,
+.rental-month-controls,
+.rental-month-arrows,
+.rental-month-current,
+.rental-period-value,
+.rental-period-label {
+  display: flex;
+  align-items: center;
+}
+.rental-period {
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.1rem;
+}
+.rental-month-picker {
+  position: relative;
+  gap: 0.8rem;
+  min-height: 3.2rem;
+  cursor: pointer;
+  border-radius: 0.55rem;
+}
+.rental-month-picker input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  opacity: 0;
+}
+.rental-month-picker input:focus-visible {
+  inset-inline-start: 3.8rem;
+  width: calc(100% - 3.8rem);
+  top: auto;
+  height: 2rem;
+  border: 0;
+  border-radius: 0.25rem;
+  opacity: 1;
+  background: var(--card);
+  color: var(--foreground);
+  padding: 0.15rem;
+  font-weight: 600;
+}
+.rental-month-picker:focus-within,
+.rental-month-controls button:focus-visible,
+.rental-pending:focus-visible {
+  outline: 2px solid var(--rental-ink);
+  outline-offset: 3px;
+}
+.rental-calendar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  flex: none;
+  position: relative;
+  justify-content: space-between;
+  width: 3rem;
+  height: 3.15rem;
+  overflow: visible;
+  border: 1px solid color-mix(in srgb, var(--rental-ink) 42%, var(--border));
+  background: var(--card);
+  border-radius: 0.5rem;
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--rental-accent) 27%, var(--card));
+}
+.rental-calendar-binding {
+  display: flex;
+  justify-content: space-between;
+  position: absolute;
+  top: -4px;
+  inset-inline: 9px;
+}
+.rental-calendar-binding i {
+  height: 7px;
+  width: 3px;
+  border-radius: 4px;
+  background: var(--rental-ink);
+  box-shadow: 0 1px 0 #fffc;
+}
+.rental-calendar-year {
+  background: var(--rental-ink);
+  color: white;
+  border-radius: 0.43rem 0.43rem 0 0;
+  line-height: 1.1rem;
+  padding-top: 1px;
+  text-align: center;
+  font: 700 0.62rem/1.1rem var(--font-sans, sans-serif);
+  letter-spacing: 0.12em;
+}
+.rental-calendar-months {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 2px;
+  margin: 4px 6px 5px;
+  flex: 1;
+}
+.rental-calendar-months i {
+  border-radius: 1.5px;
+  background: color-mix(in srgb, var(--rental-accent) 23%, var(--card));
+}
+.rental-calendar-months i[data-selected] {
+  background: var(--rental-ink);
+  box-shadow: 0 0 0 1px var(--rental-ink);
+}
+.rental-period-caption {
+  min-width: 0;
+}
+.rental-period-label {
+  gap: 0.45rem;
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.rental-period-relation {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: 0.45rem;
+  color: var(--rental-ink);
+}
+.rental-period-value {
+  gap: 0.35rem;
+  color: var(--foreground);
+  font-size: clamp(1rem, 2vw, 1.25rem);
+  letter-spacing: -0.025em;
+  font-weight: 700;
+}
+.rental-period-value svg {
+  color: var(--rental-ink);
+  flex-shrink: 0;
+}
+.rental-month-controls {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.rental-month-arrows {
+  border: 1px solid color-mix(in srgb, var(--rental-accent) 30%, var(--border));
+  border-radius: 0.65rem;
+  background: var(--card);
+}
+.rental-month-arrows button,
+.rental-month-current {
+  min-height: 44px;
+  border-radius: 0.55rem;
+  color: var(--rental-ink);
+}
+.rental-month-arrows button {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+}
+.rental-month-arrows button + button {
+  border-inline-start: 1px solid var(--border);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+.rental-month-arrows svg {
+  width: 1rem;
+  height: 1rem;
+  stroke-width: 2.3;
+}
+.rental-month-current {
+  gap: 0.35rem;
+  padding: 0 0.55rem;
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+.rental-month-current:disabled {
+  color: var(--muted-foreground);
+}
+.rental-month-arrows button:hover,
+.rental-month-current:not(:disabled):hover {
+  background: color-mix(in srgb, var(--rental-accent) 10%, var(--card));
+}
+.rental-pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 46px;
+  padding: 0.3rem 0.75rem 0.3rem 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.82rem;
+  font-weight: 650;
+  text-align: left;
+}
+.rental-pending-icon {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+.rental-pending[data-pending="yes"] .rental-pending-icon {
+  background: #fae6bb;
+  color: #75430d;
+}
+.rental-pending[data-pending="clear"] .rental-pending-icon {
+  background: #e0eee5;
+  color: #255a3c;
+}
+.rental-pending strong {
+  font-variant-numeric: tabular-nums;
+  margin-inline-start: auto;
+  padding: 0.05rem 0.4rem;
+  border-radius: 0.35rem;
+  background: var(--muted);
+}
+.rental-pending[aria-pressed="true"] {
+  border-color: var(--rental-ink);
+  box-shadow: inset 0 0 0 1px var(--rental-ink);
+}
+.rental-period-compact .rental-calendar {
+  width: 2.75rem;
+  height: 2.85rem;
+}
+.dark .rental-month-workspace,
+.dark .rental-period {
+  --rental-ink: #a0d8e9;
+}
+.dark [data-rental-brand="morar"] {
+  --rental-ink: #ffc692;
+}
+.dark .rental-calendar-year {
+  background: var(--rental-accent);
+  color: #172025;
+}
+@media (max-width: 600px) {
+  .rental-month-workspace {
+    padding: 0.75rem;
+  }
+  .rental-period {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .rental-month-controls {
+    flex: 1 0 100%;
+    justify-content: space-between;
+  }
+  .rental-pending {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rental-period-value {
+    animation: rental-month-enter 160ms ease-out;
+  }
+  .rental-month-arrows svg,
+  .rental-calendar,
+  .rental-pending {
+    transition:
+      transform 140ms ease-out,
+      border-color 140ms ease-out;
+  }
+  @media (hover: hover) {
+    .rental-month-picker:hover .rental-calendar {
+      transform: translateY(-1px);
+    }
+    .rental-month-arrows button:first-child:hover svg {
+      transform: translateX(-2px);
+    }
+    .rental-month-arrows button:last-child:hover svg {
+      transform: translateX(2px);
+    }
+    .rental-pending:hover {
+      border-color: var(--rental-ink);
+    }
+  }
+  @keyframes rental-month-enter {
+    from {
+      opacity: 0.8;
+      transform: translateY(2px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}

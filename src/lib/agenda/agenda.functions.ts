@@ -196,7 +196,9 @@ const PHOTO_TIPOS: AgendaTipo[] = ["fotos", "video"];
 
 export const listAgendaEvents = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d?: { scope?: ListScope }) => d ?? {})
+  .inputValidator(
+    (d?: { scope?: ListScope; imobiliaria?: "todas" | "cordial" | "morar" | "ambas" }) => d ?? {},
+  )
   .handler(async ({ data, context }) => {
     const scope: ListScope = data?.scope ?? "todos";
     // Dashboard periods can span the full agenda. Do not silently truncate at the API cap.
@@ -208,6 +210,10 @@ export const listAgendaEvents = createServerFn({ method: "GET" })
         .order("inicio", { ascending: true })
         .order("id", { ascending: true })
         .range(from, to);
+      const agency = data?.imobiliaria;
+      if (agency === "cordial" || agency === "morar")
+        query = query.in("imobiliaria", [agency, "ambas"]);
+      else if (agency === "ambas") query = query.eq("imobiliaria", "ambas");
       if (scope === "fotos") query = query.in("tipo", PHOTO_TIPOS);
       else if (scope === "geral") query = query.not("tipo", "in", `(${PHOTO_TIPOS.join(",")})`);
       const page = await query;

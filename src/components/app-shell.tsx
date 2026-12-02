@@ -84,6 +84,7 @@ export function AppShell() {
   const isMarketingRoute = pathname === "/marketing";
   const isAssistantWorkspace = /^\/assistente\/(?!equipe(?:\/|$))[^/]+\/?$/.test(pathname);
   // A execução da vistoria tem barra de ações própria no rodapé do celular.
+  const agendaOwnHeader = /^\/agenda(?:\/fotos)?\/?$/.test(pathname);
   const vistoriaLayout = inspectionLayout(pathname);
   const hideBottomNav = isAssistantWorkspace || vistoriaLayout === "workspace";
   const isAdmin = isAdminUser(session);
@@ -176,6 +177,7 @@ export function AppShell() {
   }
 
   return (
+    <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
     <div
       className="app-shell-root relative mx-auto flex min-h-dvh w-full max-w-full flex-col overflow-x-hidden font-sans text-foreground"
       data-sidebar-state={sidebarCollapsed ? "collapsed" : "expanded"}
@@ -225,7 +227,7 @@ export function AppShell() {
         ref={mainRef}
         className="app-shell-content relative z-10 flex min-h-screen w-full flex-col"
       >
-        {!vistoriaLayout && <>
+        {!vistoriaLayout && !agendaOwnHeader && <>
         {/* Header mobile — sticky com blur ao rolar */}
         <header
           className={cn(
@@ -245,7 +247,7 @@ export function AppShell() {
               </h1>
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+
                 <SheetTrigger asChild>
                   <button
                     className={cn(
@@ -260,31 +262,7 @@ export function AppShell() {
                     <Menu className="size-5" />
                   </button>
                 </SheetTrigger>
-                <SheetContent
-                  side="left"
-                  closeLabel="Fechar navegação"
-                  overlayClassName="!bg-[var(--app-sidebar-backdrop)]"
-                  className="app-sidebar-drawer sidebar-glass flex h-dvh !w-[min(82vw,var(--app-sidebar-mobile-width))] !max-w-none flex-col overflow-hidden lg:hidden"
-                >
-                  <SheetHeader className="sr-only">
-                    <SheetTitle>Navegação principal</SheetTitle>
-                    <SheetDescription>
-                      Acesse os módulos permitidos para o seu perfil.
-                    </SheetDescription>
-                  </SheetHeader>
-                  <div className="app-sidebar-mobile-brand">
-                    <SidebarBrand />
-                  </div>
-                  <SidebarMenu
-                    allowedModules={sessionModules}
-                    onNavigate={handleMobileNavigation}
-                  />
-                  <div className="app-sidebar-footer">
-                    Cordial Imóveis <span className="app-sidebar-footer-dot">•</span> Morar
-                    Imóveis
-                  </div>
-                </SheetContent>
-              </Sheet>
+
               {isCatalogRoute ? <SiteSyncPanel isAdmin={isAdmin} /> : null}
               <AssistantLauncherButton variant="mobile" />
               <NotificationBell />
@@ -371,7 +349,7 @@ export function AppShell() {
 
         <main data-inspection-layout={vistoriaLayout ?? undefined} className={cn("mx-auto w-full max-w-full min-w-0 flex-1 overflow-x-hidden px-4 lg:px-8 lg:pt-2 lg:pb-10 xl:px-10", !isAttendanceWorkspace && "lg:max-w-screen-2xl",hideBottomNav?"pb-[calc(1rem+env(safe-area-inset-bottom))]":"pb-[calc(7rem+env(safe-area-inset-bottom))]")}>
           <NotificationTransientRegion />
-          <div key={pathname} className="app-page-enter">
+          <div key={agendaOwnHeader ? "agenda" : pathname} className={agendaOwnHeader ? "pt-3 lg:pt-0" : "app-page-enter"}>
             <Outlet />
           </div>
         </main>
@@ -408,8 +386,33 @@ export function AppShell() {
           );
         })}
       </nav>}
+                <SheetContent
+                  side="left"
+                  closeLabel="Fechar navegação"
+                  overlayClassName="!bg-[var(--app-sidebar-backdrop)]"
+                  className="app-sidebar-drawer sidebar-glass flex h-dvh !w-[min(82vw,var(--app-sidebar-mobile-width))] !max-w-none flex-col overflow-hidden lg:hidden"
+                >
+                  <SheetHeader className="sr-only">
+                    <SheetTitle>Navegação principal</SheetTitle>
+                    <SheetDescription>
+                      Acesse os módulos permitidos para o seu perfil.
+                    </SheetDescription>
+                  </SheetHeader>
+                  <div className="app-sidebar-mobile-brand">
+                    <SidebarBrand />
+                  </div>
+                  <SidebarMenu
+                    allowedModules={sessionModules}
+                    onNavigate={handleMobileNavigation}
+                  />
+                  <div className="app-sidebar-footer">
+                    Cordial Imóveis <span className="app-sidebar-footer-dot">•</span> Morar
+                    Imóveis
+                  </div>
+                </SheetContent>
       <NotificationCenter />
       <GlobalAssistant />
     </div>
+    </Sheet>
   );
 }

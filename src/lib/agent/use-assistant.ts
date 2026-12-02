@@ -144,7 +144,7 @@ export function useAssistant(
     } catch (err) {
       if (alive.current && version === generation.current && !activeController.signal.aborted) {
         setError(err instanceof Error ? err.message : "Não foi possível conversar agora.");
-        update((m) => ({ ...m, failed: true }));
+        update((m) => ({ ...m, failed: true, steps: m.steps?.map(step => step.status === "running" ? { ...step, status: "error" } : step) }));
         void qc.invalidateQueries({ queryKey: ["assistant-catalog"] });
       }
     } finally {

@@ -5,6 +5,7 @@ import {
   Calendar,
   CalendarDays,
   CalendarRange,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -18,7 +19,7 @@ import {
   Users,
   Waypoints,
 } from "lucide-react";
-import { useId, useState, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -70,8 +71,8 @@ const periodChoices = [
 ] as const;
 
 const metrics = [
-  { key: "visitors", label: "Visitantes medidos", icon: Users },
   { key: "sessions", label: "Sessões", icon: Layers3 },
+  { key: "visitors", label: "Visitantes medidos", icon: Users },
   { key: "views", label: "Visualizações", icon: ScanEye },
 ] as const;
 
@@ -126,6 +127,23 @@ export function SiteAudienceDashboard({
   brands: readonly [SiteBrand, ...SiteBrand[]];
 }) {
   const titleId = useId();
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const element = panel.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    let width = element.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth !== width) {
+        width = element.clientWidth;
+        element.style.minHeight = "";
+      }
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const reserveHeight = () => {
+    if (panel.current) panel.current.style.minHeight = `${panel.current.offsetHeight}px`;
+  };
   const [brand, setBrand] = useState<SiteBrand>(brands[0]);
   const [period, setPeriod] = useState<AudiencePeriod>("week");
   const [offset, setOffset] = useState(0);
@@ -159,14 +177,18 @@ export function SiteAudienceDashboard({
       : undefined);
   const host = SITE_PUBLIC_HOSTS[brand];
   const selectedPeriod = periodChoices.find((choice) => choice.value === period)!;
-  const order = chosenOrder ?? (overview?.properties.clicks.length ? "clicks" : "views");
+  const BrandContent = brands.length > 1 ? TabsContent : "div";
+  const order = chosenOrder ?? (overview?.properties.views.length ? "views" : "clicks");
   const ranked = overview?.properties[order] ?? [];
 
   return (
-    <section className="site-audience" data-brand={brand} aria-labelledby={titleId}>
+    <section ref={panel} className="site-audience" data-brand={brand} aria-labelledby={titleId}>
       <Tabs
         value={brand}
-        onValueChange={(value) => setBrand(value as SiteBrand)}
+        onValueChange={(value) => {
+          reserveHeight();
+          setBrand(value as SiteBrand);
+        }}
         activationMode="manual"
       >
         <div className="sa-header">
@@ -179,33 +201,37 @@ export function SiteAudienceDashboard({
               <strong>{n(snapshots?.week?.sessions)}</strong> nesta semana
             </p>
           </div>
-          <TabsList className="sa-brand-list" aria-label="Imobiliária">
-            {brands.map((id) => {
-              const info = getSiteBrand(id);
-              return (
-                <TabsTrigger
-                  key={id}
-                  value={id}
-                  className="sa-brand-choice"
-                  data-choice={id}
-                  title={SITE_PUBLIC_HOSTS[id]}
-                  aria-label={info.name}
-                >
-                  <img
-                    alt=""
-                    width={34}
-                    height={34}
-                    src={
-                      id === "cordial" ? "/cordial-site/icon-192.png" : "/morar-site/icon-192.png"
-                    }
-                  />
-                  <span>
-                    <span className="sa-brand-name">{info.shortName}</span>
-                  </span>
-                </TabsTrigger>
-              );
-            })}
-          </TabsList>
+          {brands.length === 1 ? (
+            <span className="sa-static-brand">{getSiteBrand(brand).shortName}</span>
+          ) : (
+            <TabsList className="sa-brand-list" aria-label="Imobiliária">
+              {brands.map((id) => {
+                const info = getSiteBrand(id);
+                return (
+                  <TabsTrigger
+                    key={id}
+                    value={id}
+                    className="sa-brand-choice"
+                    data-choice={id}
+                    title={SITE_PUBLIC_HOSTS[id]}
+                    aria-label={info.name}
+                  >
+                    <img
+                      alt=""
+                      width={34}
+                      height={34}
+                      src={
+                        id === "cordial" ? "/cordial-site/icon-192.png" : "/morar-site/icon-192.png"
+                      }
+                    />
+                    <span>
+                      <span className="sa-brand-name">{info.shortName}</span>
+                    </span>
+                  </TabsTrigger>
+                );
+              })}
+            </TabsList>
+          )}
           <a
             href={`https://${host}/`}
             className="sa-action sa-open-site"
@@ -218,10 +244,17 @@ export function SiteAudienceDashboard({
             <span>Abrir site</span>
           </a>
         </div>
-        <TabsContent value={brand} className="sa-brand-content">
+        <BrandContent
+          value={brand}
+          className="sa-brand-content"
+          aria-label={getSiteBrand(brand).name}
+        >
           <Tabs
             value={tab}
-            onValueChange={(value) => setTab(value as "overview" | "origins")}
+            onValueChange={(value) => {
+              if (panel.current) panel.current.style.minHeight = "";
+              setTab(value as "overview" | "origins");
+            }}
             activationMode="manual"
           >
             <div className="sa-toolbar">
@@ -234,21 +267,25 @@ export function SiteAudienceDashboard({
                 </TabsTrigger>
               </TabsList>
               <div className="sa-date-controls">
-                <div className="sa-segment" role="group" aria-label="Tipo de período">
-                  {periodChoices.map(({ value, label, icon: Icon }) => (
-                    <button
-                      key={value}
-                      type="button"
-                      aria-pressed={value === period}
-                      onClick={() => {
-                        setPeriod(value);
-                        setOffset(0);
-                      }}
-                    >
-                      <Icon aria-hidden="true" /> {label}
-                    </button>
-                  ))}
-                </div>
+                <label className="sa-period">
+                  <selectedPeriod.icon aria-hidden="true" />
+                  <select
+                    aria-label="Período da audiência"
+                    value={period}
+                    onChange={(event) => {
+                      reserveHeight();
+                      setPeriod(event.target.value as AudiencePeriod);
+                      setOffset(0);
+                    }}
+                  >
+                    {periodChoices.map((choice) => (
+                      <option key={choice.value} value={choice.value}>
+                        {choice.label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown aria-hidden="true" />
+                </label>
                 <div className="sa-range" aria-label="Navegação entre períodos">
                   <Button
                     type="button"
@@ -256,7 +293,10 @@ export function SiteAudienceDashboard({
                     size="icon"
                     aria-label="Período anterior"
                     disabled={offset >= MAX_AUDIENCE_OFFSET}
-                    onClick={() => setOffset(offset + 1)}
+                    onClick={() => {
+                      reserveHeight();
+                      setOffset(offset + 1);
+                    }}
                   >
                     <ChevronLeft aria-hidden="true" />
                   </Button>
@@ -271,7 +311,10 @@ export function SiteAudienceDashboard({
                     size="icon"
                     aria-label="Período seguinte"
                     disabled={offset === 0}
-                    onClick={() => setOffset(offset - 1)}
+                    onClick={() => {
+                      reserveHeight();
+                      setOffset(offset - 1);
+                    }}
                   >
                     <ChevronRight aria-hidden="true" />
                   </Button>
@@ -286,7 +329,7 @@ export function SiteAudienceDashboard({
                     <div className="sa-traffic-stack">
                       <div className="sa-kpis" aria-label="Visão geral do período">
                         {metrics.map(({ key, label, icon: Icon }) => (
-                          <article key={key} className="sa-card sa-kpi">
+                          <article key={key} className="sa-card sa-kpi" data-metric={key}>
                             <h3>
                               <Icon aria-hidden="true" />
                               {label}
@@ -373,7 +416,7 @@ export function SiteAudienceDashboard({
             </span>
             <MetricDefinitions metadata={metadata} />
           </div>
-        </TabsContent>
+        </BrandContent>
       </Tabs>
     </section>
   );

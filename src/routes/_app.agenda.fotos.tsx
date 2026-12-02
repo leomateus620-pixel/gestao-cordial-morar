@@ -1,6 +1,7 @@
+import { agendaSearch, filtersFromSearch, parseAgendaSearch } from "@/lib/agenda/filters";
 import { createFileRoute } from "@tanstack/react-router";
 import { RequireModuleAccess } from "@/components/auth/RequireModuleAccess";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { listAgendaReferenceSummaries } from "@/lib/agenda/agenda-attachments.functions";
@@ -22,7 +23,8 @@ import {
   useAgenda,
   type AgendaFilters as AgendaFiltersState,
 } from "@/hooks/useAgenda";
-import { mockUsers, useSession } from "@/lib/auth-mock";
+import { useAgendaOptions } from "@/hooks/useAgendaOptions";
+import { useSession } from "@/lib/auth-mock";
 import { useApp } from "@/store/app-store";
 import type { AgendaEvent, AgendaEventInput } from "@/types/agenda";
 
@@ -37,6 +39,7 @@ export const Route = createFileRoute("/_app/agenda/fotos")({
       },
     ],
   }),
+  validateSearch: parseAgendaSearch,
   component: GuardedFotosPage,
 });
 
@@ -50,14 +53,20 @@ function GuardedFotosPage() {
 
 function AgendaFotosPage() {
   const session = useSession();
-  const [open, setOpen] = useState(false);
-  const [selected, setSelected] = useState<AgendaEvent | undefined>();
-  const [filters, setFilters] = useState<AgendaFiltersState>(defaultAgendaFilters);
+  const [creating, setCreating] = useState(false);
+  const search = Route.useSearch();
+  const highlightedId = search.id;
+  const agency = useApp((state) => state.agency);
+  const navigate = Route.useNavigate();
+  const filters = useMemo(() => filtersFromSearch(search, agency), [search, agency]);
+  function setFilters(next: AgendaFiltersState) {
+    void navigate({ to: ".", search: agendaSearch(next), resetScroll: false });
+  }
+  const unavailableDeepLink = useRef<string | null>(null);
   const [feedback, setFeedback] = useState<AgendaFeedbackState>(null);
-  const clientes = useApp((state) => state.clientes);
-  const corretores = useApp((state) => state.corretores);
   const canCreate = Boolean(session?.permissions.includes("agenda:write"));
   const {
+    events,
     filteredEvents,
     stats,
     createEvent,
@@ -70,20 +79,34 @@ function AgendaFotosPage() {
     error,
     refetch,
   } = useAgenda("", filters, { scope: "fotos" });
+  const selected =
+    !isError && highlightedId ? events.find((event) => event.id === highlightedId) : undefined;
+  const open = creating || !!selected;
+  function closeEvent() {
+    setCreating(false);
+    if (highlightedId)
+      void navigate({ to: ".", search: agendaSearch(filters), replace: true, resetScroll: false });
+  }
 
-  const people = useMemo(() => {
-    const values = [
-      ...Object.values(mockUsers).map((user) => ({ id: user.id, nome: user.nome })),
-      { id: "bianca", nome: "Bianca" },
-      ...corretores.map((broker) => ({ id: broker.id, nome: broker.nome })),
-    ];
-    return Array.from(new Map(values.map((person) => [person.id, person])).values());
-  }, [corretores]);
+  useEffect(() => {
+    if (!highlightedId || isError) return;
+    const event = events.find((item) => item.id === highlightedId);
+    if (!event) {
+      // Só concluir "indisponível" depois de uma carga concluída com sucesso.
+      if (isLoading || !isReady) return;
+      if (unavailableDeepLink.current !== highlightedId) {
+        unavailableDeepLink.current = highlightedId;
+        setFeedback({
+          message: "Sessão indisponível ou sem permissão para este usuário.",
+          tone: "error",
+        });
+      }
+      return;
+    }
+    unavailableDeepLink.current = null;
+  }, [events, highlightedId, isError, isLoading, isReady]);
 
-  const clientOptions = useMemo(
-    () => clientes.map((client) => ({ id: client.id, nome: client.nome })),
-    [clientes],
-  );
+  const { people, clientOptions } = useAgendaOptions(events);
 
   useEffect(() => {
     if (!feedback) return;
@@ -92,13 +115,16 @@ function AgendaFotosPage() {
   }, [feedback]);
 
   function openCreate() {
-    setSelected(undefined);
-    setOpen(true);
+    setCreating(true);
   }
 
   function openEvent(event: AgendaEvent) {
-    setSelected(event);
-    setOpen(true);
+    setCreating(false);
+    void navigate({
+      to: ".",
+      search: { ...agendaSearch(filters), id: event.id },
+      resetScroll: false,
+    });
   }
 
   async function save(input: AgendaEventInput) {
@@ -129,7 +155,7 @@ function AgendaFotosPage() {
     try {
       await deleteEvent(event.id);
       setFeedback({ message: `Sessão “${event.titulo}” excluída do sistema e do Google Agenda.` });
-      setSelected(undefined);
+      closeEvent();
     } catch (err) {
       setFeedback({
         message: `Não foi possível excluir: ${(err as Error).message}`,
@@ -145,7 +171,14 @@ function AgendaFotosPage() {
   const loadReferences = useServerFn(listAgendaReferenceSummaries);
   const eventIds = useMemo(() => filteredEvents.map((item) => item.id), [filteredEvents]);
   const referencesQuery = useQuery({
-    queryKey: ["agenda", "references", eventIds.join("|")],
+    queryKey: [
+      "agenda",
+      "references",
+      session?.id,
+      session?.perfil,
+      filters.imobiliaria,
+      eventIds.join("|"),
+    ],
     queryFn: () => loadReferences({ data: { eventIds } }),
     enabled: eventIds.length > 0,
     staleTime: 60_000,
@@ -164,7 +197,8 @@ function AgendaFotosPage() {
     <div className="space-y-3">
       <AgendaHero
         variant="fotos"
-        activeCount={isReady ? filteredEvents.length : undefined}
+        filters={filters}
+        onFiltersChange={setFilters}
         canCreate={canCreate}
         isCreating={open && !selected}
         onCreate={openCreate}
@@ -184,6 +218,7 @@ function AgendaFotosPage() {
 
       <AgendaSummaryCards
         variant="fotos"
+        ready={isReady}
         stats={stats as never}
         filters={filters}
         onFiltersChange={setFilters}
@@ -204,7 +239,7 @@ function AgendaFotosPage() {
             }
             hasFilters={hasActiveFilters}
             onClearFilters={() => setFilters(defaultAgendaFilters)}
-            canCreate={canCreate}
+            canCreate={false}
             createLabel="Nova sessão"
             onCreate={openCreate}
           />
@@ -225,7 +260,10 @@ function AgendaFotosPage() {
         <AgendaPhotoFormModal
           open={open}
           event={selected}
-          onOpenChange={setOpen}
+          key={selected?.id ?? "new"}
+          onOpenChange={(next) => {
+            if (!next) closeEvent();
+          }}
           onSubmit={save}
           onDelete={removeEvent}
           canEdit={selected ? canEdit(selected) : canCreate}

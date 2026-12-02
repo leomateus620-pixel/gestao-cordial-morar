@@ -33,7 +33,8 @@ it("opens only the user's brands and drops the previous user's report on session
   await screen.findByRole("heading", { name: "Audiência dos sites" });
   await waitFor(() => expect(session.report).toHaveBeenCalled());
   expect(session.report.mock.calls.every(([{ data }]) => data.brand === "morar")).toBe(true);
-  expect(screen.queryByRole("tab", { name: /Cordial Imóveis/ })).toBeNull();
+  expect(screen.queryByRole("tablist", { name: "Imobiliária" })).toBeNull();
+  expect(screen.getByText("Morar")).toBeTruthy();
   expect(screen.getByRole("link", { name: /Abrir site Morar/ }).getAttribute("href")).toContain(
     "imobiliariamorar",
   );

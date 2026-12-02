@@ -587,3 +587,16 @@
     padding: 20px;
   }
 }
+
+.assistant-response-orb {
+  inline-size: .9rem;
+  block-size: .9rem;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid var(--primary);
+  background: radial-gradient(circle at 33% 28%, var(--background), var(--primary) 70%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .assistant-response-orb { animation: assistant-response-breathe 1.4s ease-in-out infinite alternate; }
+  @keyframes assistant-response-breathe { to { opacity: .6; transform: scale(.84); } }
+}

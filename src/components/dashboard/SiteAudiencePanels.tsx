@@ -59,6 +59,7 @@ export function AudienceTraffic({
     views,
   }));
 
+  const ceiling = Math.max(1, ...trend.map((point) => point.views ?? 0));
   return (
     <article className="sa-card sa-card-padded sa-traffic">
       <div className="sa-card-heading">
@@ -66,7 +67,10 @@ export function AudienceTraffic({
           <h3>Tendência de tráfego</h3>
           <p>Visualizações de páginas</p>
         </div>
-        <span className="sa-chart-unit">{groupBy[period]}</span>
+        <span className="sa-chart-unit">
+          <span>{groupBy[period]}</span>
+          {data.length > 0 && ` · escala 0–${n(ceiling)}`}
+        </span>
       </div>
       {data.length > 0 ? (
         <>
@@ -95,6 +99,7 @@ export function AudienceTraffic({
                   tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
                 />
                 <YAxis
+                  domain={[0, ceiling]}
                   allowDecimals={false}
                   tickLine={false}
                   axisLine={false}

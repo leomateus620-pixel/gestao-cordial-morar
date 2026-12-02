@@ -1,4 +1,4 @@
-import { createFileRoute, type SearchSchemaInput } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { RequireModuleAccess } from "@/components/auth/RequireModuleAccess";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AgendaFeedback, type AgendaFeedbackState } from "@/components/agenda/AgendaFeedback";
@@ -19,30 +19,16 @@ import {
   useAgenda,
   type AgendaFilters as AgendaFiltersState,
 } from "@/hooks/useAgenda";
-import { mockUsers, useSession } from "@/lib/auth-mock";
+import { useAgendaOptions } from "@/hooks/useAgendaOptions";
+import { useSession } from "@/lib/auth-mock";
 import { useApp } from "@/store/app-store";
-import type { AgendaEvent, AgendaEventInput, AgendaStatus } from "@/types/agenda";
-import { agendaStatusOptions } from "@/types/agenda";
+import type { AgendaEvent, AgendaEventInput } from "@/types/agenda";
 
-type OperationalPeriod = "mes" | "ultimos_30" | "trimestre" | "ano";
+import { agendaSearch, filtersFromSearch, parseAgendaSearch } from "@/lib/agenda/filters";
 
 export const Route = createFileRoute("/_app/agenda/")({
   head: () => ({ meta: [{ title: "Visitas e compromissos — Gestão Cordial" }] }),
-  validateSearch: (
-    search: {
-      id?: unknown;
-      corretorId?: unknown;
-      periodo?: unknown;
-      imobiliaria?: unknown;
-      status?: unknown;
-    } & SearchSchemaInput,
-  ) => ({
-    id: typeof search.id === "string" ? search.id : undefined,
-    corretorId: parseBrokerId(search.corretorId),
-    periodo: parseOperationalPeriod(search.periodo),
-    imobiliaria: parseAgency(search.imobiliaria),
-    status: parseAgendaStatus(search.status),
-  }),
+  validateSearch: parseAgendaSearch,
   component: GuardedAgendaPage,
 });
 
@@ -56,18 +42,17 @@ function GuardedAgendaPage() {
 
 function AgendaPage() {
   const session = useSession();
-  const { id: highlightedId, corretorId, periodo, imobiliaria, status } = Route.useSearch();
+  const search = Route.useSearch();
+  const highlightedId = search.id;
+  const agency = useApp((state) => state.agency);
   const navigate = Route.useNavigate();
-  const [open, setOpen] = useState(false);
-  const [selected, setSelected] = useState<AgendaEvent | undefined>();
-  const [filters, setFilters] = useState<AgendaFiltersState>(() => ({
-    ...defaultAgendaFilters,
-    ...buildAgendaContextFilters({ corretorId, periodo, imobiliaria, status }),
-  }));
+  const filters = useMemo(() => filtersFromSearch(search, agency), [search, agency]);
+  function setFilters(next: AgendaFiltersState) {
+    void navigate({ to: ".", search: agendaSearch(next), resetScroll: false });
+  }
+  const [creating, setCreating] = useState(false);
   const [feedback, setFeedback] = useState<AgendaFeedbackState>(null);
   const unavailableDeepLink = useRef<string | null>(null);
-  const clientes = useApp((state) => state.clientes);
-  const corretores = useApp((state) => state.corretores);
   const canCreate = Boolean(session?.permissions.includes("agenda:write"));
   const {
     events,
@@ -83,13 +68,14 @@ function AgendaPage() {
     error,
     refetch,
   } = useAgenda("", filters, { scope: "geral" });
-
-  useEffect(() => {
-    setFilters((current) => ({
-      ...current,
-      ...buildAgendaContextFilters({ corretorId, periodo, imobiliaria, status }),
-    }));
-  }, [corretorId, imobiliaria, periodo, status]);
+  const selected =
+    !isError && highlightedId ? events.find((event) => event.id === highlightedId) : undefined;
+  const open = creating || !!selected;
+  function closeEvent() {
+    setCreating(false);
+    if (highlightedId)
+      void navigate({ to: ".", search: agendaSearch(filters), replace: true, resetScroll: false });
+  }
 
   useEffect(() => {
     if (!highlightedId || isError) return;
@@ -107,23 +93,9 @@ function AgendaPage() {
       return;
     }
     unavailableDeepLink.current = null;
-    setSelected(event);
-    setOpen(true);
   }, [events, highlightedId, isError, isLoading, isReady]);
 
-  const people = useMemo(() => {
-    const values = [
-      ...Object.values(mockUsers).map((user) => ({ id: user.id, nome: user.nome })),
-      { id: "bianca", nome: "Bianca" },
-      ...corretores.map((broker) => ({ id: broker.id, nome: broker.nome })),
-    ];
-    return Array.from(new Map(values.map((person) => [person.id, person])).values());
-  }, [corretores]);
-
-  const clientOptions = useMemo(
-    () => clientes.map((client) => ({ id: client.id, nome: client.nome })),
-    [clientes],
-  );
+  const { people, clientOptions } = useAgendaOptions(events, open);
 
   useEffect(() => {
     if (!feedback) return;
@@ -132,13 +104,16 @@ function AgendaPage() {
   }, [feedback]);
 
   function openCreate() {
-    setSelected(undefined);
-    setOpen(true);
+    setCreating(true);
   }
 
   function openEvent(event: AgendaEvent) {
-    setSelected(event);
-    setOpen(true);
+    setCreating(false);
+    void navigate({
+      to: ".",
+      search: { ...agendaSearch(filters), id: event.id },
+      resetScroll: false,
+    });
   }
 
   async function save(input: AgendaEventInput) {
@@ -166,7 +141,7 @@ function AgendaPage() {
       setFeedback({
         message: `Compromisso “${event.titulo}” excluído do sistema e do Google Agenda.`,
       });
-      setSelected(undefined);
+      closeEvent();
     } catch (err) {
       setFeedback({
         message: `Não foi possível excluir: ${(err as Error).message}`,
@@ -182,7 +157,8 @@ function AgendaPage() {
     <div className="space-y-3">
       <AgendaHero
         variant="geral"
-        activeCount={isReady ? filteredEvents.length : undefined}
+        filters={filters}
+        onFiltersChange={setFilters}
         canCreate={canCreate}
         isCreating={open && !selected}
         onCreate={openCreate}
@@ -202,6 +178,7 @@ function AgendaPage() {
 
       <AgendaSummaryCards
         variant="geral"
+        ready={isReady}
         stats={stats as never}
         filters={filters}
         onFiltersChange={setFilters}
@@ -222,7 +199,7 @@ function AgendaPage() {
             }
             hasFilters={hasActiveFilters}
             onClearFilters={() => setFilters(defaultAgendaFilters)}
-            canCreate={canCreate}
+            canCreate={false}
             createLabel="Novo compromisso"
             onCreate={openCreate}
           />
@@ -237,15 +214,9 @@ function AgendaPage() {
         <AgendaFormModal
           open={open}
           event={selected}
-          onOpenChange={(nextOpen) => {
-            setOpen(nextOpen);
-            if (!nextOpen && highlightedId) {
-              void navigate({
-                to: ".",
-                search: { corretorId, periodo, imobiliaria, status },
-                replace: true,
-              });
-            }
+          key={selected?.id ?? "new"}
+          onOpenChange={(next) => {
+            if (!next) closeEvent();
           }}
           onSubmit={save}
           onDelete={removeEvent}
@@ -257,86 +228,4 @@ function AgendaPage() {
       )}
     </div>
   );
-}
-
-const BROKER_ID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const operationalPeriods = new Set<OperationalPeriod>(["mes", "ultimos_30", "trimestre", "ano"]);
-const agendaStatuses = new Set<AgendaStatus>(agendaStatusOptions.map((option) => option.value));
-
-function parseBrokerId(value: unknown) {
-  return typeof value === "string" && BROKER_ID_PATTERN.test(value) ? value : undefined;
-}
-
-function parseOperationalPeriod(value: unknown): OperationalPeriod | undefined {
-  return typeof value === "string" && operationalPeriods.has(value as OperationalPeriod)
-    ? (value as OperationalPeriod)
-    : undefined;
-}
-
-function parseAgency(value: unknown): "todas" | "cordial" | "morar" | undefined {
-  return value === "todas" || value === "cordial" || value === "morar" ? value : undefined;
-}
-
-function parseAgendaStatus(value: unknown): AgendaStatus | undefined {
-  return typeof value === "string" && agendaStatuses.has(value as AgendaStatus)
-    ? (value as AgendaStatus)
-    : undefined;
-}
-
-function buildAgendaContextFilters({
-  corretorId,
-  periodo,
-  imobiliaria,
-  status,
-}: {
-  corretorId?: string;
-  periodo?: OperationalPeriod;
-  imobiliaria?: "todas" | "cordial" | "morar";
-  status?: AgendaStatus;
-}): Partial<AgendaFiltersState> {
-  const periodFilters = getAgendaPeriodFilters(periodo);
-  return {
-    corretorContexto: corretorId ?? "todos",
-    responsavel: "todos",
-    imobiliaria: imobiliaria ?? "todas",
-    status: status ?? "todos",
-    ...periodFilters,
-  };
-}
-
-function getAgendaPeriodFilters(
-  period?: OperationalPeriod,
-): Pick<AgendaFiltersState, "periodo" | "dataInicio" | "dataFim"> {
-  if (!period) return { periodo: "todos", dataInicio: "", dataFim: "" };
-  if (period === "mes") return { periodo: "mes", dataInicio: "", dataFim: "" };
-
-  const now = new Date();
-  let start: Date;
-  let end: Date;
-
-  if (period === "ultimos_30") {
-    start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
-    end = now;
-  } else if (period === "trimestre") {
-    const quarterStartMonth = Math.floor(now.getMonth() / 3) * 3;
-    start = new Date(now.getFullYear(), quarterStartMonth, 1);
-    end = new Date(now.getFullYear(), quarterStartMonth + 3, 0);
-  } else {
-    start = new Date(now.getFullYear(), 0, 1);
-    end = new Date(now.getFullYear(), 11, 31);
-  }
-
-  return {
-    periodo: "personalizado",
-    dataInicio: formatDateInput(start),
-    dataFim: formatDateInput(end),
-  };
-}
-
-function formatDateInput(value: Date) {
-  const year = value.getFullYear();
-  const month = String(value.getMonth() + 1).padStart(2, "0");
-  const day = String(value.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
 }
