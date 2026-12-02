@@ -1,10 +1,15 @@
 export * from "../../src/lib/vistoria/media-client";
-import { wavFromInt16 } from "../../src/lib/vistoria/media-client";
+import {
+  startRecorder as browserRecorder,
+  wavFromInt16,
+} from "../../src/lib/vistoria/media-client";
 export let stopped = 0;
-export async function startRecorder() {
+export async function startRecorder(onInterrupted?: () => void) {
+  if (new URLSearchParams(location.search).has("fieldQa")) return browserRecorder(onInterrupted);
   let done = false;
   return {
     level: () => 0.3,
+    cutSegment: () => null,
     cancel() {
       done = true;
     },

@@ -1,5 +1,18 @@
-import { Camera, ChevronLeft, Images, Loader2, RotateCcw, Zap, ZapOff } from "lucide-react";
+import {
+  Camera,
+  Check,
+  ChevronLeft,
+  DoorOpen,
+  Images,
+  ListChecks,
+  Loader2,
+  RotateCcw,
+  Zap,
+  ZapOff,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+
+import type { CapturedPhoto } from "./use-inspection-photos";
 
 type Range = { min: number; max: number; step?: number };
 type CameraState = { phase: "opening" | "live" | "recovery"; message: string };
@@ -59,9 +72,11 @@ function waitForFrame(video: HTMLVideoElement, signal: AbortSignal) {
 
 type CameraProps = {
   title: string;
+  itemName?: string;
+  photoStatus: (clientKey: string) => string;
   count: number;
   onClose: () => void;
-  onCapture: (video: HTMLVideoElement) => Promise<Blob | null>;
+  onCapture: (video: HTMLVideoElement) => Promise<CapturedPhoto | null>;
   onNative: () => void;
   onGallery: () => void;
 };
@@ -70,7 +85,16 @@ export function InAppCamera({ open, ...props }: CameraProps & { open: boolean })
   return open ? <CameraPanel {...props} /> : null;
 }
 
-function CameraPanel({ title, count, onClose, onCapture, onNative, onGallery }: CameraProps) {
+function CameraPanel({
+  title,
+  itemName,
+  photoStatus,
+  count,
+  onClose,
+  onCapture,
+  onNative,
+  onGallery,
+}: CameraProps) {
   const panel = useRef<HTMLDialogElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -82,7 +106,7 @@ function CameraPanel({ title, count, onClose, onCapture, onNative, onGallery }: 
   const [captureError, setCaptureError] = useState("");
   const [torch, setTorch] = useState<boolean | null>(null);
   const [zoom, setZoom] = useState<(Range & { value: number }) | null>(null);
-  const [last, setLast] = useState<Blob | null>(null);
+  const [last, setLast] = useState<CapturedPhoto | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
 
   const stop = useCallback(() => {
@@ -218,8 +242,9 @@ function CameraPanel({ title, count, onClose, onCapture, onNative, onGallery }: 
   }, [recover, start, stop]);
 
   useEffect(() => {
-    if (!last) return;
-    const url = URL.createObjectURL(last);
+    setPreview(null);
+    if (!last?.thumb) return;
+    const url = URL.createObjectURL(last.thumb);
     setPreview(url);
     return () => URL.revokeObjectURL(url);
   }, [last]);
@@ -242,8 +267,8 @@ function CameraPanel({ title, count, onClose, onCapture, onNative, onGallery }: 
     setBusy(true);
     setCaptureError("");
     try {
-      const thumb = await onCapture(video);
-      if (thumb && !signal.aborted) setLast(thumb);
+      const saved = await onCapture(video);
+      if (saved && !signal.aborted) setLast(saved);
     } catch (e) {
       if (!signal.aborted)
         setCaptureError(e instanceof Error ? e.message : "Não foi possível guardar a foto.");
@@ -297,16 +322,24 @@ function CameraPanel({ title, count, onClose, onCapture, onNative, onGallery }: 
     >
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="min-w-0">
-          <p className="break-words text-base font-semibold">{title}</p>
+          <p className="flex items-center gap-1.5 text-xs font-medium text-white/80">
+            {itemName ? (
+              <ListChecks className="size-4" aria-hidden />
+            ) : (
+              <DoorOpen className="size-4" aria-hidden />
+            )}
+            {itemName ? `Item em ${title}` : "Cômodo inteiro"}
+          </p>
+          <p className="break-words text-lg font-semibold">{itemName || title}</p>
           <p aria-live="polite" className="text-sm text-white/80">
-            {count} {count === 1 ? "foto neste cômodo" : "fotos neste cômodo"}
+            {count} {count === 1 ? "foto" : "fotos"} {itemName ? "deste item" : "do cômodo inteiro"}
           </p>
         </div>
         <button type="button" onClick={() => leave(onClose)} className={optionClass}>
           <ChevronLeft className="size-4" aria-hidden /> Voltar ao cômodo
         </button>
       </div>
-      <div className="relative flex min-h-36 flex-1 justify-center overflow-hidden">
+      <div className="relative flex min-h-36 flex-1 justify-center overflow-hidden bg-black/35">
         <video
           ref={videoRef}
           playsInline
@@ -319,7 +352,9 @@ function CameraPanel({ title, count, onClose, onCapture, onNative, onGallery }: 
             role="status"
             className="z-10 m-auto flex max-w-sm flex-col items-center gap-3 px-5 py-4 text-center"
           >
-            {state.phase === "opening" && <Loader2 className="size-5 animate-spin" aria-hidden />}
+            {state.phase === "opening" && (
+              <Loader2 className="size-5 motion-safe:animate-spin" aria-hidden />
+            )}
             <p>{state.message}</p>
           </div>
         )}
@@ -345,11 +380,17 @@ function CameraPanel({ title, count, onClose, onCapture, onNative, onGallery }: 
         {state.phase === "live" && (
           <div className="grid grid-cols-3 items-center gap-2">
             {preview ? (
-              <img
-                src={preview}
-                alt="Última foto salva"
-                className="size-12 rounded-lg object-cover"
-              />
+              <div key={last?.clientKey} className="relative w-fit">
+                <img
+                  src={preview}
+                  alt="Última foto salva"
+                  className="size-12 rounded-lg border border-white object-cover"
+                />
+                <Check
+                  aria-hidden
+                  className="absolute -bottom-1 -right-1 size-5 rounded-full bg-white p-0.5 text-black"
+                />
+              </div>
             ) : (
               <span />
             )}
@@ -358,10 +399,10 @@ function CameraPanel({ title, count, onClose, onCapture, onNative, onGallery }: 
               aria-label={busy ? "Salvando foto" : "Tirar foto"}
               disabled={busy}
               onClick={() => void shoot()}
-              className="mx-auto grid size-16 place-items-center rounded-full border-4 border-white bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-4 disabled:opacity-60"
+              className="mx-auto grid size-16 place-items-center rounded-full border-4 border-[#161e24] bg-white text-[#161e24] ring-2 ring-white focus-visible:outline-2 focus-visible:outline-offset-4 disabled:opacity-60"
             >
               {busy ? (
-                <Loader2 className="size-7 animate-spin" aria-hidden />
+                <Loader2 className="size-7 motion-safe:animate-spin" aria-hidden />
               ) : (
                 <Camera className="size-7" aria-hidden />
               )}
@@ -383,9 +424,9 @@ function CameraPanel({ title, count, onClose, onCapture, onNative, onGallery }: 
             )}
           </div>
         )}
-        {busy && (
-          <p role="status" className="text-center text-sm">
-            Salvando foto no aparelho…
+        {(busy || last) && (
+          <p role="status" className="text-center text-sm font-medium">
+            {busy ? "Salvando foto no aparelho…" : last ? photoStatus(last.clientKey) : null}
           </p>
         )}
         <div className="flex flex-wrap justify-center gap-2">

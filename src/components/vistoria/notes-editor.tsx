@@ -23,8 +23,8 @@ import type { useTranscriptionRunner } from "@/lib/vistoria/use-inspection";
 type Runner = ReturnType<typeof useTranscriptionRunner>;
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Keyboard, Loader2, Mic } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { CheckCircle2, Clock3, Headphones, Keyboard, Loader2, Mic, Smartphone } from "lucide-react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { fmtInspectionTime as fmt } from "@/lib/vistoria/ui";
@@ -37,12 +37,11 @@ export function NotesBlock(props: {
   readOnly: boolean;
   saver: Saver;
   voiceReady: boolean;
+  voiceLookup?: "error" | "loaded" | "loading";
   voiceAdmin?: boolean;
   runner?: Runner;
   onRerecord?: (note: NoteRow) => void;
-  onRecord: () => void;
   onRetry: (key: string) => void;
-  recording: ReactNode;
   pending: PendingEntry[];
   inspectionId: string;
   currentCtx: React.MutableRefObject<VoiceContext | null>;
@@ -78,26 +77,17 @@ export function NotesBlock(props: {
       <h3 id="room-notes-title" className="text-base font-semibold">
         Descrição e áudios
       </h3>
-      {props.recording}
-      {!props.readOnly && (
-        <div className="flex flex-wrap gap-2">
-          {!props.recording && (
-            <button type="button" className={actionClass} onClick={props.onRecord}>
-              <Mic className="size-4" aria-hidden /> Gravar áudio
-            </button>
-          )}
-          {props.mode !== "texto" && (
-            <button type="button" className={actionClass} onClick={() => props.setMode("texto")}>
-              <Keyboard className="size-4" aria-hidden />{" "}
-              {draft.value.text ? "Retomar descrição" : "Escrever descrição"}
-            </button>
-          )}
-        </div>
+      {!props.readOnly && props.mode !== "texto" && draft.value.text && (
+        <button type="button" className={actionClass} onClick={() => props.setMode("texto")}>
+          <Keyboard className="size-4" aria-hidden /> Retomar descrição
+        </button>
       )}
       {!props.readOnly && props.mode === "texto" && (
         <div className="premium-card space-y-2 rounded-xl p-3">
           <label className="block text-sm font-medium">
-            {props.rental ? "Descrição" : `Relato de ${context}`}
+            {props.itemId
+              ? `Descrição do item · ${context}`
+              : `Descrição do cômodo · ${props.roomName}`}
             <Textarea
               id="note-text"
               aria-label={props.rental ? "Descrição do cômodo" : "Relato digitado"}
@@ -181,17 +171,27 @@ export function NotesBlock(props: {
         <ul className="space-y-3">
           {waiting.map((entry) => (
             <li key={entry.key}>
-              <PendingAudio entry={entry} onRetry={props.onRetry} />
+              <PendingAudio
+                entry={entry}
+                destination={
+                  entry.itemId
+                    ? `Item · ${props.items.find((item) => item.id === entry.itemId)?.name ?? "Item da vistoria"}`
+                    : `Cômodo · ${props.roomName}`
+                }
+                onRetry={props.readOnly ? undefined : props.onRetry}
+              />
             </li>
           ))}
           {props.notes.map((note) => (
             <NoteCard
               key={note.id}
               note={note}
+              roomName={props.roomName}
               items={props.items}
               readOnly={props.readOnly}
               saver={props.saver}
               voiceReady={props.voiceReady}
+              voiceLookup={props.voiceLookup}
               voiceAdmin={Boolean(props.voiceAdmin)}
               runner={props.runner}
               onRerecord={props.onRerecord}
@@ -205,7 +205,15 @@ export function NotesBlock(props: {
   );
 }
 
-function PendingAudio({ entry, onRetry }: { entry: PendingEntry; onRetry: (key: string) => void }) {
+function PendingAudio({
+  entry,
+  destination,
+  onRetry,
+}: {
+  entry: PendingEntry;
+  destination: string;
+  onRetry?: (key: string) => void;
+}) {
   const [listening, setListening] = useState(false);
   const [url, setUrl] = useState<string>();
   useEffect(() => {
@@ -216,10 +224,24 @@ function PendingAudio({ entry, onRetry }: { entry: PendingEntry; onRetry: (key: 
   }, [entry.blob, listening]);
   return (
     <div className="rounded-xl border p-3 text-sm">
-      <p className="font-medium">Áudio · {Math.round(entry.seconds ?? 0)} s</p>
-      <p className="text-xs text-foreground/60" role="status">
-        {entry.status === "enviando" ? "Enviando" : "Salvo neste aparelho"}
-      </p>
+      <div className="flex items-center gap-2">
+        <Mic className="size-4" aria-hidden />
+        <strong>Áudio · {Math.round(entry.seconds ?? 0)} s</strong>
+      </div>
+      <p className="mt-1 text-xs text-foreground/70">{destination}</p>
+      <div className="mt-2 space-y-1 text-xs" role="status">
+        <p className="flex items-center gap-1.5 font-semibold">
+          <Smartphone className="size-3.5" aria-hidden />
+          Salvo neste aparelho
+        </p>
+        <p>
+          {entry.status === "enviando"
+            ? "Enviando áudio"
+            : entry.status === "erro"
+              ? entry.error || "Falha no envio"
+              : "Aguardando envio"}
+        </p>
+      </div>
       {url ? (
         <audio controls aria-label="Áudio salvo neste aparelho" className="mt-2 w-full" src={url} />
       ) : (
@@ -231,7 +253,7 @@ function PendingAudio({ entry, onRetry }: { entry: PendingEntry; onRetry: (key: 
           Ouvir áudio
         </button>
       )}
-      {entry.status === "erro" && (
+      {entry.status === "erro" && onRetry && (
         <button
           type="button"
           className="min-h-11 px-2 text-destructive underline"
@@ -246,10 +268,12 @@ function PendingAudio({ entry, onRetry }: { entry: PendingEntry; onRetry: (key: 
 
 export function NoteCard({
   note,
+  roomName,
   items,
   readOnly,
   saver,
   voiceReady,
+  voiceLookup = "loaded",
   voiceAdmin,
   runner,
   onRerecord,
@@ -257,10 +281,12 @@ export function NoteCard({
   inspectionId,
 }: {
   note: NoteRow;
+  roomName?: string;
   items: ItemRow[];
   readOnly: boolean;
   saver: Saver;
   voiceReady: boolean;
+  voiceLookup?: "error" | "loaded" | "loading";
   voiceAdmin: boolean;
   runner?: Runner;
   onRerecord?: (note: NoteRow) => void;
@@ -279,6 +305,8 @@ export function NoteCard({
   const approved = draft.value.approved_text ?? note.transcript_original ?? "";
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<null | "excluir" | "regravar">(null);
+  const [loadingAudio, setLoadingAudio] = useState(false);
+  const [audioError, setAudioError] = useState(false);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [target, setTarget] = useState<Record<number, string>>({});
   const obs: OrganizedObservation[] = note.suggestion?.observacoes ?? [];
@@ -290,11 +318,27 @@ export function NoteCard({
   }[note.status as string];
 
   const view = transcriptionView(note, Date.now());
-  const tLabel = transcriptionLabel(view, {
-    voiceReady,
-    isAdmin: voiceAdmin,
-    error: note.transcription_error,
-  });
+  const needsTranscription =
+    note.status !== "descartado" &&
+    note.status !== "revisado" &&
+    view !== "nenhum" &&
+    view !== "concluida";
+  const tLabel = !needsTranscription
+    ? null
+    : voiceLookup !== "loaded" && view !== "transcrevendo"
+      ? {
+          text:
+            voiceLookup === "loading"
+              ? "Verificando disponibilidade da transcrição…"
+              : "Não foi possível consultar a transcrição. O áudio está salvo.",
+          spinner: false,
+          retry: false,
+        }
+      : transcriptionLabel(view, {
+          voiceReady: voiceReady || view === "transcrevendo",
+          isAdmin: voiceAdmin,
+          error: note.transcription_error,
+        });
   const hasApproved = Boolean(note.approved_text?.trim()) || note.status === "revisado";
 
   async function runTranscribe() {
@@ -342,19 +386,53 @@ export function NoteCard({
 
   return (
     <li className="premium-card rounded-2xl p-3 text-sm">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-foreground/60">
-          {note.source === "voz" ? `Voz · ${Math.round(note.audio_seconds ?? 0)} s` : "Digitado"} ·{" "}
-          {fmt(note.created_at)}
-        </span>
-        <span className="text-[11px] font-semibold" role="status">
-          {view === "nenhum" || view === "concluida" ? label : null}
-        </span>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <strong className="inline-flex items-center gap-2">
+            {note.source === "voz" ? (
+              <Mic className="size-4" aria-hidden />
+            ) : (
+              <Keyboard className="size-4" aria-hidden />
+            )}
+            {note.source === "voz"
+              ? `Áudio${note.audio_seconds == null ? "" : " · " + Math.round(note.audio_seconds) + " s"}`
+              : "Relato digitado"}
+          </strong>
+          <p className="mt-1 text-xs text-foreground/70">
+            {note.item_id
+              ? `Item · ${items.find((item) => item.id === note.item_id)?.name ?? "Item da vistoria"}`
+              : roomName
+                ? `Cômodo · ${roomName}`
+                : "Cômodo inteiro"}{" "}
+            · {fmt(note.created_at)}
+          </p>
+        </div>
+        {(view === "nenhum" ||
+          view === "concluida" ||
+          note.status === "revisado" ||
+          note.status === "descartado") && (
+          <span
+            className="inline-flex items-center gap-1.5 rounded-lg border bg-primary/5 px-2 py-1 text-xs font-semibold"
+            role="status"
+          >
+            {note.status === "revisado" ? (
+              <CheckCircle2 className="size-3.5" aria-hidden />
+            ) : (
+              <Clock3 className="size-3.5" aria-hidden />
+            )}
+            {label}
+          </span>
+        )}
       </div>
       {note.audio_path &&
         (audioUrl ? (
           <audio
             controls
+            aria-label="Áudio original"
+            onError={() => {
+              setAudioUrl(null);
+              setAudioError(true);
+            }}
             controlsList="nodownload noplaybackrate"
             src={audioUrl}
             className="mt-2 w-full"
@@ -362,27 +440,47 @@ export function NoteCard({
         ) : (
           <button
             type="button"
-            className="mt-2 min-h-11 text-xs font-semibold text-primary"
+            disabled={loadingAudio}
+            className="mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary"
             onClick={async () => {
               try {
+                setLoadingAudio(true);
+                setAudioError(false);
                 const u = await sign({ data: { inspectionId, paths: [note.audio_path] } });
                 const url = u[note.audio_path!];
                 if (!url) throw new Error();
                 setAudioUrl(url);
               } catch {
-                toast.error("Não foi possível abrir o áudio. Confira a conexão e tente novamente.");
+                setAudioError(true);
+              } finally {
+                setLoadingAudio(false);
               }
             }}
           >
-            Ouvir áudio original
+            <Headphones aria-hidden className="size-4" />
+            {loadingAudio ? "Abrindo áudio…" : "Ouvir áudio original"}
           </button>
         ))}
+      {audioError && (
+        <p role="alert" className="text-xs text-destructive">
+          Não foi possível abrir o áudio. Confira a conexão e tente novamente.
+        </p>
+      )}
       {tLabel && (
         <div className="mt-2 flex flex-wrap items-center gap-2" role="status" aria-live="polite">
           <p className="inline-flex items-center gap-1 text-xs text-foreground/70">
-            {(tLabel.spinner || busy) && <Loader2 className="size-3 animate-spin" />}
+            {tLabel.spinner ? (
+              <Loader2 aria-hidden className="size-3.5 motion-safe:animate-spin" />
+            ) : (
+              <Clock3 aria-hidden className="size-3.5" />
+            )}
             {tLabel.text}
           </p>
+          {(note.transcription_attempts ?? 0) > 0 && (
+            <span className="text-xs text-foreground/70">
+              Tentativas registradas · {note.transcription_attempts}
+            </span>
+          )}
           {tLabel.retry && !readOnly && (
             <button
               type="button"
@@ -526,7 +624,15 @@ export function NoteCard({
       )}
       {(!readOnly || note.status !== "pendente_transcricao") && (
         <div className="mt-2">
+          <label htmlFor={`note-review-${note.id}`} className="mb-1.5 block text-sm font-semibold">
+            {readOnly || note.status === "revisado"
+              ? "Texto do relato"
+              : note.transcript_original
+                ? "Revisar texto do relato"
+                : "Digitar descrição manualmente"}
+          </label>
           <Textarea
+            id={`note-review-${note.id}`}
             disabled={readOnly || note.status === "descartado"}
             aria-label={
               note.status === "pendente_transcricao"

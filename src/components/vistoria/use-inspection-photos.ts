@@ -21,6 +21,8 @@ import type { useLocalQueue } from "@/lib/vistoria/use-inspection";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+export type CapturedPhoto = { clientKey: string; thumb: Blob | null };
+
 type Queue = ReturnType<typeof useLocalQueue>;
 
 function captureStorage() {
@@ -290,7 +292,10 @@ export function useInspectionPhotos({
     setCamera(target);
   }
 
-  async function shoot(target: CaptureTarget, video: HTMLVideoElement): Promise<Blob | null> {
+  async function shoot(
+    target: CaptureTarget,
+    video: HTMLVideoElement,
+  ): Promise<CapturedPhoto | null> {
     if (!canStart()) return null;
     prepareState(true);
     const marker = arm(target, "app");
@@ -307,7 +312,7 @@ export function useInspectionPhotos({
           "A foto ainda não foi salva. Volte ao cômodo para tentar salvar no aparelho.",
         );
       void markStarted().finally(queue.process);
-      return photo.thumb;
+      return { clientKey: marker.clientKey!, thumb: photo.thumb };
     } finally {
       prepareState(false);
     }

@@ -29,7 +29,7 @@ import {
 } from "@/lib/vistoria/vistoria.functions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Camera, ImageIcon, Images, Loader2, RotateCcw, Trash2 } from "lucide-react";
+import { ImageIcon, Loader2, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -45,8 +45,6 @@ export function PhotosBlock(props: {
   saver: Saver;
   onRetry: (k: string) => void;
   items: ItemRow[];
-  onCamera: () => void;
-  onGallery: () => void;
 }) {
   const sign = useServerFn(signInspectionFiles);
   const userId = useSession()?.id;
@@ -80,16 +78,6 @@ export function PhotosBlock(props: {
     return (
       <div className="rounded-xl border border-dashed border-input p-4">
         <p className="text-sm text-foreground/60">Nenhuma foto neste cômodo.</p>
-        {!props.readOnly && (
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className={actionStyle} onClick={props.onCamera}>
-              <Camera className="size-4" aria-hidden /> Tirar primeira foto
-            </button>
-            <button type="button" className={actionStyle} onClick={props.onGallery}>
-              <Images className="size-4" aria-hidden /> Escolher da galeria
-            </button>
-          </div>
-        )}
       </div>
     );
   return (
@@ -115,7 +103,12 @@ export function PhotosBlock(props: {
                   {i + 1}
                 </span>
               </button>
-              <p className="mt-1 text-xs text-foreground/70">
+              <p className="mt-1 text-xs font-medium">
+                {m.item_id
+                  ? `Item · ${props.items.find((i) => i.id === m.item_id)?.name ?? "Item da vistoria"}`
+                  : "Cômodo inteiro"}
+              </p>
+              <p className="text-xs text-foreground/70">
                 {m.status === "confirmada" ? "Sincronizada" : "Aguardando confirmação"}
               </p>
             </li>
@@ -141,23 +134,33 @@ export function PhotosBlock(props: {
                 <ImageIcon className="size-5 text-foreground/60" aria-hidden />
               )}
             </button>
-            <div className="mt-1 text-xs text-foreground/70">
+            <p className="mt-1 text-xs font-medium">
+              {p.itemId
+                ? `Item · ${props.items.find((i) => i.id === p.itemId)?.name ?? "Item da vistoria"}`
+                : "Cômodo inteiro"}
+            </p>
+            <div className="text-xs text-foreground/70">
               {p.status === "erro" ? (
-                <button
-                  type="button"
-                  onClick={() => props.onRetry(p.key)}
-                  className="inline-flex min-h-11 items-center gap-1 text-destructive"
-                >
-                  <RotateCcw className="size-3" />
-                  Tentar novamente
-                </button>
+                <>
+                  <span>{p.error || "Falha no envio · Salva neste aparelho"}</span>
+                  {!props.readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => props.onRetry(p.key)}
+                      className="inline-flex min-h-11 items-center gap-1 text-destructive"
+                    >
+                      <RotateCcw className="size-3" />
+                      Tentar novamente
+                    </button>
+                  )}
+                </>
               ) : p.status === "enviando" ? (
                 <span>
-                  <Loader2 className="mr-1 inline size-3 animate-spin" />
+                  <Loader2 className="mr-1 inline size-3 motion-safe:animate-spin" />
                   Enviando
                 </span>
               ) : (
-                <span>Salva neste aparelho</span>
+                <span>Salva neste aparelho · Aguardando envio</span>
               )}
             </div>
           </li>
@@ -188,11 +191,6 @@ export function PhotosBlock(props: {
             Próximas
           </button>
         </nav>
-      )}
-      {!props.readOnly && (
-        <button type="button" className={actionStyle} onClick={props.onCamera}>
-          <Camera className="size-4" aria-hidden /> Tirar outra foto
-        </button>
       )}
       {localView && <LocalPhotoViewer blob={localView.blob} onClose={() => setLocalViewId(null)} />}
       {view && (

@@ -41,6 +41,7 @@ export function transcriptionView(n: TranscribableNote, now: number): Transcript
 
 /** Pode ser disparada automaticamente agora? */
 export function isAutoRunnable(n: TranscribableNote, now: number, localWaitUntil = 0): boolean {
+  if (n.status === "descartado" || n.status === "revisado") return false;
   const v = transcriptionView(n, now);
   if (v !== "pendente" && v !== "interrompida" && v !== "falhou") return false;
   if (localWaitUntil > now) return false;

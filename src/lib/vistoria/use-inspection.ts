@@ -451,15 +451,84 @@ export function useTranscriptionRunner(
 
   const waits = () => new Map([...localWait.current].map(([k, v]) => [k, v.until]));
 
+  const pollingRequests = useRef(new Set<AbortController>());
+  useEffect(() => {
+    const requests = pollingRequests.current;
+    return () => {
+      for (const request of requests) request.abort();
+      requests.clear();
+    };
+  }, [userId, inspectionId]);
+  // A chamada de transcrição só termina após o provedor responder. Enquanto
+  // isso, uma leitura curta da reserva confirma quando ele realmente iniciou.
+  const requestTranscription = useCallback(
+    async (noteId: string, manual = false) => {
+      const abort = new AbortController();
+      pollingRequests.current.add(abort);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const checkLease = async () => {
+        try {
+          if (!abort.signal.aborted && !document.hidden && navigator.onLine) {
+            const { data } = await supabase
+              .from("inspection_notes")
+              .select("transcription_state,transcription_lease_until")
+              .eq("inspection_id", inspectionId)
+              .eq("id", noteId)
+              .abortSignal(abort.signal)
+              .maybeSingle();
+            if (!abort.signal.aborted && data?.transcription_state === "transcrevendo") {
+              qc.setQueryData<InspectionFull>(inspectionKey(inspectionId, userId), (f) =>
+                f
+                  ? {
+                      ...f,
+                      notes: f.notes.map((n) =>
+                        n.id === noteId &&
+                        !n.transcript_original &&
+                        n.status === "pendente_transcricao"
+                          ? {
+                              ...n,
+                              transcription_state: "transcrevendo",
+                              transcription_lease_until: data.transcription_lease_until,
+                            }
+                          : n,
+                      ),
+                    }
+                  : f,
+              );
+            }
+          }
+        } catch {
+          /* O resultado da chamada principal continua sendo a confirmação final. */
+        }
+        if (!abort.signal.aborted) timer = setTimeout(() => void checkLease(), 4_000);
+      };
+      timer = setTimeout(() => void checkLease(), 2_000);
+      try {
+        return (await transcribe({ data: { noteId, manual } })) as NoteRow | null;
+      } finally {
+        abort.abort();
+        pollingRequests.current.delete(abort);
+        clearTimeout(timer);
+      }
+    },
+    [inspectionId, userId, qc, transcribe],
+  );
+
   const run = useCallback(async () => {
-    if (!enabled || running.current || !navigator.onLine) return;
+    if (
+      !enabled ||
+      running.current ||
+      !navigator.onLine ||
+      !pickNextTranscription(notesRef.current, Date.now(), waits())
+    )
+      return;
     running.current = true;
     try {
       for (;;) {
         const next = pickNextTranscription(notesRef.current, Date.now(), waits());
         if (!next) break;
         try {
-          const row = (await transcribe({ data: { noteId: next.id } })) as NoteRow | null;
+          const row = await requestTranscription(next.id);
           // Evita repetir a mesma nota antes de a lista atualizar.
           localWait.current.set(next.id, { until: Date.now() + 5_000, fails: 0 });
           if (row?.id)
@@ -491,7 +560,7 @@ export function useTranscriptionRunner(
       running.current = false;
       setTick((t) => t + 1);
     }
-  }, [enabled, transcribe, qc, inspectionId, userId]);
+  }, [enabled, requestTranscription, qc, inspectionId, userId]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -511,14 +580,15 @@ export function useTranscriptionRunner(
   const retryNow = useCallback(
     async (noteId: string) => {
       localWait.current.delete(noteId);
-      const row = (await transcribe({ data: { noteId, manual: true } })) as NoteRow | null;
+      if (!enabled) return null;
+      const row = await requestTranscription(noteId, true);
       if (row?.id)
         qc.setQueryData<InspectionFull>(inspectionKey(inspectionId, userId), (f) =>
           f ? { ...f, notes: replaceRow(f.notes, row) } : f,
         );
       return row;
     },
-    [transcribe, qc, inspectionId, userId],
+    [enabled, requestTranscription, qc, inspectionId, userId],
   );
   /** Exclusão: esquece a nota no laço local. */
   const forget = useCallback((noteId: string) => localWait.current.delete(noteId), []);

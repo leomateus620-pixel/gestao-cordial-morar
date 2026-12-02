@@ -53,6 +53,7 @@ export function ItemCard({
   onTouched,
   photos,
   onPhoto,
+  photoDisabled,
   onNarrate,
   forceOpen,
 }: {
@@ -62,6 +63,7 @@ export function ItemCard({
   onTouched: () => void;
   photos: number;
   onPhoto: () => void;
+  photoDisabled: boolean;
   onNarrate: () => void;
   forceOpen?: boolean;
 }) {
@@ -179,6 +181,7 @@ export function ItemCard({
                 <button
                   type="button"
                   className="min-h-11 rounded-xl border px-2 text-sm font-semibold text-primary"
+                  disabled={photoDisabled}
                   onClick={onPhoto}
                 >
                   Fotografar este item

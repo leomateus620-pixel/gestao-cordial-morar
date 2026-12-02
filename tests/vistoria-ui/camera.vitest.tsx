@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CapturedPhoto } from "@/components/vistoria/use-inspection-photos";
 import { InAppCamera } from "@/components/vistoria/in-app-camera";
 
 function fakeStream() {
@@ -63,8 +64,9 @@ function setup(over: Partial<Parameters<typeof InAppCamera>[0]> = {}) {
     open: true,
     title: "Sala",
     count: 0,
+    photoStatus: () => "Salva neste aparelho · Aguardando envio",
     onClose: vi.fn(),
-    onCapture: vi.fn(async () => null as Blob | null),
+    onCapture: vi.fn(async () => null as CapturedPhoto | null),
     onNative: vi.fn(),
     onGallery: vi.fn(),
     ...over,
@@ -169,10 +171,10 @@ describe("Câmera do app", () => {
   });
 
   it("permite um disparo de cada vez e mostra apenas a miniatura já salva", async () => {
-    let finish: (thumb: Blob) => void = () => {};
+    let finish: (saved: CapturedPhoto) => void = () => {};
     const onCapture = vi.fn(
       () =>
-        new Promise<Blob>((resolve) => {
+        new Promise<CapturedPhoto>((resolve) => {
           finish = resolve;
         }),
     );
@@ -184,8 +186,9 @@ describe("Câmera do app", () => {
     expect(onCapture).toHaveBeenCalledTimes(1);
     expect(createObjectURL).not.toHaveBeenCalled();
     const thumb = new Blob(["miniatura"]);
-    await act(async () => finish(thumb));
+    await act(async () => finish({ clientKey: "foto", thumb }));
     expect(createObjectURL).toHaveBeenCalledWith(thumb);
+    expect(screen.getByText("Salva neste aparelho · Aguardando envio")).toBeTruthy();
     expect(screen.getByRole("img", { name: "Última foto salva" })).toBeTruthy();
     unmount();
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:preview");
