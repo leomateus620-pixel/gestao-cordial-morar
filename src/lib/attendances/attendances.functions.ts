@@ -483,12 +483,12 @@ async function saveWithProperties(
   selection: AttendancePropertyChanges,
 ) {
   const { data, error } = await db.rpc("attendance_save_with_properties", {
-    p_id: id,
+    p_id: id as string,
     p_fields: fields as Json,
     p_expected: selection.expected,
     p_keep: selection.keep,
     p_add: selection.add,
-    p_version: selection.version,
+    p_version: selection.version as string,
   });
   if (error) throw new Error(friendlyAttendanceError(error));
   return rowToAtendimento(data as unknown as DbRow);
