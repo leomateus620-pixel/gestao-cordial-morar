@@ -237,7 +237,7 @@ export async function tours(id: string, brand: SiteBrand = "cordial", signal?: A
   if (brand !== "cordial" || !z.string().uuid().safeParse(id).success) return [];
   const result = await siteDb(signal)
     .from("cordial_site_authorized_tours")
-    .select("id,version,width,height,position,focal_x,focal_y")
+    .select("id,version,width,height,position")
     .eq("public_id", id)
     .limit(1);
   if (result.error) throw new SiteUnavailable();
