@@ -114,6 +114,16 @@ export function serializeCatalogSearch(filters: CatalogFilters): Record<string, 
   return out;
 }
 
+export function patchCatalogSearch(
+  previous: Record<string, unknown>,
+  patch: Partial<CatalogFilters>,
+): Record<string, unknown> {
+  const filters = parseCatalogSearch(previous);
+  const next = { ...filters, ...patch };
+  if (next.carteira !== filters.carteira) next.page = 0;
+  return serializeCatalogSearch(next);
+}
+
 export function toListInput(filters: CatalogFilters, pageSize: number): ListImoveisInput {
   return {
     carteira: filters.carteira,
@@ -167,12 +177,17 @@ export function situacaoFilterLabel(value: CatalogSituacao): string {
 export const STATUS_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "", label: "Qualquer status" },
   { value: "published", label: "Publicado" },
-  { value: "pending", label: "Pendente" },
-  { value: "error", label: "Com erro" },
-  { value: "out_of_sync", label: "Divergente" },
-  { value: "conflict", label: "Conflito de código" },
   { value: "draft", label: "Rascunho" },
+  { value: "withdrawn", label: "Retirado" },
 ];
+
+// Links salvos antes da troca para os sites próprios ainda podem trazer estes valores.
+const legacyStatusLabels = new Map([
+  ["pending", "Pendente"],
+  ["error", "Com erro"],
+  ["out_of_sync", "Divergente"],
+  ["conflict", "Conflito de código"],
+]);
 
 export const PRICE_PRESETS: Array<{ label: string; min: number | null; max: number | null }> = [
   { label: "Até R$ 200 mil", min: null, max: 200_000 },
@@ -207,7 +222,7 @@ export function priceRangeLabel(valorMin: number | null, valorMax: number | null
 }
 
 export function statusLabel(value: string): string {
-  return STATUS_OPTIONS.find((option) => option.value === value)?.label ?? value;
+  return STATUS_OPTIONS.find((option) => option.value === value)?.label ?? legacyStatusLabels.get(value) ?? value;
 }
 
 /** Quantos filtros (além da busca, carteira, ordenação e página) estão ativos. */

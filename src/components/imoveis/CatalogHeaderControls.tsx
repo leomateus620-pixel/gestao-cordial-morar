@@ -4,7 +4,7 @@ import { Search, X } from "lucide-react";
 import { AgencySwitcher } from "@/components/agency-switcher";
 import { useSession } from "@/lib/auth-mock";
 import { canAccessModule } from "@/lib/access-control";
-import { parseCatalogSearch, serializeCatalogSearch, type CatalogFilters } from "@/lib/imoveis/filters";
+import { parseCatalogSearch, patchCatalogSearch, type CatalogFilters } from "@/lib/imoveis/filters";
 import { cn } from "@/lib/utils";
 
 /** Lê os filtros do catálogo direto da URL — a mesma fonte de verdade da lista. */
@@ -16,7 +16,7 @@ function useCatalogFilters() {
   const apply = (patch: Partial<CatalogFilters>) =>
     navigate({
       to: "/imoveis",
-      search: serializeCatalogSearch({ ...filters, ...patch, page: 0 }),
+      search: (previous) => patchCatalogSearch(previous, { ...patch, page: 0 }),
       replace: true,
     });
 
@@ -92,15 +92,15 @@ export function CatalogSearchInput({ className }: { className?: string }) {
   );
 }
 
-/** Pills Todas / Cordial / Morar controlando o filtro de carteira do catálogo. */
+/** Filtro de carteira do catálogo. */
 export function CatalogCarteiraPills({ className }: { className?: string }) {
   const { filters, apply } = useCatalogFilters();
-  const value = filters.carteira === "ambas" ? "todas" : filters.carteira;
 
   return (
     <AgencySwitcher
       className={cn("w-auto sm:max-w-none", className)}
-      value={value}
+      includeBoth
+      value={filters.carteira}
       onChange={(next) => apply({ carteira: next })}
     />
   );

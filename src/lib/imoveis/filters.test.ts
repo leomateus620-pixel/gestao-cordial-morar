@@ -6,11 +6,26 @@ import {
   countActiveAdvanced,
   countActiveFilters,
   parseCatalogSearch,
+  patchCatalogSearch,
   priceRangeLabel,
   serializeCatalogSearch,
   shortBRL,
   toListInput,
 } from "./filters.ts";
+
+test("trocar carteira volta à primeira página e mantém os filtros da URL mais recente", () => {
+  const initial = {
+    carteira: "cordial", page: 3, operacao: "venda", tipo: "Apartamento", status: "published",
+  };
+  const morar = patchCatalogSearch(initial, { carteira: "morar" });
+  assert.deepEqual(morar, {
+    carteira: "morar", operacao: "venda", tipo: "Apartamento", status: "published",
+  });
+  const lateSearch = patchCatalogSearch(morar, { q: "Centro" });
+  assert.equal(toListInput(parseCatalogSearch(lateSearch), 24).carteira, "morar");
+  assert.equal(patchCatalogSearch(lateSearch, { page: 1 }).page, 1);
+  assert.equal(patchCatalogSearch({ ...morar, page: 1 }, { carteira: "ambas" }).page, undefined);
+});
 
 test("ignora valores inválidos vindos da URL", () => {
   const parsed = parseCatalogSearch({

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useAttendanceReadOnly } from "./attendance-read-only";
 import {
   Building2,
@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import type { AtendimentoActionPayload } from "@/components/atendimentos/AtendimentoActionsDialog";
 import { pipelineStageUi } from "@/components/atendimentos/pipeline-ui";
+import { AtendimentoVisitStatus } from "./AtendimentoVisitStatus";
+import { toast } from "sonner";
 import {
   atendimentoInterestLine,
   formatAtendimentoBudget,
@@ -41,9 +43,10 @@ type Props = {
   onStageChange: (id: string, stage: PipelineStage) => Promise<void> | void;
   onAction?: (payload: AtendimentoActionPayload, atendimento: Atendimento) => Promise<void> | void;
   brokerOptions?: Array<{ id: string; nome: string }>;
+  dragHandle?: ReactNode;
 };
 
-export function AtendimentoCard({ atendimento, onOpen, onStageChange }: Props) {
+export function AtendimentoCard({ atendimento, onOpen, onStageChange, dragHandle }: Props) {
   const [moving, setMoving] = useState(false);
   const readOnly = useAttendanceReadOnly();
   const initials = getInitials(atendimento.clienteNome);
@@ -58,6 +61,8 @@ export function AtendimentoCard({ atendimento, onOpen, onStageChange }: Props) {
     setMoving(true);
     try {
       await onStageChange(atendimento.id, stage);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível mover o atendimento.");
     } finally {
       setMoving(false);
     }
@@ -67,9 +72,11 @@ export function AtendimentoCard({ atendimento, onOpen, onStageChange }: Props) {
     <article
       role="button"
       tabIndex={0}
+      data-attendance-card={atendimento.id}
       aria-label={`Abrir atendimento de ${atendimento.clienteNome}`}
       onClick={() => onOpen(atendimento)}
       onKeyDown={(event) => {
+        if (event.currentTarget !== event.target) return;
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           onOpen(atendimento);
@@ -116,6 +123,7 @@ export function AtendimentoCard({ atendimento, onOpen, onStageChange }: Props) {
               </span>
             </div>
           </div>
+          {dragHandle}
         </header>
 
         <section
@@ -196,6 +204,14 @@ export function AtendimentoCard({ atendimento, onOpen, onStageChange }: Props) {
           </div>
         ) : null}
 
+        {atendimento.pipelineStage === "visita" && (
+          <div className="mt-3">
+            <AtendimentoVisitStatus
+              atendimento={atendimento}
+              onSchedule={() => void onStageChange(atendimento.id, "visita")}
+            />
+          </div>
+        )}
         <div className="mt-3 grid grid-cols-3 divide-x divide-stone-200 overflow-hidden rounded-xl border border-stone-900/8 bg-stone-50 text-center">
           <PipelinePoint label="Anterior">
             {pipeline.previous ? pipelineStageLabel(pipeline.previous) : "Entrada"}

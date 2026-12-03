@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { useSession } from "@/lib/auth-mock";
 import {
   archiveImovel,
   createImovel,
@@ -41,11 +42,12 @@ export function useDeleteImovel() {
 
 export function useImoveisList(filters: ListImoveisInput) {
   const list = useServerFn(listImoveis);
+  const session = useSession();
   return useQuery({
-    queryKey: ["imoveis", filters],
+    queryKey: ["imoveis", session?.id, session?.perfil, filters],
     queryFn: () => list({ data: filters }),
+    enabled: Boolean(session),
     staleTime: 60_000,
-    placeholderData: (prev) => prev,
   });
 }
 

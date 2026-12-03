@@ -187,6 +187,13 @@ export function attendanceEventLabel(eventType: string): string {
 }
 
 
+export type AtendimentoVisita = {
+  id: string;
+  imobiliaria: ImobiliariaAtendimento;
+  inicio: string;
+  local: string | null;
+};
+
 export interface Atendimento {
   id: string;
   clienteId?: string;
@@ -215,6 +222,7 @@ export interface Atendimento {
   prioridade: PrioridadeAtendimento;
   status: AtendimentoStatus;
   pipelineStage: PipelineStage;
+  visita?: AtendimentoVisita | null;
   lastStageTransition?: AtendimentoStageTransition;
   ultimaAcao?: AtendimentoUltimaAcao;
   proximoRetorno?: string;
@@ -248,6 +256,7 @@ export type AtendimentoCreateInput = Omit<
   | "convertidoEmCliente"
   | "clienteConvertidoId"
   | "lastStageTransition"
+  | "visita"
   | "criadoPorId"
 > & { alternativas?: AttendancePropertyChanges };
 

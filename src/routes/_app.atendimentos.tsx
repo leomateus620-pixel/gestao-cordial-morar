@@ -30,6 +30,7 @@ import {
   parseAttendanceWorkspace,
 } from "@/lib/atendimentos/workspace-navigation";
 import { AtendimentoKanban } from "@/components/atendimentos/AtendimentoKanban";
+import { AtendimentoVisitDialog } from "@/components/atendimentos/AtendimentoVisitDialog";
 import { AtendimentoDetailDrawer } from "@/components/atendimentos/AtendimentoDetailDrawer";
 import { AttendanceReadOnlyContext } from "@/components/atendimentos/attendance-read-only";
 import { PipelineTrackSelector } from "@/components/atendimentos/PipelineTrackSelector";
@@ -53,6 +54,7 @@ import {
 import { AGENDA_QUERY_KEY } from "@/hooks/useAgenda";
 import { upsertAgendaEvent } from "@/lib/agenda/agenda.functions";
 import { buildNextStepAgendaEvent } from "@/lib/atendimentos/next-step-event";
+import { attendanceBeforeVisit, requestsAttendanceVisit } from "@/lib/atendimentos/visit-intent";
 
 import { sendFirstAttendanceEmail } from "@/lib/attendances/email.functions";
 import { addAttendanceNote, getAttendanceById } from "@/lib/attendances/attendances.functions";
@@ -246,6 +248,9 @@ function Page() {
     });
   }
   const [editId, setEditId] = useState<string | null>(null);
+  const [visitId, setVisitId] = useState<string | null>(null);
+  const visitOrigin = useRef<Element | null>(null);
+  const handoffAfterVisit = useRef<Atendimento | null>(null);
   /** Atendimento carregado sob demanda quando o link aponta para fora da lista. */
   const [deepLinkRecord, setDeepLinkAtendimento] = useState<
     (Atendimento & { scopeUserId?: string }) | null
@@ -421,7 +426,7 @@ function Page() {
   // First-open timing is closed only by the attendance detail drawer via the
   // backend RPC `mark_attendance_first_opened`, never from list rendering.
 
-  const createVisitMutation = useMutation({
+  const createNextStepMutation = useMutation({
     mutationFn: (input: AgendaEventInput) => upsertAgendaEvent({ data: { input } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: AGENDA_QUERY_KEY }),
   });
@@ -430,12 +435,47 @@ function Page() {
     if (isError && error) toast.error(error.message ?? "Erro ao carregar atendimentos.");
   }, [isError, error]);
 
+  function requestVisit(id: string) {
+    if (readOnly || visitId) return;
+    visitOrigin.current = document.activeElement;
+    setVisitId(id);
+  }
+
+  function closeVisit() {
+    setVisitId(null);
+    if (handoffAfterVisit.current) {
+      setHandoffAtendimento(handoffAfterVisit.current);
+      handoffAfterVisit.current = null;
+    }
+  }
+
+  function restoreVisitFocus(event: Event, id: string) {
+    event.preventDefault();
+    const origin = visitOrigin.current;
+    const card = Array.from(document.querySelectorAll<HTMLElement>("[data-attendance-card]"))
+      .find((element) => element.dataset.attendanceCard === id && element.getClientRects().length);
+    if (origin instanceof HTMLElement && origin.isConnected && origin !== document.body &&
+        !origin.matches(":disabled") && origin.getClientRects().length) {
+      origin.focus({ preventScroll: true });
+    } else {
+      const heading = document.getElementById("attendance-detail-title") ??
+        card ?? document.getElementById("atendimento-stage-title") ?? document.getElementById("attendance-page-title");
+      heading?.focus({ preventScroll: true });
+    }
+  }
+
   async function createAtendimento(input: AtendimentoCreateInput) {
     if (readOnly) throw new Error(READ_ONLY_MESSAGE);
     try {
-      const created = await addAtendimento(input);
+      const visitRequested = requestsAttendanceVisit(input);
+      const created = await addAtendimento(visitRequested ? attendanceBeforeVisit(input) : input);
       setOpen(false);
-      if (canSeeAttendanceHandoffMessage(session)) setHandoffAtendimento(created);
+      if (visitRequested) {
+        if (canSeeAttendanceHandoffMessage(session)) handoffAfterVisit.current = created;
+        requestVisit(created.id);
+      } else if (canSeeAttendanceHandoffMessage(session)) {
+        setHandoffAtendimento(created);
+      }
       // "Próximo passo" com data vira automaticamente um evento na Agenda
       // (que já sincroniza com o Google Agenda do responsável).
       void (async () => {
@@ -445,7 +485,7 @@ function Page() {
             nome: session?.nome,
           });
           if (!event) return;
-          await createVisitMutation.mutateAsync(event);
+          await createNextStepMutation.mutateAsync(event);
           toast.success("Próximo passo agendado na Agenda.");
         } catch {
           toast.error("Atendimento salvo, mas não foi possível criar o evento na Agenda.");
@@ -506,48 +546,7 @@ function Page() {
         return;
       }
       if (payload.kind === "criar-visita") {
-        const startIso = buildLocalIso(payload.data, payload.hora);
-        if (!startIso) throw new Error("Data/horário inválidos.");
-        const startDate = new Date(startIso);
-        const endIso = new Date(startDate.getTime() + payload.duracaoMin * 60_000).toISOString();
-        const input: AgendaEventInput = {
-          titulo: `Visita — ${atendimento.clienteNome}`,
-          descricao: payload.observacoes || undefined,
-          tipo: "visita",
-          status: "agendado",
-          prioridade: atendimento.prioridade === "urgente" ? "urgente" : "media",
-          inicio: startIso,
-          fim: endIso,
-          duracaoMin: payload.duracaoMin,
-          diaInteiro: false,
-          repeticao: "nao",
-          imobiliaria: atendimento.imobiliaria,
-          clienteId: atendimento.clienteConvertidoId ?? atendimento.clienteId,
-          clienteNome: atendimento.clienteNome,
-          atendimentoId: atendimento.id,
-          imovelId: atendimento.imovelId,
-          imovelDescricao: atendimento.imovelDescricao,
-          local: payload.local || undefined,
-          responsavelPrincipalId: atendimento.corretorId,
-          responsavelPrincipalNome: atendimento.corretorNome,
-          participantes: [],
-          convidados: [],
-          lembretes: [],
-          checklist: [],
-          observacoes: payload.observacoes || undefined,
-          googleCalendarSyncStatus: "nao_sincronizado",
-        };
-        await createVisitMutation.mutateAsync(input);
-        await updateAtendimento({
-          id: atendimento.id,
-          patch: {
-            status: "visita_agendada",
-            pipelineStage: "visita",
-            proximoRetorno: startIso,
-            proximoPasso: "agendar_visita",
-          },
-        });
-        toast.success("Visita criada na agenda.");
+        requestVisit(atendimento.id);
         return;
       }
       if (payload.kind === "criar-retorno") {
@@ -595,7 +594,12 @@ function Page() {
 
   async function handleStageChange(id: string, stage: PipelineStage) {
     if (readOnly) throw new Error(READ_ONLY_MESSAGE);
-    const atendimento = atendimentos.find((item) => item.id === id);
+    if (stage === "visita") {
+      requestVisit(id);
+      return;
+    }
+    const atendimento = atendimentos.find((item) => item.id === id) ??
+      (deepLinkAtendimento?.id === id ? deepLinkAtendimento : null);
     if (!atendimento) throw new Error("Atendimento não encontrado.");
     if (stage === "em_espera") {
       await updateAtendimento({
@@ -626,11 +630,14 @@ function Page() {
   }
 
   async function saveEditedAtendimento(input: AtendimentoCreateInput) {
-    if (!editId) return;
+    if (!editId || !editAtendimento) return;
     try {
-      await updateAtendimento({ id: editId, patch: input });
+      const visitRequested = requestsAttendanceVisit(input, editAtendimento);
+      const patch = visitRequested ? attendanceBeforeVisit(input, editAtendimento) : input;
+      await updateAtendimento({ id: editId, patch });
       setEditId(null);
-      toast.success("Atendimento atualizado.");
+      if (visitRequested) requestVisit(editId);
+      else toast.success("Atendimento atualizado.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Erro ao atualizar atendimento.");
       throw error;
@@ -767,7 +774,7 @@ function Page() {
                 <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/12 ring-1 ring-white/18">
                   <Inbox className="size-[18px] text-orange-200" />
                 </span>
-                <h1 className="truncate font-display text-lg font-semibold tracking-tight sm:text-xl">
+                <h1 id="attendance-page-title" tabIndex={-1} className="truncate font-display text-lg font-semibold tracking-tight sm:text-xl">
                   Atendimentos
                 </h1>
                 <div className="ml-auto flex shrink-0 items-center gap-2 lg:hidden">
@@ -1091,6 +1098,20 @@ function Page() {
           canAssignBroker={canAssignBroker}
           canManageTerminalState={canManageTerminalState}
         />
+
+        {visitId && (
+          <AtendimentoVisitDialog
+            key={`${session?.id}:${visitId}`}
+            id={visitId}
+            onClose={closeVisit}
+            onCloseAutoFocus={(event) => restoreVisitFocus(event, visitId)}
+            onSaved={(updated) =>
+              setDeepLinkAtendimento((current) =>
+                current?.id === updated.id ? { ...current, ...updated } : current,
+              )
+            }
+          />
+        )}
 
         {open && !readOnly && (
           <AtendimentoFormModal

@@ -64,6 +64,7 @@ import {
   type TipoImovelInteresse,
 } from "@/types/atendimento";
 import { statusToPipelineStage } from "@/types/atendimento";
+import { requestsAttendanceVisit } from "@/lib/atendimentos/visit-intent";
 import { cn } from "@/lib/utils";
 
 type FormState = {
@@ -852,6 +853,11 @@ export function AtendimentoFormModal({
                   options={atendimentoStatusOptions}
                 />
               </Field>
+              {requestsAttendanceVisit(form, initialValue) && (
+                <p className="text-xs text-muted-foreground">
+                  Após salvar os dados, confirme o compromisso para mover o atendimento para Visita.
+                </p>
+              )}
 
               {form.status === "perdido" && (
                 <Field label="Motivo da perda" error={validation.motivoPerda}>
