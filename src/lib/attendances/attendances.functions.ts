@@ -35,6 +35,7 @@ import {
 } from "@/lib/attendances/duplicate-detection";
 import { readAllAttendancePages } from "@/lib/attendances/read-all-pages";
 import { assertAttendanceWriter } from "./read-only-guard";
+import { linkedPropertyChangesSchema } from "./linked-property-selection";
 
 type DbRow = {
   id: string;
@@ -577,13 +578,17 @@ async function saveWithProperties(
   fields: Record<string, unknown>,
   selection: AttendancePropertyChanges,
 ) {
-  const { data, error } = await db.rpc("attendance_save_with_properties", {
-    p_id: id as string,
-    p_fields: fields as Json,
-    p_expected: selection.expected,
-    p_keep: selection.keep,
-    p_add: selection.add,
-    p_version: selection.version as string,
+  const input = linkedPropertyChangesSchema.parse(selection);
+  // The database derives the principal fields from the canonical property.
+  const editable = Object.fromEntries(
+    Object.entries(fields).filter(([key]) => key !== "created_by" && !key.startsWith("imovel_")),
+  );
+  const { data, error } = await db.rpc("attendance_save_with_linked_properties", {
+    p_id: id,
+    p_fields: editable as Json,
+    p_expected: input.expected,
+    p_order: input.order,
+    p_version: input.version,
   });
   if (error) throw new Error(friendlyAttendanceError(error));
   return rowToAtendimento(data as unknown as DbRow);
@@ -613,8 +618,8 @@ export const createAttendance = createServerFn({ method: "POST" })
         );
       }
     }
-    if (data.alternativas) {
-      return saveWithProperties(context.supabase, null, inputToPayload(data, context.userId), data.alternativas);
+    if (data.imoveisVinculados) {
+      return saveWithProperties(context.supabase, null, inputToPayload(data, context.userId), data.imoveisVinculados);
     }
     let { data: inserted, error } = await context.supabase
       .from("attendances")
@@ -720,7 +725,7 @@ export const updateAttendance = createServerFn({ method: "POST" })
       }
     }
 
-    if (p.alternativas) return saveWithProperties(context.supabase, data.id, patch, p.alternativas);
+    if (p.imoveisVinculados) return saveWithProperties(context.supabase, data.id, patch, p.imoveisVinculados);
     if (Object.keys(patch).length === 0) {
       const { data: unchanged, error: unchangedError } = await context.supabase
         .from("attendances")

@@ -17,7 +17,6 @@ import {
   FilePenLine,
   History,
   Mail,
-  MapPin,
   MessageCircle,
   MessageSquare,
   MoreHorizontal,
@@ -80,7 +79,6 @@ import {
 import {
   describeAttendanceHistoryEvent,
   formatAtendimentoBudget,
-  formatCompactCurrency,
   formatDate,
   formatDateTime,
   formatExactDateTime,
@@ -401,57 +399,9 @@ export function AtendimentoDetailDrawer({
                         </DataPoint>
                       </dl>
 
-                      <div className="mt-3 rounded-2xl border border-stone-900/10 bg-stone-50 p-3">
-                        <p className="flex items-center gap-1.5 text-[9px] font-extrabold uppercase tracking-[0.12em] text-stone-500">
-                          <MapPin className="size-3.5" />
-                          Imóvel vinculado
-                        </p>
-                        {atendimento.imovel ? (
-                          <div className="mt-2">
-                            <p className="text-sm font-extrabold leading-5 text-stone-900">
-                              {atendimento.imovel.titulo}
-                            </p>
-                            <p className="mt-0.5 text-[11px] font-semibold text-stone-600">
-                              {[
-                                atendimento.imovel.codigo
-                                  ? `Cód. ${atendimento.imovel.codigo}`
-                                  : null,
-                                atendimento.imovel.tipo,
-                                atendimento.imovel.valor !== undefined
-                                  ? formatCompactCurrency(atendimento.imovel.valor)
-                                  : null,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </p>
-                            {atendimento.imovel.endereco ? (
-                              <p className="mt-1 text-[11px] leading-4.5 text-stone-600">
-                                {[
-                                  atendimento.imovel.endereco,
-                                  atendimento.imovel.bairro,
-                                  atendimento.imovel.cidade,
-                                ]
-                                  .filter(Boolean)
-                                  .join(" · ")}
-                              </p>
-                            ) : null}
-                            <a
-                              href={`/imoveis/${atendimento.imovel.id}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="mt-2 inline-flex items-center gap-1 text-[11px] font-extrabold text-teal-800 hover:text-teal-950"
-                            >
-                              Abrir imóvel em nova aba <ExternalLink aria-hidden="true" className="size-3" />
-                            </a>
-                          </div>
-                        ) : (
-                          <p className="mt-2 text-sm font-bold text-stone-600">
-                            Nenhum imóvel vinculado
-                          </p>
-                        )}
-                      </div>
-
-                      {!readOnly && <SavedAttendanceProperties id={atendimento.id} version={atendimento.atualizadoEm} />}
+                      {!readOnly && (
+                        <SavedAttendanceProperties id={atendimento.id} version={atendimento.atualizadoEm} />
+                      )}
 
                       {atendimento.interesseDescricao ? (
                         <div className="mt-3">

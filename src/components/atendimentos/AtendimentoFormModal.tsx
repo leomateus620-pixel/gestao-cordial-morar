@@ -24,9 +24,14 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { lazy, Suspense } from "react";
-import type { AttendanceProperty } from "@/lib/attendances/property-options.functions";
-import type { PropertyDraft } from "./AttendancePropertyPicker";
-import { useAttendancePropertyLinks } from "./AttendancePropertyCards";
+import { checkAttendanceProperties } from "@/lib/attendances/property-options.functions";
+import {
+  asPropertySelection,
+  propertyChoices,
+  selectedPropertyKey,
+  type PropertySelection,
+} from "@/lib/attendances/linked-property-selection";
+import { propertyCodeLabel, useAttendancePropertyLinks } from "./AttendancePropertyCards";
 const AttendancePropertyPicker = lazy(() => import("./AttendancePropertyPicker"));
 import { useSession } from "@/lib/auth-mock";
 import { brokerCanServeAgency, type ScopedBrokerOption } from "@/lib/attendances/broker-scope";
@@ -86,9 +91,6 @@ type FormState = {
   bairroInteresse: string;
   orcamentoMin: string;
   orcamentoMax: string;
-  imovelId: string;
-  imovelCodigo: string;
-  imovelDescricao: string;
   interesseDescricao: string;
   proximoRetornoData: string;
   proximoRetornoHora: string;
@@ -117,9 +119,6 @@ const initialForm: FormState = {
   bairroInteresse: "",
   orcamentoMin: "",
   orcamentoMax: "",
-  imovelId: "",
-  imovelCodigo: "",
-  imovelDescricao: "",
   interesseDescricao: "",
   proximoRetornoData: "",
   proximoRetornoHora: "",
@@ -181,14 +180,18 @@ export function AtendimentoFormModal({
     }))
     .concat({ id: "a_definir", label: "A definir" });
 
-  const [property, setProperty] = useState<AttendanceProperty | null>(null);
-  const [draft, setDraft] = useState<PropertyDraft>({ added: [], removed: [] });
+  const [selection, setSelection] = useState<PropertySelection[] | null>(null);
   const [propertyNotice, setPropertyNotice] = useState("");
+  const [checkingContext, setCheckingContext] = useState(false);
+  const contextRequest = useRef(0);
+  const contextInFlight = useRef(false);
   const saved = useAttendancePropertyLinks(recordId, initialRef.current?.atualizadoEm, open);
   const expectedLinks = useRef<string[] | null>(null);
-  function changeDraft(next: PropertyDraft) {
-    expectedLinks.current ??= (saved.data ?? []).map(l => l.linkId);
-    setDraft(next);
+  const selected = selection ?? asPropertySelection(saved.data ?? []);
+
+  function changeSelection(next: PropertySelection[]) {
+    expectedLinks.current ??= (saved.data ?? []).map((link) => link.linkId);
+    setSelection(next);
   }
   const [matches, setMatches] = useState<ContactMatch[]>([]);
   const [matchError, setMatchError] = useState(false);
@@ -242,9 +245,10 @@ export function AtendimentoFormModal({
     if (!open) return;
     initialRef.current = latestRecord.current;
     const base = formFromAtendimento(initialRef.current);
-    setProperty(null);
-    setDraft({ added: [], removed: [] });
+    setSelection(null);
     expectedLinks.current = null;
+    contextInFlight.current = false;
+    setCheckingContext(false);
     setPropertyNotice("");
     // Um registro reaberto conserva a modalidade e seus vínculos.
     if (presetTrack && !initialRef.current) {
@@ -252,6 +256,9 @@ export function AtendimentoFormModal({
     }
     setForm(base);
     setValidation({});
+    return () => {
+      contextRequest.current += 1;
+    };
   }, [recordId, open, presetTrack]);
 
   // Lookup automático (debounce ~400ms) de cliente já cadastrado — só em novo cadastro.
@@ -315,37 +322,69 @@ export function AtendimentoFormModal({
     }
   }
 
-  function replacePrimary(next: AttendanceProperty | null, contextChange = false) {
-    if (!contextChange && (next?.id ?? "") === form.imovelId) return true;
-    if (recordId && (!saved.data || saved.isError)) {
-      setPropertyNotice("Aguarde a consulta aos vínculos salvos ou tente carregá-los novamente.");
+  async function changeContext(agency: ImobiliariaAtendimento, purpose: AtendimentoFinalidade) {
+    if (agency === form.imobiliaria && purpose === form.finalidade) return true;
+    if (contextInFlight.current || saving) return false;
+    if (recordId && !saved.data) {
+      setPropertyNotice("Consulte os vínculos salvos antes de alterar a imobiliária ou a finalidade.");
       return false;
     }
-    const keep = (saved.data ?? []).filter((l) => !draft.removed.includes(l.linkId));
-    if (
-      (keep.length || draft.added.length || (contextChange && form.imovelId)) &&
-      !window.confirm(
-        "Trocar o vínculo do imóvel? A seleção atual será removida ao salvar. Os outros dados do atendimento serão mantidos.",
-      )
-    )
-      return false;
+
+    const request = ++contextRequest.current;
+    contextInFlight.current = true;
+    setCheckingContext(true);
     setPropertyNotice("");
-    if (keep.length || draft.added.length)
-      changeDraft({ added: [], removed: (saved.data ?? []).map((l) => l.linkId) });
-    setProperty(next);
-    setForm((current) => ({
-      ...current,
-      imovelId: next?.id ?? "",
-      imovelCodigo: next?.code ?? "",
-      imovelDescricao: next?.title ?? "",
-    }));
-    return true;
+    try {
+      if (selected.length) {
+        const eligible = await checkAttendanceProperties({
+          data: { attendanceId: recordId ?? null, agency, purpose, order: propertyChoices(selected) },
+        });
+        if (request !== contextRequest.current) return false;
+        const checked = new Map(eligible.map((link) => [link.linkId ?? link.property.id, link.property]));
+        const incompatible = selected.filter((item) => !checked.has(selectedPropertyKey(item)));
+        if (incompatible.length) {
+          const names = incompatible.map(({ property }) =>
+            property ? [propertyCodeLabel(property), property.title].filter(Boolean).join(" · ") : "Imóvel indisponível",
+          );
+          if (!window.confirm(
+            `Estes vínculos estão indisponíveis ou são incompatíveis com a nova imobiliária ou finalidade:
+
+${names.join("\n")}
+
+Continuar e removê-los ao salvar?`,
+          )) return false;
+        }
+        const compatible = selected.flatMap((item) => {
+          const property = checked.get(selectedPropertyKey(item));
+          return property ? [{ ...item, property }] : [];
+        });
+        if (incompatible.length) {
+          const promoted = compatible[0]?.property && selectedPropertyKey(compatible[0]) !== selectedPropertyKey(selected[0])
+            ? ` ${compatible[0].property.title} assumiu como principal.` : "";
+          setPropertyNotice(`${incompatible.length} vínculo(s) serão removidos ao salvar.${promoted}`);
+        }
+        changeSelection(compatible);
+      } else if (recordId) {
+        changeSelection([]);
+      }
+      setForm((current) => ({ ...current, imobiliaria: agency, finalidade: purpose }));
+      return true;
+    } catch (err) {
+      if (request === contextRequest.current) {
+        setPropertyNotice(err instanceof Error ? err.message : "Falha ao conferir os vínculos.");
+      }
+      return false;
+    } finally {
+      if (request === contextRequest.current) {
+        contextInFlight.current = false;
+        setCheckingContext(false);
+      }
+    }
   }
-  function changeContext<K extends "imobiliaria" | "finalidade">(key: K, value: FormState[K]) {
-    if (value !== form[key] && replacePrimary(null, true)) update(key, value);
-  }
-  function applyMatch(match: ContactMatch) {
-    if (match.imobiliaria && match.imobiliaria !== form.imobiliaria && !replacePrimary(null, true)) return;
+
+  async function applyMatch(match: ContactMatch) {
+    if (match.imobiliaria && match.imobiliaria !== form.imobiliaria &&
+      !(await changeContext(match.imobiliaria as ImobiliariaAtendimento, form.finalidade))) return;
     const clientMatch = matches.find((m) => m.source === "client");
     setForm((current) => ({
       ...current,
@@ -353,7 +392,6 @@ export function AtendimentoFormModal({
       clienteNome: current.clienteNome.trim() ? current.clienteNome : match.clienteNome,
       telefone: current.telefone.trim() ? current.telefone : formatPhoneBR(match.telefone),
       email: current.email.trim() ? current.email : (match.email ?? ""),
-      imobiliaria: (match.imobiliaria as ImobiliariaAtendimento | null) ?? current.imobiliaria,
       corretorId:
         match.corretorId && (current.corretorId === "a_definir" || isOpenMatch(match))
           ? match.corretorId
@@ -394,10 +432,9 @@ export function AtendimentoFormModal({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || contextInFlight.current) return;
     const broker = brokerOptions.find((item) => item.id === form.corretorId);
     const editing = initialRef.current;
-    const primaryChanged = form.imovelId !== (editing?.imovelId ?? "");
     const input: AtendimentoCreateInput = {
       clienteId: optional(form.clienteId),
       clienteNome: form.clienteNome,
@@ -415,17 +452,13 @@ export function AtendimentoFormModal({
       bairroInteresse: optional(form.bairroInteresse),
       orcamentoMin: parseCurrencyBR(form.orcamentoMin),
       orcamentoMax: parseCurrencyBR(form.orcamentoMax),
-      ...(primaryChanged && {
-        imovelId: form.imovelId,
-        imovelCodigo: property?.code ?? undefined,
-        imovelDescricao: property?.title,
-        imovel: property ? { id: property.id, titulo: property.title, codigo: property.code ?? undefined,
-          bairro: property.district ?? undefined, cidade: property.city ?? undefined, tipo: property.type ?? undefined, valor: property.price ?? undefined } : undefined,
+      ...(selection !== null && {
+        imoveisVinculados: {
+          expected: expectedLinks.current ?? [],
+          order: propertyChoices(selection),
+          version: editing?.atualizadoEm ?? null,
+        },
       }),
-      ...((primaryChanged || draft.added.length > 0 || draft.removed.length > 0) && { alternativas: {
-        expected: expectedLinks.current ?? [], keep: (expectedLinks.current ?? []).filter(id => !draft.removed.includes(id)),
-        add: draft.added.map(p => p.id), version: editing?.atualizadoEm ?? null,
-      } }),
       interesseDescricao: optional(form.interesseDescricao),
       prioridade: form.prioridade,
       status: form.status,
@@ -684,7 +717,7 @@ export function AtendimentoFormModal({
                 <Field label="Tipo de atendimento" error={validation.finalidade}>
                   <TypedSelect
                     value={form.finalidade}
-                    onChange={(value) => changeContext("finalidade", value as AtendimentoFinalidade)}
+                    onChange={(value) => void changeContext(form.imobiliaria, value as AtendimentoFinalidade)}
                     options={atendimentoFinalidadeOptions.filter(
                       (opt) => opt.value !== "ambos" || form.finalidade === "ambos",
                     )}
@@ -753,10 +786,20 @@ export function AtendimentoFormModal({
 
             </FormSection>
             <Suspense fallback={<p role="status" className="col-span-full text-sm">Carregando o seletor de imóveis…</p>}>
-              <AttendancePropertyPicker key={`${form.imobiliaria}/${form.finalidade}/${form.imovelId}`} agency={form.imobiliaria} purpose={form.finalidade} id={form.imovelId}
-                historicalLabel={[form.imovelCodigo, form.imovelDescricao].filter(Boolean).join(" · ")}
-                editing={!!recordId} originalContext={initialRef.current?.imovelId === form.imovelId && initialRef.current?.imobiliaria === form.imobiliaria && initialRef.current?.finalidade === form.finalidade} saved={saved} draft={draft} onDraft={changeDraft} onPrimary={replacePrimary} />
+              <AttendancePropertyPicker
+                key={recordId ?? "new"}
+                agency={form.imobiliaria}
+                purpose={form.finalidade}
+                editing={!!recordId}
+                checking={checkingContext}
+                saved={saved}
+                selected={selected}
+                onSelect={changeSelection}
+              />
             </Suspense>
+            {checkingContext && (
+              <p role="status" className="text-xs text-muted-foreground">Conferindo os imóveis no novo recorte…</p>
+            )}
             {propertyNotice && <p role="alert" className="col-span-full text-sm text-destructive">{propertyNotice}</p>}
 
             <FormSection
@@ -768,7 +811,7 @@ export function AtendimentoFormModal({
                 <Field label="Imobiliária" error={validation.imobiliaria}>
                   <TypedSelect
                     value={form.imobiliaria}
-                    onChange={(value) => changeContext("imobiliaria", value as ImobiliariaAtendimento)}
+                    onChange={(value) => void changeContext(value as ImobiliariaAtendimento, form.finalidade)}
                     options={atendimentoImobiliariaOptions}
                   />
                 </Field>
@@ -969,7 +1012,7 @@ export function AtendimentoFormModal({
           </div>
           <button
             type="submit"
-            disabled={saving || deleting}
+            disabled={saving || deleting || checkingContext}
             className="flex items-center gap-2 rounded-2xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-teal-900/20 transition hover:bg-teal-800 active:scale-[0.98] disabled:opacity-70"
           >
             {saving ? "Salvando..." : initialValue ? "Salvar alterações" : "Salvar atendimento"}
@@ -1121,9 +1164,6 @@ function formFromAtendimento(value?: Atendimento | null): FormState {
     bairroInteresse: value.bairroInteresse ?? "",
     orcamentoMin: formatCurrencyBR(value.orcamentoMin),
     orcamentoMax: formatCurrencyBR(value.orcamentoMax),
-    imovelId: value.imovelId ?? "",
-    imovelCodigo: value.imovelCodigo ?? value.imovel?.codigo ?? "",
-    imovelDescricao: value.imovelDescricao ?? value.imovel?.titulo ?? "",
     interesseDescricao: value.interesseDescricao ?? "",
     proximoRetornoData: toDateInput(value.proximoRetorno),
     proximoRetornoHora: toTimeInput(value.proximoRetorno),

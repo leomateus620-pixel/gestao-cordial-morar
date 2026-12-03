@@ -2,6 +2,7 @@ import type {
   Atendimento,
   AtendimentoCreateInput,
   AtendimentoUpdatePatch,
+  AttendancePropertyChoice,
   AtendimentoVisita,
   PipelineStage,
 } from "../../src/types/atendimento";
@@ -117,6 +118,7 @@ rows = rows.concat(
 );
 
 const visitScenario = params.get("scenario") === "visitas";
+const propertyScenario = params.get("scenario") === "imoveis";
 const visitKey = `qa:atendimento-visitas:${params.get("run") ?? "base"}`;
 if (visitScenario) {
   const [first, second] = rows;
@@ -256,8 +258,9 @@ export async function updateAttendance({
     throw new Error("Falha sintética: alteração não salva.");
   const row = rows.find((item) => item.id === data.id);
   if (!row) throw new Error("Atendimento não encontrado.");
-  storeTestLinks(row.id, data.patch.alternativas);
+  storeTestLinks(row, data.patch.imoveisVinculados);
   Object.assign(row, data.patch, { atualizadoEm: new Date().toISOString() });
+  persistPropertyFixture();
   fixtureMetrics.mutations += 1;
   changed();
   return structuredClone(row);
@@ -304,8 +307,9 @@ export async function createAttendance({ data }: { data: AtendimentoCreateInput 
     criadoEm: new Date().toISOString(),
     atualizadoEm: new Date().toISOString(),
   };
-  storeTestLinks(row.id, data.alternativas);
+  storeTestLinks(row, data.imoveisVinculados);
   rows = [row, ...rows];
+  persistPropertyFixture();
   fixtureMetrics.mutations += 1;
   changed();
   return structuredClone(row);
@@ -361,10 +365,12 @@ export async function listClientAttendanceHistoryReport() {
 }
 
 // Browser transport for this isolated route. The SQL suite exercises the same operations with RLS.
-const testProperties = Array.from({ length: 4 }, (_, i) => ({
-  id: `40000000-0000-4000-8000-00000000000${i}`,
-  title: ["Casa Horizonte", "Casa Aurora", "Casa Jardim", "Casa Oliveira"][i],
-  code: `QA-${i + 1}`,
+const testProperties = Array.from({ length: 9 }, (_, i) => ({
+  id: `40000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+  title: ["Casa Horizonte", "Casa Aurora", "Casa Jardim", "Casa Oliveira", "Casa Primavera",
+    "Casa Figueira", "Casa Safira", "Casa Cedro", "Casa Azul"][i],
+  code: i === 0 ? "1462" : `QA-${i + 1}`,
+  codeBrand: "cordial" as const,
   type: "Casa",
   operation: "venda" as const,
   price: 350000 + i * 20000,
@@ -377,30 +383,110 @@ const testProperties = Array.from({ length: 4 }, (_, i) => ({
   cover: "/tests/dashboard/audience-fixture-house.jpg",
   reasons: [] as string[],
 }));
-const propertyLinks = new Map<
-  string,
-  { linkId: string; property: (typeof testProperties)[number] | null }[]
->();
-function storeTestLinks(id: string, changes: AtendimentoCreateInput["alternativas"]) {
+type TestProperty = (typeof testProperties)[number];
+type FixturePropertyLink = {
+  linkId: string; role: "principal" | "secondary"; property: TestProperty;
+};
+const propertyFixtureKey = `qa:crm-properties:${params.get("run") ?? "default"}`;
+const propertyLinks = new Map<string, FixturePropertyLink[]>();
+if (propertyScenario) {
+  const stored = sessionStorage.getItem(propertyFixtureKey);
+  if (stored) {
+    const parsed = JSON.parse(stored) as { rows: Atendimento[]; links: [string, FixturePropertyLink[]][] };
+    rows = parsed.rows;
+    for (const [id, links] of parsed.links) propertyLinks.set(id, links);
+  }
+}
+function persistPropertyFixture() {
+  if (propertyScenario) {
+    sessionStorage.setItem(propertyFixtureKey, JSON.stringify({ rows, links: [...propertyLinks] }));
+  }
+}
+
+function currentTestLinks(row: Atendimento): FixturePropertyLink[] {
+  const stored = propertyLinks.get(row.id);
+  if (stored) return stored;
+  const property = testProperties.find((item) => item.id === row.imovelId);
+  if (!property || !row.imovel) return [];
+  return [{
+    linkId: row.id,
+    role: "principal",
+    property: {
+      ...property,
+      title: row.imovel.titulo,
+      code: row.imovel.codigo ?? property.code,
+      codeBrand: "cordial",
+    },
+  }];
+}
+
+function storeTestLinks(row: Atendimento, changes: AtendimentoCreateInput["imoveisVinculados"]) {
   if (!changes) return;
-  const links = (propertyLinks.get(id) ?? []).filter((l) => changes.keep.includes(l.linkId));
-  for (const propertyId of changes.add)
-    links.push({
-      linkId: crypto.randomUUID(),
-      property: testProperties.find((p) => p.id === propertyId)!,
-    });
-  propertyLinks.set(id, links);
+  const existing = currentTestLinks(row);
+  if (existing.length !== changes.expected.length ||
+      existing.some((link,index) => link.linkId !== changes.expected[index]))
+    throw new Error("O atendimento mudou.");
+  const links = changes.order.map((choice, index): FixturePropertyLink => {
+    const role = index === 0 ? "principal" : "secondary";
+    if ("linkId" in choice) {
+      const keep = existing.find((link) => link.linkId === choice.linkId);
+      if (!keep) throw new Error("Vínculo inválido.");
+      return { ...keep, role };
+    }
+    const property = testProperties.find((p) => p.id === choice.propertyId);
+    if (!property) throw new Error("Imóvel indisponível.");
+    return { linkId: crypto.randomUUID(), property, role };
+  });
+  if (links.length > 5) throw new Error("Vincule até cinco imóveis.");
+  propertyLinks.set(row.id, links);
+  const main = links[0]?.property;
+  row.imovelId = main?.id;
+  row.imovelCodigo = main?.code;
+  row.imovelDescricao = main?.title;
+  row.imovel = main ? { id: main.id, titulo: main.title, codigo: main.code } : undefined;
 }
-export async function getAttendancePropertyLinks({data}: {data:string}) {
-  checkAccess(); return structuredClone(propertyLinks.get(data) ?? []);
-}
-export async function getAttendanceProperties({data}: {data:{mode:string;id?:string;term?:string;agency:string;purpose:string}}) {
+
+export async function getAttendancePropertyLinks({ data }: { data: string }) {
   checkAccess();
-  if (data.agency === 'morar' || data.purpose === 'aluguel') return [];
-  if (data.mode === 'property') return testProperties.filter(p=>p.id === data.id);
-  if (data.mode === 'search') return testProperties.filter(p=>`${p.title} ${p.code}`.toLowerCase().includes((data.term ?? '').toLowerCase()));
-  await new Promise(resolve => setTimeout(resolve, data.id === testProperties[0].id ? 700 : 35));
-  if (data.id === testProperties[3].id) throw new Error('Catálogo indisponível');
-  if (data.id === testProperties[2].id) return [];
-  return (data.id === testProperties[0].id ? testProperties.slice(1,3) : testProperties.slice(2,4)).map(p=>({...p,reasons:['Mesmo bairro','Mesma faixa de valor']}));
+  const row = rows.find(({ id }) => id === data);
+  return row ? structuredClone(currentTestLinks(row)) : [];
+}
+
+export async function searchAttendanceProperties({
+  data,
+}: { data: { term: string; agency: string; purpose: string; offset: number } }) {
+  checkAccess();
+  if (data.agency === "morar" || data.purpose === "aluguel") return { items: [], hasMore: false };
+  const term = data.term.toLowerCase();
+  const items = testProperties.filter((p) => `${p.title} ${p.code}`.toLowerCase().includes(term));
+  if (term === "3458") {
+    return { items: [{ ...testProperties[0], matchedBrand: "morar", matchedCode: "3458" }], hasMore: false };
+  }
+  return { items, hasMore: false };
+}
+
+export async function getSimilarAttendanceProperties({
+  data,
+}: { data: { id: string; exclude: string[] } }) {
+  checkAccess();
+  await new Promise((resolve) => setTimeout(resolve, data.id === testProperties[0].id ? 350 : 35));
+  return testProperties
+    .filter((p) => p.id !== data.id && !data.exclude.includes(p.id))
+    .slice(0, 5)
+    .map((p) => ({ ...p, reasons: ["Mesmo bairro", "Mesma faixa de valor"] }));
+}
+
+export async function checkAttendanceProperties({
+  data,
+}: { data: { attendanceId: string | null; order: AttendancePropertyChoice[]; agency: string; purpose: string } }) {
+  checkAccess();
+  if (data.agency === "morar" || data.purpose === "aluguel") return [];
+  return data.order.flatMap((choice) => {
+    if ("linkId" in choice) {
+      const row = rows.find(({ id }) => id === data.attendanceId);
+      return row ? currentTestLinks(row).filter((link) => choice.linkId === link.linkId) : [];
+    }
+    const property = testProperties.find((item) => item.id === choice.propertyId);
+    return property ? [{ linkId: null, property }] : [];
+  });
 }

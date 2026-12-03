@@ -13868,6 +13868,14 @@ export type Database = {
         Args: { _attendance_id: string }
         Returns: boolean
       }
+      attendance_check_linked_properties: {
+        Args: { p_attendance: string | null; p_agency: string; p_purpose: string; p_order: Json }
+        Returns: Json[]
+      }
+      attendance_linked_properties: {
+        Args: { p_attendance: string }
+        Returns: Json[]
+      }
       attendance_property_links: {
         Args: { p_attendance: string }
         Returns: Json[]
@@ -13881,9 +13889,23 @@ export type Database = {
         }
         Returns: Json[]
       }
-      attendance_property_similar: {
-        Args: { p_agency: string; p_id: string; p_purpose: string }
+      attendance_property_search_page: {
+        Args: { p_agency: string; p_purpose: string; p_term: string; p_offset: number }
         Returns: Json[]
+      }
+      attendance_property_similar: {
+        Args: { p_agency: string; p_id: string; p_purpose: string; p_exclude?: string[] }
+        Returns: Json[]
+      }
+      attendance_save_with_linked_properties: {
+        Args: {
+          p_id: string | null
+          p_fields: Json
+          p_expected: string[]
+          p_order: Json
+          p_version: string | null
+        }
+        Returns: Json
       }
       attendance_save_with_properties: {
         Args: {
