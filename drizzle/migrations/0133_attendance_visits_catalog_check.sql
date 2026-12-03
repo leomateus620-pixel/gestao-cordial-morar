@@ -1,0 +1,1 @@
+SELECT 'public.attendance_upcoming_visits(uuid[])'::regprocedure, 'public.attendance_schedule_visit(uuid,timestamptz,uuid,uuid,timestamptz,integer,text,text)'::regprocedure, 'property_catalog_internal.owned_states(uuid)'::regprocedure, 'attendance_crm.future_visits'::regclass;

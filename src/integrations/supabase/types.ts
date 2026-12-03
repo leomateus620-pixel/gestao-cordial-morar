@@ -824,6 +824,7 @@ export type Database = {
           agenciamento_id: string | null
           assistant_operation_id: string | null
           atendimento_id: string | null
+          attendance_visit_request_id: string | null
           cliente_id: string | null
           cliente_nome: string | null
           concluido_em: string | null
@@ -863,6 +864,7 @@ export type Database = {
           agenciamento_id?: string | null
           assistant_operation_id?: string | null
           atendimento_id?: string | null
+          attendance_visit_request_id?: string | null
           cliente_id?: string | null
           cliente_nome?: string | null
           concluido_em?: string | null
@@ -901,6 +903,7 @@ export type Database = {
           agenciamento_id?: string | null
           assistant_operation_id?: string | null
           atendimento_id?: string | null
+          attendance_visit_request_id?: string | null
           cliente_id?: string | null
           cliente_nome?: string | null
           concluido_em?: string | null
@@ -13373,6 +13376,7 @@ export type Database = {
           codigo_morar: string | null
           com_placa: boolean | null
           complemento: string | null
+          cordial_publication_state: string | null
           corretor_id: string | null
           corretor_nome: string | null
           created_at: string | null
@@ -13403,6 +13407,7 @@ export type Database = {
           logradouro: string | null
           mapa: string | null
           mobiliado: string | null
+          morar_publication_state: string | null
           nome_condominio: string | null
           nome_empreendimento: string | null
           numero: string | null
@@ -13471,260 +13476,6 @@ export type Database = {
           zona: string | null
         }
         ComputedFields: never
-        Insert: {
-          aceita_financiamento?: boolean | null
-          acomodacoes?: number | null
-          ano_construcao?: string | null
-          archive_reason?: string | null
-          archived_at?: string | null
-          area_construida?: number | null
-          area_construida_unidade?: string | null
-          area_principal?: number | null
-          area_privativa?: number | null
-          area_privativa_unidade?: string | null
-          area_terreno?: number | null
-          area_terreno_unidade?: string | null
-          area_tipo?: string | null
-          area_total?: number | null
-          area_total_unidade?: string | null
-          area_util?: number | null
-          autorizacao?: boolean | null
-          averbada?: boolean | null
-          bairro?: string | null
-          banheiros?: number | null
-          caracteristicas?: string[] | null
-          carteira?: string | null
-          cep?: string | null
-          cidade?: string | null
-          codigo?: string | null
-          codigo_cordial?: string | null
-          codigo_morar?: string | null
-          com_placa?: boolean | null
-          complemento?: string | null
-          corretor_id?: string | null
-          corretor_nome?: string | null
-          created_at?: string | null
-          created_by?: string | null
-          descricao_empreendimento?: string | null
-          descricao_imovel?: string | null
-          destaque_inicial?: boolean | null
-          disparar_periodico?: boolean | null
-          disponibilidade?: string | null
-          disponibilizar_exportacao?: boolean | null
-          dormitorios?: number | null
-          em_condominio?: boolean | null
-          entrega_previsao_empreendimento?: string | null
-          escriturada?: boolean | null
-          estagio_empreendimento?: string | null
-          exclusividade?: boolean | null
-          exibir_corretor?: boolean | null
-          exibir_endereco_portal_personalizado?: string[] | null
-          exibir_endereco_site?: string | null
-          exibir_endereco_site_personalizado?: string[] | null
-          exibir_imovel?: boolean | null
-          finalidade?: Database["public"]["Enums"]["property_finalidade"] | null
-          id?: string | null
-          inicio_previsao_empreendimento?: string | null
-          is_draft?: boolean | null
-          local_chave?: string | null
-          localizacao_exibida?: string | null
-          logradouro?: string | null
-          mapa?: string | null
-          mobiliado?: string | null
-          nome_condominio?: string | null
-          nome_empreendimento?: string | null
-          numero?: string | null
-          numero_andar?: string | null
-          numero_torre?: string | null
-          observacao_imovel?: string | null
-          operacao?: string | null
-          origem_captacao?: string | null
-          outras_informacoes?: string | null
-          pavimento?: string | null
-          permuta?: boolean | null
-          ponto_referencia?: string | null
-          pontos_fortes?: string | null
-          portais_convencional?: boolean | null
-          portais_destaque?: boolean | null
-          portais_super_destaque?: boolean | null
-          portais_super_destaque2?: boolean | null
-          proprietario_email?: string | null
-          proprietario_nome?: string | null
-          proprietario_telefone?: string | null
-          providers?: never
-          publication_statuses?: never
-          recent_sort_at?: string | null
-          referencia?: string | null
-          regiao?: string | null
-          removal_state?: string | null
-          revision?: number | null
-          salas?: number | null
-          seo_descricao?: string | null
-          seo_titulo?: string | null
-          seo_url?: string | null
-          situacao_rank?: never
-          source?: string | null
-          source_catalog_page?: number | null
-          source_catalog_url?: string | null
-          source_import_batch?: string | null
-          source_property_id?: string | null
-          source_property_url?: string | null
-          suites?: number | null
-          super_destaque_inicial?: boolean | null
-          tarja_imagem?: string | null
-          terreno_direita?: number | null
-          terreno_direita_unidade?: string | null
-          terreno_esquerda?: number | null
-          terreno_esquerda_unidade?: string | null
-          terreno_frente?: number | null
-          terreno_frente_unidade?: string | null
-          terreno_fundo?: number | null
-          terreno_fundo_unidade?: string | null
-          tipo?: string | null
-          torre_unica?: boolean | null
-          tour_virtual?: string | null
-          tratar_empreendimento?: boolean | null
-          uf?: string | null
-          unidade?: string | null
-          updated_at?: string | null
-          vagas?: number | null
-          valor?: number | null
-          valor_condominio?: number | null
-          valor_exibido?: string | null
-          valor_iptu?: number | null
-          valor_modo?: string | null
-          valor_observacao?: string | null
-          valor_taxas?: number | null
-          video?: string | null
-          zona?: string | null
-        }
-        Update: {
-          aceita_financiamento?: boolean | null
-          acomodacoes?: number | null
-          ano_construcao?: string | null
-          archive_reason?: string | null
-          archived_at?: string | null
-          area_construida?: number | null
-          area_construida_unidade?: string | null
-          area_principal?: number | null
-          area_privativa?: number | null
-          area_privativa_unidade?: string | null
-          area_terreno?: number | null
-          area_terreno_unidade?: string | null
-          area_tipo?: string | null
-          area_total?: number | null
-          area_total_unidade?: string | null
-          area_util?: number | null
-          autorizacao?: boolean | null
-          averbada?: boolean | null
-          bairro?: string | null
-          banheiros?: number | null
-          caracteristicas?: string[] | null
-          carteira?: string | null
-          cep?: string | null
-          cidade?: string | null
-          codigo?: string | null
-          codigo_cordial?: string | null
-          codigo_morar?: string | null
-          com_placa?: boolean | null
-          complemento?: string | null
-          corretor_id?: string | null
-          corretor_nome?: string | null
-          created_at?: string | null
-          created_by?: string | null
-          descricao_empreendimento?: string | null
-          descricao_imovel?: string | null
-          destaque_inicial?: boolean | null
-          disparar_periodico?: boolean | null
-          disponibilidade?: string | null
-          disponibilizar_exportacao?: boolean | null
-          dormitorios?: number | null
-          em_condominio?: boolean | null
-          entrega_previsao_empreendimento?: string | null
-          escriturada?: boolean | null
-          estagio_empreendimento?: string | null
-          exclusividade?: boolean | null
-          exibir_corretor?: boolean | null
-          exibir_endereco_portal_personalizado?: string[] | null
-          exibir_endereco_site?: string | null
-          exibir_endereco_site_personalizado?: string[] | null
-          exibir_imovel?: boolean | null
-          finalidade?: Database["public"]["Enums"]["property_finalidade"] | null
-          id?: string | null
-          inicio_previsao_empreendimento?: string | null
-          is_draft?: boolean | null
-          local_chave?: string | null
-          localizacao_exibida?: string | null
-          logradouro?: string | null
-          mapa?: string | null
-          mobiliado?: string | null
-          nome_condominio?: string | null
-          nome_empreendimento?: string | null
-          numero?: string | null
-          numero_andar?: string | null
-          numero_torre?: string | null
-          observacao_imovel?: string | null
-          operacao?: string | null
-          origem_captacao?: string | null
-          outras_informacoes?: string | null
-          pavimento?: string | null
-          permuta?: boolean | null
-          ponto_referencia?: string | null
-          pontos_fortes?: string | null
-          portais_convencional?: boolean | null
-          portais_destaque?: boolean | null
-          portais_super_destaque?: boolean | null
-          portais_super_destaque2?: boolean | null
-          proprietario_email?: string | null
-          proprietario_nome?: string | null
-          proprietario_telefone?: string | null
-          providers?: never
-          publication_statuses?: never
-          recent_sort_at?: string | null
-          referencia?: string | null
-          regiao?: string | null
-          removal_state?: string | null
-          revision?: number | null
-          salas?: number | null
-          seo_descricao?: string | null
-          seo_titulo?: string | null
-          seo_url?: string | null
-          situacao_rank?: never
-          source?: string | null
-          source_catalog_page?: number | null
-          source_catalog_url?: string | null
-          source_import_batch?: string | null
-          source_property_id?: string | null
-          source_property_url?: string | null
-          suites?: number | null
-          super_destaque_inicial?: boolean | null
-          tarja_imagem?: string | null
-          terreno_direita?: number | null
-          terreno_direita_unidade?: string | null
-          terreno_esquerda?: number | null
-          terreno_esquerda_unidade?: string | null
-          terreno_frente?: number | null
-          terreno_frente_unidade?: string | null
-          terreno_fundo?: number | null
-          terreno_fundo_unidade?: string | null
-          tipo?: string | null
-          torre_unica?: boolean | null
-          tour_virtual?: string | null
-          tratar_empreendimento?: boolean | null
-          uf?: string | null
-          unidade?: string | null
-          updated_at?: string | null
-          vagas?: number | null
-          valor?: number | null
-          valor_condominio?: number | null
-          valor_exibido?: string | null
-          valor_iptu?: number | null
-          valor_modo?: string | null
-          valor_observacao?: string | null
-          valor_taxas?: number | null
-          video?: string | null
-          zona?: string | null
-        }
         Relationships: []
       }
       property_integration_health: {
@@ -14144,6 +13895,36 @@ export type Database = {
           p_version: string
         }
         Returns: Json
+      }
+      attendance_schedule_visit: {
+        Args: {
+          p_duration?: number
+          p_existing_id?: string
+          p_id: string
+          p_location?: string
+          p_notes?: string
+          p_request_id?: string
+          p_start?: string
+          p_version: string
+        }
+        Returns: {
+          created: boolean
+          event_id: string
+          imobiliaria: Database["public"]["Enums"]["agenda_imobiliaria"]
+          inicio: string
+          local: string
+          updated_at: string
+        }[]
+      }
+      attendance_upcoming_visits: {
+        Args: { p_ids: string[] }
+        Returns: {
+          attendance_id: string
+          event_id: string
+          imobiliaria: Database["public"]["Enums"]["agenda_imobiliaria"]
+          inicio: string
+          local: string
+        }[]
       }
       can_edit_rental_insurer: {
         Args: { _brands: Database["public"]["Enums"]["rental_brand"][] }
