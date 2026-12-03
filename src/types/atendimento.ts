@@ -240,10 +240,11 @@ export interface Atendimento {
   atualizadoEm: string;
 }
 
+export type AttendancePropertyChoice = { linkId: string } | { propertyId: string };
+
 export type AttendancePropertyChanges = {
   expected: string[];
-  keep: string[];
-  add: string[];
+  order: AttendancePropertyChoice[];
   version: string | null;
 };
 
@@ -258,7 +259,7 @@ export type AtendimentoCreateInput = Omit<
   | "lastStageTransition"
   | "visita"
   | "criadoPorId"
-> & { alternativas?: AttendancePropertyChanges };
+> & { imoveisVinculados?: AttendancePropertyChanges };
 
 export type AtendimentoUpdatePatch = Partial<
   Omit<

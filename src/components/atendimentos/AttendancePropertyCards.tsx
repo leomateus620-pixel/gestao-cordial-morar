@@ -1,7 +1,7 @@
+import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Building2, Check, ExternalLink, Plus, X } from "lucide-react";
+import { Building2, ExternalLink } from "lucide-react";
 import { useSession } from "@/lib/auth-mock";
-import { cn } from "@/lib/utils";
 import {
   getAttendancePropertyLinks,
   type AttendanceProperty,
@@ -21,33 +21,39 @@ export function useAttendancePropertyLinks(
     retry: false,
   });
 }
+
 const money = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
   maximumFractionDigits: 0,
 });
 const number = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
+const brandNames = { cordial: "Cordial", morar: "Morar" } as const;
+
+export function propertyCodeLabel(property: AttendanceProperty) {
+  return [property.code, property.codeBrand && brandNames[property.codeBrand]]
+    .filter(Boolean).join(" · ");
+}
+
+export function alternateCodeLabel(property: AttendanceProperty) {
+  const { code, codeBrand, matchedCode, matchedBrand } = property;
+  if (!matchedCode || !matchedBrand || (matchedCode === code && matchedBrand === codeBrand))
+    return null;
+  return `Encontrado pelo código ${matchedCode} da ${brandNames[matchedBrand]}`;
+}
+
 export function PropertyCard({
   property,
-  selected,
-  onToggle,
-  disabled,
+  principal,
+  children,
 }: {
   property: AttendanceProperty | null;
-  selected?: boolean;
-  onToggle?: () => void;
-  disabled?: boolean;
+  principal?: boolean;
+  children?: ReactNode;
 }) {
-  const name = property?.title ?? "Alternativa indisponível";
-  const action = selected ? "Remover" : "Selecionar";
   return (
-    <article
-      className={cn(
-        "rounded-xl border bg-card p-2.5 text-card-foreground",
-        selected ? "border-teal-700" : "border-border",
-      )}
-    >
-      <div className="flex items-start gap-2.5">
+    <article className="rounded-xl border border-border bg-card p-3 text-card-foreground">
+      <div className="flex items-start gap-3">
         <div className="grid h-16 w-20 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
           {property?.cover ? (
             <img
@@ -63,12 +69,19 @@ export function PropertyCard({
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="break-words text-sm font-semibold leading-snug">{name}</p>
+          {principal && (
+            <span className="mb-1 inline-flex rounded-full bg-teal-700/10 px-2 py-0.5 text-[11px] font-semibold text-teal-800 dark:text-teal-300">
+              Principal
+            </span>
+          )}
+          <p className="break-words text-sm font-semibold leading-snug">
+            {property?.title ?? "Imóvel indisponível"}
+          </p>
           {property ? (
             <>
               <p className="text-xs text-muted-foreground">
-                {property.code && `Cód. ${property.code} · `}
-                {property.operation === "venda" ? "Venda" : "Locação"}
+                {[propertyCodeLabel(property), property.type !== property.title && property.type,
+                  property.operation === "venda" ? "Venda" : "Locação"].filter(Boolean).join(" · ")}
               </p>
               <p className="text-sm font-semibold">
                 {property.price == null
@@ -82,7 +95,6 @@ export function PropertyCard({
             </p>
           )}
         </div>
-        {selected && <Check className="size-4 shrink-0 text-teal-700" aria-label="Selecionada" />}
       </div>
       {property && (
         <div className="mt-2 space-y-0.5 text-xs">
@@ -90,47 +102,32 @@ export function PropertyCard({
           <p className="text-muted-foreground">
             {[
               property.area != null && `${number.format(property.area)} ${property.unit}`,
-              property.rooms != null &&
-                `${property.rooms} quarto${property.rooms === 1 ? "" : "s"}`,
-              property.parking != null &&
-                `${property.parking} vaga${property.parking === 1 ? "" : "s"}`,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+              property.rooms != null && `${property.rooms} quarto${property.rooms === 1 ? "" : "s"}`,
+              property.parking != null && `${property.parking} vaga${property.parking === 1 ? "" : "s"}`,
+            ].filter(Boolean).join(" · ")}
           </p>
           {!!property.reasons.length && (
             <p className="pt-1 text-teal-800 dark:text-teal-300">{property.reasons.join(" · ")}</p>
           )}
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-x-3">
+      <div className="flex flex-wrap items-center gap-x-3">
         {property && (
           <a
             className="inline-flex min-h-10 items-center gap-1 text-xs font-semibold text-primary underline-offset-2 hover:underline"
             href={`/imoveis/${property.id}`}
             target="_blank"
             rel="noopener noreferrer"
-            aria-label={`Abrir ficha de ${name} em nova aba`}
           >
-            Abrir ficha <ExternalLink size={13} />
+            Abrir imóvel em nova aba <ExternalLink size={13} aria-hidden="true" />
           </a>
         )}
-        {onToggle && (
-          <button
-            type="button"
-            aria-label={`${action} ${name}`}
-            disabled={disabled}
-            onClick={onToggle}
-            className="inline-flex min-h-10 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-primary hover:bg-muted disabled:opacity-50"
-          >
-            {selected ? <X size={15} /> : <Plus size={15} />}
-            {action}
-          </button>
-        )}
+        {children}
       </div>
     </article>
   );
 }
+
 export function PropertyReadError({ children, retry }: { children: string; retry: () => void }) {
   return (
     <p role="alert" className="text-xs text-destructive">
@@ -141,27 +138,25 @@ export function PropertyReadError({ children, retry }: { children: string; retry
     </p>
   );
 }
+
 export function SavedAttendanceProperties({ id, version }: { id: string; version: string }) {
   const query = useAttendancePropertyLinks(id, version, true);
-  if (query.isError)
-    return (
-      <PropertyReadError retry={() => void query.refetch()}>
-        Falha ao consultar as alternativas.
-      </PropertyReadError>
-    );
-  if (query.isPending)
-    return (
-      <p role="status" className="mt-2 text-xs text-muted-foreground">
-        Consultando alternativas…
-      </p>
-    );
-  if (!query.data.length) return null;
   return (
-    <section className="mt-3 space-y-2" aria-label="Alternativas vinculadas">
-      <h4 className="text-sm font-semibold">Alternativas vinculadas ({query.data.length})</h4>
-      {query.data.map((link) => (
-        <PropertyCard key={link.linkId} property={link.property} selected />
-      ))}
+    <section className="mt-3 space-y-2" aria-label="Imóveis vinculados">
+      <h4 className="text-sm font-semibold">Imóveis vinculados{query.data?.length ? ` (${query.data.length})` : ""}</h4>
+      {query.isError ? (
+        <PropertyReadError retry={() => void query.refetch()}>
+          Falha ao consultar os imóveis vinculados.
+        </PropertyReadError>
+      ) : query.isPending ? (
+        <p role="status" className="text-xs text-muted-foreground">Consultando vínculos…</p>
+      ) : query.data.length ? (
+        query.data.map((link) => (
+          <PropertyCard key={link.linkId} property={link.property} principal={link.role === "principal"} />
+        ))
+      ) : (
+        <p className="text-xs text-muted-foreground">Nenhum imóvel vinculado.</p>
+      )}
     </section>
   );
 }

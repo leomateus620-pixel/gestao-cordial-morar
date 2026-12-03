@@ -3,10 +3,9 @@ const assert = require("node:assert/strict");
 const { chromium } = require(process.env.CRM_PLAYWRIGHT_MODULE || "playwright");
 const preview =
   process.env.CRM_PREVIEW_URL || "http://127.0.0.1:5181/tests/atendimentos/preview.html";
-const main = (index) => "40000000-0000-4000-8000-00000000000" + index;
 
 for (const width of [1366, 390]) {
-  test("cadastro, troca rápida e reabertura · " + width, async () => {
+  test("busca, cadastro e edição de imóveis vinculados · " + width, async () => {
     const browser = await chromium.launch({ channel: process.env.CRM_CHROME_CHANNEL });
     try {
       const page = await browser.newPage({
@@ -14,66 +13,103 @@ for (const width of [1366, 390]) {
         reducedMotion: "reduce",
       });
       page.setDefaultTimeout(9000);
-      await page.goto(preview + "?count=1&initial=list&role=admin_owner");
-      await page
-        .getByRole("button", { name: /^novo( atendimento)?$/i })
-        .filter({ visible: true })
-        .first()
-        .click();
-      await page.getByLabel("Nome do contato").fill("Consulta de homologação");
-      await page.getByPlaceholder("(55) 99999-9999").fill("55988888888");
-      await page.getByRole("button", { name: "Lead da imobiliária", exact: true }).click();
-      const pick = page.getByRole("combobox", { name: "Escolher imóvel principal" });
-      const button = (name) => page.getByRole("button", { name, exact: true });
-      const choose = async (id) => {
-        await button("Trocar imóvel").click();
-        await pick.selectOption(main(id));
+      await page.goto(preview + "?count=1&initial=list&role=admin_owner&scenario=imoveis", {
+        waitUntil: "domcontentloaded",
+        timeout: 30000,
+      });
+      const button = (name) => page.getByRole("button", { name, exact: typeof name === "string" });
+      const form = () => page.getByRole("region", { name: "Imóveis vinculados" }).filter({ visible: true }).last();
+      const contact = page.getByLabel("Nome do contato");
+      const search = page.getByRole("textbox", { name: "Buscar imóvel no catálogo" });
+      const select = (label) =>
+        page.locator("form label").filter({ has: page.getByText(label, { exact: true }) }).locator("select");
+      const add = async (term, title) => {
+        if (!(await search.isVisible())) await form().getByRole("button", { name: "Adicionar imóvel", exact: true }).first().click();
+        await search.fill(term);
+        await page.getByRole("list", { name: "Resultados da busca" })
+          .getByRole("button", { name: new RegExp("^Adicionar " + title) }).click();
       };
-      await pick.selectOption(main(0));
-      await choose(1);
-      await button("Selecionar Casa Oliveira").waitFor();
-      await page.waitForTimeout(760); // primeira consulta termina depois da segunda
-      assert.equal(await button("Selecionar Casa Aurora").count(), 0);
-      await choose(2);
-      await page.getByText(/Nenhum imóvel semelhante|Nenhuma alternativa compatível/i).waitFor();
-      await choose(3);
-      await page.getByText("Falha ao buscar semelhantes.").waitFor();
-      await choose(0);
-      await button("Selecionar Casa Aurora").click();
-      await button("Trocar imóvel").click();
-      page.once("dialog", (dialog) => dialog.dismiss());
-      await pick.selectOption(main(1));
-      await button("Remover Casa Aurora").waitFor();
-      assert.equal(
-        await page.getByLabel("Nome do contato").inputValue(),
-        "Consulta de homologação",
-      );
-      await button("Selecionar Casa Jardim").click();
-      const section = page.getByRole("region", { name: "Imóveis do atendimento" });
+      const openRecord = () =>
+        button(/(Ver|Abrir) atendimento de Consulta de homologação/i).first().click();
+      const count = (n) => form().getByText(n + "/5", { exact: true }).waitFor();
+
+      await button(/^novo( atendimento)?$/i).filter({ visible: true }).first().click();
+      await contact.fill("Consulta de homologação");
+      await page.getByPlaceholder("(55) 99999-9999").fill("55988888888");
+      await button("Lead da imobiliária").click();
+      await select("Tipo de imóvel").selectOption("apartamento");
+
+      await count(0);
+      await form().getByRole("button", { name: "Adicionar imóvel", exact: true }).click();
+      await search.fill("3458");
+      await page.getByText("Encontrado pelo código 3458 da Morar", { exact: true }).waitFor();
+      await add("3458", "Casa Horizonte");
+      await add("QA-2", "Casa Aurora");
+      await count(2);
+      assert.equal(await contact.inputValue(), "Consulta de homologação");
+      await button("Salvar atendimento").click();
+      await openRecord();
+      const detail = page.getByRole("region", { name: "Imóveis vinculados" }).filter({ visible: true });
+      await detail.getByText("Casa Horizonte", { exact: true }).waitFor();
+      const links = detail.getByRole("link", { name: "Abrir imóvel em nova aba" });
+      assert.equal(await links.count(), 2);
+      assert.equal(await links.first().getAttribute("target"), "_blank");
+      assert.equal(await links.first().getAttribute("rel"), "noopener noreferrer");
+
+      await button("Editar atendimento").filter({ visible: true }).first().click();
+      await count(2);
+      await button(/^Ver semelhantes a Casa Aurora/).click();
+      await button(/Semelhantes a .* Casa Aurora/).waitFor();
+      await button(/^Adicionar semelhante Casa Jardim/).click();
+      await count(3);
+      await add("QA-4", "Casa Oliveira");
+      await add("QA-5", "Casa Primavera");
+      await count(5);
+      await form().getByText("Limite de cinco imóveis. Remova um vínculo para liberar uma vaga.").waitFor();
+      await search.fill("QA-6");
+      const sixth = page.getByRole("list", { name: "Resultados da busca" })
+        .getByRole("button", { name: /^Adicionar Casa Figueira/ });
+      await sixth.waitFor();
+      assert.equal(await sixth.isDisabled(), true);
+
+      await button(/^Tornar principal Casa Jardim/).click();
+      await form().getByRole("article").filter({ hasText: "Casa Jardim" })
+        .getByText("Principal", { exact: true }).waitFor();
+      await button(/^Remover Casa Jardim/).click();
+      await form().getByRole("article").filter({ hasText: "Casa Horizonte" })
+        .getByText("Principal", { exact: true }).waitFor();
+      await count(4);
+      await add("QA-6", "Casa Figueira");
+      await count(5);
       if (process.env.CRM_EVIDENCE_DIR)
-        await section.screenshot({ path: process.env.CRM_EVIDENCE_DIR + "/crm-" + width + ".png" });
+        await form().screenshot({ path: process.env.CRM_EVIDENCE_DIR + "/crm-" + width + ".png" });
       assert.equal(
         await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
         false,
       );
-      await button("Salvar atendimento").click();
-      await page
-        .getByRole("button", { name: /(Ver|Abrir) atendimento de Consulta de homologação/i })
-        .first()
-        .click();
-      const links = page.getByRole("region", { name: "Alternativas vinculadas" });
-      await links.getByText("Casa Aurora", { exact: true }).waitFor();
-      await links.getByText("Casa Jardim", { exact: true }).waitFor();
-      await button("Editar atendimento").filter({ visible: true }).first().click();
-      await button("Remover Casa Aurora").click();
+
       await button("Salvar alterações").click();
-      if (!(await links.isVisible()))
-        await page
-          .getByRole("button", { name: /(Ver|Abrir) atendimento de Consulta de homologação/i })
-          .first()
-          .click();
-      await links.getByText("Casa Jardim", { exact: true }).waitFor();
-      await links.getByText("Casa Aurora", { exact: true }).waitFor({ state: "detached" });
+      await contact.waitFor({ state: "hidden" });
+      await page.reload();
+      await openRecord();
+      await detail.getByText("Casa Figueira", { exact: true }).waitFor();
+      assert.equal(await links.count(), 5);
+      await detail.getByRole("article").filter({ hasText: "Casa Horizonte" })
+        .getByText("Principal", { exact: true }).waitFor();
+      assert.equal(await detail.getByText("Casa Jardim", { exact: true }).count(), 0);
+
+      await button("Editar atendimento").filter({ visible: true }).first().click();
+      await count(5);
+      const agency = select("Imobiliária");
+      const prompt = page.waitForEvent("dialog");
+      const changedAgency = agency.selectOption("morar");
+      const dialog = await prompt;
+      assert.match(dialog.message(), /Casa Horizonte/);
+      await dialog.dismiss();
+      await changedAgency;
+      await count(5);
+      assert.equal(await agency.inputValue(), "cordial");
+      assert.equal(await contact.inputValue(), "Consulta de homologação");
     } finally {
       await browser.close();
     }
