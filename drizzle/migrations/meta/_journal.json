@@ -939,6 +939,13 @@
       "when": 1796320442585,
       "tag": "0133_attendance_visits_catalog_check",
       "breakpoints": true
+    },
+    {
+      "idx": 134,
+      "version": "7",
+      "when": 1796329647954,
+      "tag": "0134_attendance_linked_properties",
+      "breakpoints": true
     }
   ]
 }
