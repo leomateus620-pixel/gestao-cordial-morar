@@ -4,11 +4,13 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AtendimentoFormModal } from "@/components/atendimentos/AtendimentoFormModal";
 import { AtendimentoHandoffDialog } from "@/components/atendimentos/AtendimentoHandoffDialog";
+import { AtendimentoVisitDialog } from "@/components/atendimentos/AtendimentoVisitDialog";
 import { canSeeAttendanceHandoffMessage } from "@/lib/access-control";
 import { createAttendance } from "@/lib/attendances/attendances.functions";
 import { sendBrokerAssignmentEmail, sendFirstAttendanceEmail } from "@/lib/attendances/email.functions";
 import { upsertAgendaEvent } from "@/lib/agenda/agenda.functions";
 import { buildNextStepAgendaEvent } from "@/lib/atendimentos/next-step-event";
+import { attendanceBeforeVisit, requestsAttendanceVisit } from "@/lib/atendimentos/visit-intent";
 import { AGENDA_QUERY_KEY } from "@/hooks/useAgenda";
 import { useSession } from "@/lib/auth-mock";
 import { ATTENDANCES_QUERY_KEY } from "@/hooks/useAttendances";
@@ -30,6 +32,7 @@ export function NovoAtendimentoSheet({
   const qc = useQueryClient();
   const session = useSession();
   const [handoffAtendimento, setHandoffAtendimento] = useState<Atendimento | null>(null);
+  const [visitAttendance, setVisitAttendance] = useState<Atendimento | null>(null);
   const mutation = useMutation({
     mutationFn: (input: AtendimentoCreateInput) => createAttendance({ data: input }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ATTENDANCES_QUERY_KEY }),
@@ -37,8 +40,14 @@ export function NovoAtendimentoSheet({
 
   async function handleSubmit(input: AtendimentoCreateInput) {
     try {
-      const created = await mutation.mutateAsync(input);
-      if (canSeeAttendanceHandoffMessage(session)) setHandoffAtendimento(created);
+      const visitRequested = requestsAttendanceVisit(input);
+      const created = await mutation.mutateAsync(visitRequested ? attendanceBeforeVisit(input) : input);
+      if (visitRequested) {
+        setVisitAttendance(created);
+        onOpenChange(false);
+      } else if (canSeeAttendanceHandoffMessage(session)) {
+        setHandoffAtendimento(created);
+      }
       // "Próximo passo" com data cria o evento correspondente na Agenda.
       void (async () => {
         try {
@@ -101,6 +110,15 @@ export function NovoAtendimentoSheet({
         autorNome={session?.nome}
         onClose={() => setHandoffAtendimento(null)}
       />
+      {visitAttendance && (
+        <AtendimentoVisitDialog
+          id={visitAttendance.id}
+          onClose={() => {
+            setVisitAttendance(null);
+            if (canSeeAttendanceHandoffMessage(session)) setHandoffAtendimento(visitAttendance);
+          }}
+        />
+      )}
     </>
   );
 }

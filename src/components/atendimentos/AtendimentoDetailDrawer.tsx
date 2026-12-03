@@ -1,4 +1,5 @@
 import { SavedAttendanceProperties } from "./AttendancePropertyCards";
+import { AtendimentoVisitStatus } from "./AtendimentoVisitStatus";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAttendanceReadOnly } from "./attendance-read-only";
 import { AtendimentoConvertSaleCard } from "./AtendimentoConvertSaleCard";
@@ -196,7 +197,7 @@ export function AtendimentoDetailDrawer({
     setStagePending(true);
     try {
       await onStageChange(atendimento!.id, stage);
-      toast.success(`Atendimento movido para ${pipelineStageLabel(stage)}.`);
+      if (stage !== "visita") toast.success(`Atendimento movido para ${pipelineStageLabel(stage)}.`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Erro ao mudar etapa.");
     } finally {
@@ -230,7 +231,7 @@ export function AtendimentoDetailDrawer({
                       {pipelineStageLabel(atendimento.pipelineStage)}
                     </span>
                   </div>
-                  <SheetTitle className="mt-1 line-clamp-2 text-xl font-extrabold leading-6 tracking-[-0.02em] text-stone-950 sm:text-2xl sm:leading-7">
+                  <SheetTitle id="attendance-detail-title" tabIndex={-1} className="mt-1 line-clamp-2 text-xl font-extrabold leading-6 tracking-[-0.02em] text-stone-950 sm:text-2xl sm:leading-7">
                     {atendimento.clienteNome}
                   </SheetTitle>
                   <SheetDescription className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-medium text-stone-600">
@@ -281,6 +282,10 @@ export function AtendimentoDetailDrawer({
                     }
                     void changeStage(stage);
                   }}
+                />
+                <AtendimentoVisitStatus
+                  atendimento={atendimento}
+                  onSchedule={() => void onStageChange(atendimento.id, "visita")}
                 />
 
                 <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
@@ -432,9 +437,11 @@ export function AtendimentoDetailDrawer({
                             ) : null}
                             <a
                               href={`/imoveis/${atendimento.imovel.id}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
                               className="mt-2 inline-flex items-center gap-1 text-[11px] font-extrabold text-teal-800 hover:text-teal-950"
                             >
-                              Abrir imóvel <ExternalLink className="size-3" />
+                              Abrir imóvel em nova aba <ExternalLink aria-hidden="true" className="size-3" />
                             </a>
                           </div>
                         ) : (
@@ -501,7 +508,7 @@ export function AtendimentoDetailDrawer({
                             </ActionButton>
                             <ActionButton
                               icon={CalendarCheck2}
-                              onClick={() => setActiveKind("criar-visita")}
+                              onClick={() => void onStageChange(atendimento.id, "visita")}
                             >
                               Criar visita
                             </ActionButton>

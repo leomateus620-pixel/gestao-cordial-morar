@@ -341,8 +341,7 @@ export const listImoveis = createServerFn({ method: "GET" })
       query = columns.length === 1 ? query.eq(columns[0], code) : query.or(columns.map((c) => `${c}.eq.${code}`).join(","));
     } else {
 
-    // A view `properties_catalog` resolve, no banco, em quais sites o imóvel
-    // está publicado (ou a carteira de origem quando ainda não há vínculo).
+    // O recorte usa os sites próprios, com a carteira de origem como fallback.
 
     // Arquivados ficam guardados no sistema, mas fora do catálogo ativo.
     if (data.situacao) {
@@ -356,7 +355,7 @@ export const listImoveis = createServerFn({ method: "GET" })
     }
 
     if (data.carteira === "ambas") {
-      query = query.contains("providers", ["cordial"]).contains("providers", ["morar"]);
+      query = query.contains("providers", ["cordial", "morar"]);
     } else if (data.carteira && data.carteira !== "todas") {
       query = query.contains("providers", [data.carteira]);
     }
@@ -365,7 +364,18 @@ export const listImoveis = createServerFn({ method: "GET" })
     if (data.tipo) query = query.eq("tipo", data.tipo);
     if (data.cidade) query = query.eq("cidade", data.cidade);
     if (data.bairro) query = query.eq("bairro", data.bairro);
-    if (data.statusPublicacao) query = query.contains("publication_statuses", [data.statusPublicacao]);
+    if (data.statusPublicacao) {
+      const status = data.statusPublicacao;
+      if (data.carteira === "ambas") {
+        query = query.eq("cordial_publication_state", status).eq("morar_publication_state", status);
+      } else if (data.carteira === "cordial") {
+        query = query.eq("cordial_publication_state", status);
+      } else if (data.carteira === "morar") {
+        query = query.eq("morar_publication_state", status);
+      } else {
+        query = query.contains("publication_statuses", [status]);
+      }
+    }
 
     if (typeof data.valorMin === "number") query = query.gte("valor", data.valorMin);
     if (typeof data.valorMax === "number") query = query.lte("valor", data.valorMax);
@@ -424,10 +434,11 @@ export const listImoveis = createServerFn({ method: "GET" })
 
     const other = code ? otherBrandFor(data.carteira) : null;
     if (other && !(count ?? 0)) {
-      const { count: otherCount } = await context.supabase
+      const { count: otherCount, error: otherError } = await context.supabase
         .from("properties_catalog")
         .select("id", { count: "exact", head: true })
         .eq(other === "cordial" ? "codigo_cordial" : "codigo_morar", code as string);
+      if (otherError) throw new Error(otherError.message);
       otherBrandMatch = (otherCount ?? 0) > 0 ? other : null;
     }
 

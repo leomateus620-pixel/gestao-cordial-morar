@@ -31,6 +31,7 @@ import {
   DEFAULT_FILTERS,
   countActiveFilters,
   parseCatalogSearch,
+  patchCatalogSearch,
   serializeCatalogSearch,
   toListInput,
   type CatalogFilters,
@@ -119,11 +120,11 @@ function Page() {
     (patch: Partial<CatalogFilters>) => {
       navigate({
         to: "/imoveis",
-        search: serializeCatalogSearch({ ...filters, ...patch }),
+        search: (previous) => patchCatalogSearch(previous, patch),
         replace: true,
       });
     },
-    [filters, navigate],
+    [navigate],
   );
 
   const resetFilters = useCallback(() => {

@@ -21,7 +21,9 @@ if (!location.hash) {
   const initial =
     params.get("initial") === "list"
       ? "modo=lista"
-      : "modo=etapa&etapa=primeiro_contato&origem=funil";
+      : params.get("initial") === "kanban"
+        ? "modo=funil"
+        : "modo=etapa&etapa=primeiro_contato&origem=funil";
   history.replaceState(
     {},
     "",

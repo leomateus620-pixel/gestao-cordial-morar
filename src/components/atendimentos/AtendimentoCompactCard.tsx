@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { pipelineStageUi } from "@/components/atendimentos/pipeline-ui";
+import { AtendimentoVisitStatus } from "./AtendimentoVisitStatus";
 import { WORKSPACE_PIPELINE_STAGES } from "@/lib/atendimentos/stage-workspace";
 import { cn } from "@/lib/utils";
 import {
@@ -127,7 +128,7 @@ export function AtendimentoCompactCard({
     setMoveError(null);
     try {
       await onStageChange(atendimento.id, stage);
-      if (stage !== "em_espera")
+      if (stage !== "em_espera" && stage !== "visita")
         toast.success(`Atendimento movido para ${pipelineStageLabel(stage)}.`);
     } catch (error) {
       const message =
@@ -144,6 +145,8 @@ export function AtendimentoCompactCard({
   return (
     <article
       ref={cardRef}
+      data-attendance-card={atendimento.id}
+      tabIndex={-1}
       aria-labelledby={`atendimento-name-${atendimento.id}`}
       aria-busy={moving || undefined}
       data-attendance-id={atendimento.id}
@@ -235,6 +238,14 @@ export function AtendimentoCompactCard({
           </div>
         </dl>
 
+        {atendimento.pipelineStage === "visita" && (
+          <div className="mt-3">
+            <AtendimentoVisitStatus
+              atendimento={atendimento}
+              onSchedule={() => void onStageChange(atendimento.id, "visita")}
+            />
+          </div>
+        )}
         <div
           className={cn("border-t border-border/70 pt-3", density === "compacta" ? "mt-4" : "mt-5")}
         >

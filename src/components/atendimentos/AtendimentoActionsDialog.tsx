@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Dialog,
   DialogContent,
@@ -81,7 +81,7 @@ export function AtendimentoActionsDialog({
             {descriptionFor(kind, atendimento.clienteNome)}
           </DialogDescription>
         </DialogHeader>
-        <FormBody
+        <AtendimentoActionForm
           kind={kind}
           atendimento={atendimento}
           brokerOptions={brokerOptions}
@@ -126,18 +126,20 @@ function descriptionFor(kind: AtendimentoActionKind, nome: string) {
   }
 }
 
-function FormBody({
+export function AtendimentoActionForm({
   kind,
   atendimento,
   onSubmit,
   onCancel,
-  brokerOptions,
+  brokerOptions = [],
+  submitLabel = "Confirmar",
 }: {
   kind: AtendimentoActionKind;
   atendimento: Atendimento;
   onSubmit: (payload: AtendimentoActionPayload) => Promise<void>;
   onCancel: () => void;
-  brokerOptions: ScopedBrokerOption[];
+  brokerOptions?: ScopedBrokerOption[];
+  submitLabel?: string;
 }) {
   // Local state per-kind
   const currentUser = useSession();
@@ -156,6 +158,7 @@ function FormBody({
   const [motivoPreset, setMotivoPreset] = useState(motivosComuns[0]);
   const [motivoLivre, setMotivoLivre] = useState("");
   const [saving, setSaving] = useState(false);
+  const submitting = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const eligibleBrokers = brokerOptions.filter((broker) =>
     brokerCanServeAgency(broker, atendimento.imobiliaria),
@@ -175,7 +178,9 @@ function FormBody({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (submitting.current) return;
     setError(null);
+    submitting.current = true;
     try {
       setSaving(true);
       if (kind === "vincular-corretor") {
@@ -206,6 +211,7 @@ function FormBody({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao salvar.");
     } finally {
+      submitting.current = false;
       setSaving(false);
     }
   }
@@ -367,13 +373,14 @@ function FormBody({
       )}
 
       {error && (
-        <p className="rounded-xl bg-destructive/8 px-3 py-2 text-xs text-destructive">{error}</p>
+        <p role="alert" className="rounded-xl bg-destructive/8 px-3 py-2 text-xs text-destructive">{error}</p>
       )}
 
       <DialogFooter className="gap-2 pt-2 sm:gap-2">
         <button
           type="button"
           onClick={onCancel}
+          disabled={saving && kind === "criar-visita"}
           className="rounded-2xl bg-white/60 px-4 py-2 text-xs font-semibold text-foreground/72 transition hover:bg-white/80"
         >
           Cancelar
@@ -383,7 +390,7 @@ function FormBody({
           disabled={saving}
           className="rounded-2xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-teal-700/25 transition hover:bg-teal-800 disabled:opacity-60"
         >
-          {saving ? "Salvando..." : "Confirmar"}
+          {saving ? "Salvando..." : submitLabel}
         </button>
       </DialogFooter>
     </form>

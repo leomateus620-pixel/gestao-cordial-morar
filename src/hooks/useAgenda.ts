@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "@/lib/auth-mock";
+import { ATTENDANCES_QUERY_KEY } from "@/lib/atendimentos/query-cache";
 import {
   listAgendaEvents,
   upsertAgendaEvent,
@@ -71,6 +72,7 @@ export function useAgenda(
   const invalidate = () =>
     Promise.all([
       qc.invalidateQueries({ queryKey: ["agenda", "events"] }),
+      qc.invalidateQueries({ queryKey: ATTENDANCES_QUERY_KEY }),
       qc.invalidateQueries({ queryKey: ["equipe-performance"] }),
     ]);
 

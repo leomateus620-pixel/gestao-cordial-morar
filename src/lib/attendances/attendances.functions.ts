@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
+import { z } from "zod";
 import type {
   AttendancePropertyChanges,
   Atendimento,
@@ -10,6 +11,7 @@ import type {
   AtendimentoStageTransition,
   AtendimentoStatus,
   AtendimentoUltimaAcao,
+  AtendimentoVisita,
   AtendimentoUpdatePatch,
   ContatoPreferencialAtendimento,
   DormitoriosAtendimento,
@@ -347,6 +349,85 @@ function latestActions(rows: LastActionRow[]) {
   return result;
 }
 
+function mapVisit(row: {
+  event_id: string;
+  imobiliaria: AtendimentoVisita["imobiliaria"];
+  inicio: string;
+  local: string | null;
+}): AtendimentoVisita {
+  return { id: row.event_id, imobiliaria: row.imobiliaria, inicio: row.inicio, local: row.local };
+}
+
+async function upcomingVisits(db: SupabaseClient<Database>, ids: string[]) {
+  if (!ids.length) return new Map<string, AtendimentoVisita>();
+  const { data, error } = await db.rpc("attendance_upcoming_visits", { p_ids: ids });
+  if (error) throw new Error(error.message);
+  return new Map(data.map((row) => [row.attendance_id, mapVisit(row)]));
+}
+
+export const getAttendanceVisitPlan = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ id: z.uuid() }))
+  .handler(async ({ data, context }) => {
+    await assertAttendanceWriter(context);
+    const { data: row, error } = await context.supabase
+      .from("attendances")
+      .select(ATTENDANCE_SAFE_COLUMNS)
+      .eq("id", data.id)
+      .maybeSingle();
+    if (error) throw new Error(friendlyAttendanceError(error));
+    if (!row) throw new Error("Atendimento indisponível para edição.");
+    const visits = await upcomingVisits(context.supabase, [data.id]);
+    return { atendimento: rowToAtendimento(row as unknown as DbRow), visita: visits.get(data.id) ?? null };
+  });
+
+const visitCommand = z.object({
+  id: z.uuid(),
+  version: z.iso.datetime({ offset: true }),
+  selection: z.discriminatedUnion("kind", [
+    z.object({
+      kind: z.literal("reuse"),
+      id: z.uuid(),
+      inicio: z.iso.datetime({ offset: true }),
+      local: z.string().nullable(),
+    }),
+    z.object({
+      kind: z.literal("create"),
+      requestId: z.uuid(),
+      inicio: z.iso.datetime({ offset: true }),
+      duracaoMin: z.int().min(15).multipleOf(15),
+      local: z.string().trim(),
+      observacoes: z.string().trim(),
+    }),
+  ]),
+});
+export type AttendanceVisitSelection = z.infer<typeof visitCommand>["selection"];
+
+export const scheduleAttendanceVisit = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(visitCommand)
+  .handler(async ({ data, context }) => {
+    await assertAttendanceWriter(context);
+    const selection = data.selection;
+    const { data: result, error } = await context.supabase
+      .rpc("attendance_schedule_visit", {
+        p_id: data.id,
+        p_version: data.version,
+        p_start: selection.inicio,
+        p_location: selection.local ?? undefined,
+        ...(selection.kind === "reuse"
+          ? { p_existing_id: selection.id }
+          : {
+              p_request_id: selection.requestId,
+              p_duration: selection.duracaoMin,
+              p_notes: selection.observacoes,
+            }),
+      })
+      .single();
+    if (error) throw new Error(friendlyAttendanceError(error));
+    return { visita: mapVisit(result), updatedAt: result.updated_at, created: result.created };
+  });
+
 /**
  * Busca pontual de um atendimento pelo id. Usada como rede de segurança quando
  * um link (notificação/e-mail) aponta para um atendimento que não está na lista
@@ -377,7 +458,12 @@ export const getAttendanceById = createServerFn({ method: "GET" })
         throw new Error(error.message);
       }
       if (!row) return { status: "not_found" };
-      return { status: "ok", atendimento: rowToAtendimento(row as unknown as DbRow) };
+      const atendimento = rowToAtendimento(row as unknown as DbRow);
+      if (atendimento.pipelineStage === "visita") {
+        const visits = await upcomingVisits(context.supabase, [atendimento.id]);
+        atendimento.visita = visits.get(atendimento.id) ?? null;
+      }
+      return { status: "ok", atendimento };
     },
   );
 
@@ -410,9 +496,13 @@ export const listAttendances = createServerFn({ method: "GET" })
     // Batch IDs to keep IN URLs small even after loading more than one API page.
     const transitions = new Map<string, AtendimentoStageTransition>();
     const lastActions = new Map<string, AtendimentoUltimaAcao>();
+    const visits = new Map<string, AtendimentoVisita>();
     for (let offset = 0; offset < rows.length; offset += 100) {
-      const ids = rows.slice(offset, offset + 100).map((row) => row.id);
-      const [historyPage, lastPage] = await Promise.all([
+      const batch = rows.slice(offset, offset + 100);
+      const ids = batch.map((row) => row.id);
+      const visitIds = isViewer ? [] : batch.filter((row) => row.pipeline_stage === "visita" ||
+        (!row.pipeline_stage && row.status === "visita_agendada")).map((row) => row.id);
+      const [historyPage, lastPage, visitPage] = await Promise.all([
         context.supabase
           .from("attendance_history")
           .select(
@@ -430,6 +520,7 @@ export const listAttendances = createServerFn({ method: "GET" })
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
           .limit(Math.min(Math.max(ids.length * 8, 100), 1500)),
+        upcomingVisits(context.supabase, visitIds),
       ]);
       if (historyPage.error) throw new Error(historyPage.error.message);
       if (lastPage.error) throw new Error(lastPage.error.message);
@@ -439,11 +530,15 @@ export const listAttendances = createServerFn({ method: "GET" })
         transitions.set(id, transition);
       for (const [id, action] of latestActions((lastPage.data ?? []) as unknown as LastActionRow[]))
         lastActions.set(id, action);
+      for (const [id, visit] of visitPage) visits.set(id, visit);
     }
 
-    return rows.map((row) =>
-      rowToAtendimento(row, transitions.get(row.id), lastActions.get(row.id)),
-    );
+    return rows.map((row) => {
+      const atendimento = rowToAtendimento(row, transitions.get(row.id), lastActions.get(row.id));
+      if (!isViewer && atendimento.pipelineStage === "visita")
+        atendimento.visita = visits.get(row.id) ?? null;
+      return atendimento;
+    });
   });
 
 export type AttendanceBrokerOption = {

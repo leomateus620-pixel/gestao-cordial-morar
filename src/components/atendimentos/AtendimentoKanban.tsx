@@ -1,13 +1,15 @@
-import { useMemo } from "react";
+import { useMemo, useRef, useState, type PointerEvent } from "react";
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
   CircleDot,
+  GripVertical,
   PauseCircle,
 } from "lucide-react";
 import { AtendimentoCard } from "@/components/atendimentos/AtendimentoCard";
+import { useAttendanceReadOnly } from "./attendance-read-only";
 import type { AtendimentoActionPayload } from "@/components/atendimentos/AtendimentoActionsDialog";
 import { pipelineStageUi } from "@/components/atendimentos/pipeline-ui";
 import { isAtendimentoOverdue } from "@/services/atendimentos";
@@ -208,6 +210,23 @@ function KanbanDesktop({
   grouped,
   ...props
 }: Props & { grouped: Map<PipelineStage, Atendimento[]> }) {
+  const readOnly = useAttendanceReadOnly();
+  const dragged = useRef<{ id: string; x: number; y: number } | null>(null);
+  const [visitDropActive, setVisitDropActive] = useState(false);
+
+  function isVisitDrop(event: PointerEvent<HTMLElement>) {
+    const origin = dragged.current;
+    if (!origin || Math.hypot(event.clientX - origin.x, event.clientY - origin.y) <= 8) return false;
+    return Boolean(
+      document.elementFromPoint(event.clientX, event.clientY)?.closest("[data-visit-drop-zone]"),
+    );
+  }
+
+  function clearDrag() {
+    dragged.current = null;
+    setVisitDropActive(false);
+  }
+
   return (
     <div className="-mx-4 overflow-x-auto px-4 pb-3 sm:-mx-5 sm:px-5 lg:mx-0 lg:px-0">
       <div className="grid min-w-[1450px] grid-cols-5 gap-4 2xl:min-w-0">
@@ -224,8 +243,10 @@ function KanbanDesktop({
               className={cn(
                 "min-w-0 overflow-hidden rounded-[1.65rem] border shadow-[0_14px_34px_-28px_rgba(31,41,55,0.9)]",
                 ui.column,
+                stage === "visita" && visitDropActive && "ring-2 ring-teal-600",
               )}
               aria-labelledby={`stage-${stage}`}
+              data-visit-drop-zone={stage === "visita" ? "" : undefined}
             >
               <header className="border-b border-stone-900/8 bg-white/72 px-4 py-3.5">
                 <div className="flex items-start justify-between gap-3">
@@ -287,6 +308,36 @@ function KanbanDesktop({
                         onStageChange={props.onStageChange}
                         onAction={props.onAction}
                         brokerOptions={props.brokerOptions}
+                        dragHandle={!readOnly && stage !== "visita" && (
+                          <span
+                            title="Arrastar para Visita"
+                            aria-hidden="true"
+                            className="grid size-7 shrink-0 cursor-grab touch-none select-none place-items-center rounded-lg text-stone-500 hover:bg-stone-100 active:cursor-grabbing"
+                            onClick={(event) => event.stopPropagation()}
+                            onPointerDown={(event) => {
+                              if (!event.isPrimary || event.button !== 0) return;
+                              event.currentTarget.setPointerCapture(event.pointerId);
+                              dragged.current = {
+                                id: atendimento.id,
+                                x: event.clientX,
+                                y: event.clientY,
+                              };
+                            }}
+                            onPointerMove={(event) => {
+                              if (dragged.current) setVisitDropActive(Boolean(isVisitDrop(event)));
+                            }}
+                            onPointerUp={(event) => {
+                              const id = dragged.current?.id;
+                              const drop = isVisitDrop(event);
+                              clearDrag();
+                              if (!readOnly && id && drop) void props.onStageChange(id, "visita");
+                            }}
+                            onPointerCancel={clearDrag}
+                            onLostPointerCapture={clearDrag}
+                          >
+                            <GripVertical className="size-4" />
+                          </span>
+                        )}
                       />
                     </div>
                   ))

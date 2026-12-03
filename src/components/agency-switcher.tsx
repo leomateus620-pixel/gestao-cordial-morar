@@ -9,27 +9,30 @@ const options = [
 ];
 
 type AgencyId = (typeof options)[number]["id"];
+type CatalogAgency = AgencyId | "ambas";
+const catalogOptions = [
+  ...options,
+  { id: "ambas", label: "Ambas", color: "var(--system-primary)" },
+] as const;
 
-export function AgencySwitcher({
-  value,
-  onChange,
-  className,
-}: {
-  /** Modo controlado (ex.: filtro de carteira do catálogo de Imóveis). */
-  value?: AgencyId;
-  onChange?: (value: AgencyId) => void;
-  className?: string;
-} = {}) {
+type SwitcherProps = { className?: string } & (
+  | { includeBoth: true; value: CatalogAgency; onChange: (value: CatalogAgency) => void }
+  | { includeBoth?: false; value?: AgencyId; onChange?: (value: AgencyId) => void }
+);
+
+export function AgencySwitcher(props: SwitcherProps = {}) {
+  const { value, className, includeBoth } = props;
   const controlled = value !== undefined;
   const agency = useApp((s) => s.agency);
   const setAgency = useApp((s) => s.setAgency);
-  const [activeAgency, setActiveAgency] = useState<AgencyId>(value ?? agency);
+  const [activeAgency, setActiveAgency] = useState<CatalogAgency>(value ?? agency);
+  const displayedAgency = includeBoth ? value : activeAgency;
   const pendingFrame = useRef<number | null>(null);
   const pointerHandled = useRef(false);
 
   useEffect(() => {
-    setActiveAgency(value ?? agency);
-  }, [agency, value]);
+    if (!includeBoth) setActiveAgency(value ?? agency);
+  }, [agency, includeBoth, value]);
 
   useEffect(
     () => () => {
@@ -38,13 +41,11 @@ export function AgencySwitcher({
     [],
   );
 
-  const changeAgency = (nextAgency: AgencyId) => {
+  const changeAgency = (nextAgency: CatalogAgency) => {
+    if (props.includeBoth) return props.onChange(nextAgency);
+    if (nextAgency === "ambas") return;
     setActiveAgency(nextAgency);
-
-    if (controlled) {
-      onChange?.(nextAgency);
-      return;
-    }
+    if (controlled) return props.onChange?.(nextAgency);
 
     if (pendingFrame.current !== null) window.cancelAnimationFrame(pendingFrame.current);
     if (agency === nextAgency) {
@@ -68,12 +69,13 @@ export function AgencySwitcher({
       )}
     >
 
-      {options.map((o) => (
+      {(includeBoth ? catalogOptions : options).map((o) => (
         <button
           key={o.id}
           type="button"
-          aria-pressed={activeAgency === o.id}
+          aria-pressed={displayedAgency === o.id}
           onPointerDown={(event) => {
+            if (includeBoth) return;
             if (event.pointerType === "mouse" && event.button !== 0) return;
             pointerHandled.current = true;
             changeAgency(o.id);
@@ -86,13 +88,13 @@ export function AgencySwitcher({
             changeAgency(o.id);
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") changeAgency(o.id);
+            if (!includeBoth && (event.key === "Enter" || event.key === " ")) changeAgency(o.id);
           }}
-          style={activeAgency === o.id ? { background: o.color, color: "#fff" } : undefined}
+          style={displayedAgency === o.id ? { background: o.color, color: "#fff" } : undefined}
           className={cn(
             "min-h-9 min-w-0 cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap select-none touch-manipulation [-webkit-tap-highlight-color:transparent] transition-[background-color,color,box-shadow] duration-75 ease-out motion-reduce:transition-none",
             controlled ? "flex-none" : "flex-1 truncate",
-            activeAgency === o.id
+            displayedAgency === o.id
               ? "shadow-[0_6px_18px_-6px_rgba(23,27,33,0.35)]"
               : "text-foreground/60 [@media(hover:hover)]:hover:text-foreground/85",
           )}

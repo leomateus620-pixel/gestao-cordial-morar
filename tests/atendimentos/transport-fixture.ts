@@ -2,9 +2,10 @@ import type {
   Atendimento,
   AtendimentoCreateInput,
   AtendimentoUpdatePatch,
+  AtendimentoVisita,
   PipelineStage,
 } from "../../src/types/atendimento";
-import type { AttendanceHistoryEvent } from "../../src/lib/attendances/attendances.functions";
+import type { AttendanceHistoryEvent, AttendanceVisitSelection } from "../../src/lib/attendances/attendances.functions";
 
 const params = new URLSearchParams(location.search);
 const brokerId = "20000000-0000-4000-8000-000000000001";
@@ -115,6 +116,25 @@ rows = rows.concat(
   })),
 );
 
+const visitScenario = params.get("scenario") === "visitas";
+const visitKey = `qa:atendimento-visitas:${params.get("run") ?? "base"}`;
+if (visitScenario) {
+  const [first, second] = rows;
+  const propertyId = "40000000-0000-4000-8000-000000000000";
+  first.telefone = "55988888888";
+  first.imovelId = propertyId;
+  first.imovel = { id: propertyId, titulo: "Casa da visita", codigo: "1455" };
+  second.visita = {
+    id: "50000000-0000-4000-8000-000000000001",
+    imobiliaria: second.imobiliaria,
+    inicio: new Date(Date.now() + 86_400_000).toISOString(),
+    local: "Plantão",
+  };
+  for (const row of rows) if (row.pipelineStage === "visita") row.visita = null;
+  const stored = sessionStorage.getItem(visitKey);
+  if (stored) rows = JSON.parse(stored) as Atendimento[];
+}
+
 export const fixtureMetrics = { lists: 0, histories: 0, firstOpens: 0, mutations: 0 };
 function changed() {
   window.dispatchEvent(new Event("attendance-fixture-change"));
@@ -154,6 +174,43 @@ export async function getAttendanceById({ data }: { data: { id: string } }) {
   return atendimento
     ? { status: "ok", atendimento: structuredClone(atendimento) }
     : { status: "not_found" };
+}
+export async function getAttendanceVisitPlan({ data }: { data: { id: string } }) {
+  checkAccess();
+  const atendimento = visibleRows().find((row) => row.id === data.id);
+  if (!atendimento) throw new Error("Atendimento indisponível para edição.");
+  return { atendimento: structuredClone(atendimento), visita: atendimento.visita ?? null };
+}
+
+export async function scheduleAttendanceVisit({
+  data,
+}: {
+  data: { id: string; version: string; selection: AttendanceVisitSelection };
+}) {
+  await new Promise((resolve) => setTimeout(resolve, 450));
+  checkAccess();
+  if (params.get("state") === "mutation-error") throw new Error("Falha sintética ao salvar a visita.");
+  const row = rows.find((item) => item.id === data.id);
+  if (!row || row.atualizadoEm !== data.version)
+    throw new Error("O atendimento mudou.");
+  const selection = data.selection;
+  const visit: AtendimentoVisita = row.visita ?? {
+    id: selection.kind === "create" ? selection.requestId : selection.id,
+    imobiliaria: row.imobiliaria,
+    inicio: selection.inicio,
+    local: selection.local,
+  };
+  const created = !row.visita;
+  row.visita = visit;
+  row.pipelineStage = "visita";
+  row.status = "visita_agendada";
+  row.proximoRetorno = visit.inicio;
+  row.proximoPasso = "agendar_visita";
+  row.atualizadoEm = new Date().toISOString();
+  if (visitScenario) sessionStorage.setItem(visitKey, JSON.stringify(rows));
+  fixtureMetrics.mutations += 1;
+  changed();
+  return { visita: visit, updatedAt: row.atualizadoEm, created };
 }
 export async function listAttendanceBrokers() {
   return [
