@@ -824,7 +824,6 @@ export type Database = {
           agenciamento_id: string | null
           assistant_operation_id: string | null
           atendimento_id: string | null
-          attendance_visit_request_id: string | null
           cliente_id: string | null
           cliente_nome: string | null
           concluido_em: string | null
@@ -864,7 +863,6 @@ export type Database = {
           agenciamento_id?: string | null
           assistant_operation_id?: string | null
           atendimento_id?: string | null
-          attendance_visit_request_id?: string | null
           cliente_id?: string | null
           cliente_nome?: string | null
           concluido_em?: string | null
@@ -903,7 +901,6 @@ export type Database = {
           agenciamento_id?: string | null
           assistant_operation_id?: string | null
           atendimento_id?: string | null
-          attendance_visit_request_id?: string | null
           cliente_id?: string | null
           cliente_nome?: string | null
           concluido_em?: string | null
@@ -13376,7 +13373,6 @@ export type Database = {
           codigo_morar: string | null
           com_placa: boolean | null
           complemento: string | null
-          cordial_publication_state: string | null
           corretor_id: string | null
           corretor_nome: string | null
           created_at: string | null
@@ -13407,7 +13403,6 @@ export type Database = {
           logradouro: string | null
           mapa: string | null
           mobiliado: string | null
-          morar_publication_state: string | null
           nome_condominio: string | null
           nome_empreendimento: string | null
           numero: string | null
@@ -13506,7 +13501,6 @@ export type Database = {
           codigo_morar?: string | null
           com_placa?: boolean | null
           complemento?: string | null
-          cordial_publication_state?: string | null
           corretor_id?: string | null
           corretor_nome?: string | null
           created_at?: string | null
@@ -13537,7 +13531,6 @@ export type Database = {
           logradouro?: string | null
           mapa?: string | null
           mobiliado?: string | null
-          morar_publication_state?: string | null
           nome_condominio?: string | null
           nome_empreendimento?: string | null
           numero?: string | null
@@ -13635,7 +13628,6 @@ export type Database = {
           codigo_morar?: string | null
           com_placa?: boolean | null
           complemento?: string | null
-          cordial_publication_state?: string | null
           corretor_id?: string | null
           corretor_nome?: string | null
           created_at?: string | null
@@ -13666,7 +13658,6 @@ export type Database = {
           logradouro?: string | null
           mapa?: string | null
           mobiliado?: string | null
-          morar_publication_state?: string | null
           nome_condominio?: string | null
           nome_empreendimento?: string | null
           numero?: string | null
@@ -14142,36 +14133,6 @@ export type Database = {
       attendance_property_similar: {
         Args: { p_agency: string; p_id: string; p_purpose: string }
         Returns: Json[]
-      }
-      attendance_upcoming_visits: {
-        Args: { p_ids: string[] }
-        Returns: {
-          attendance_id: string
-          event_id: string
-          imobiliaria: Database["public"]["Enums"]["agenda_imobiliaria"]
-          inicio: string
-          local: string | null
-        }[]
-      }
-      attendance_schedule_visit: {
-        Args: {
-          p_id: string
-          p_version: string
-          p_existing_id?: string
-          p_request_id?: string
-          p_start?: string
-          p_duration?: number
-          p_location?: string
-          p_notes?: string
-        }
-        Returns: {
-          event_id: string
-          imobiliaria: Database["public"]["Enums"]["agenda_imobiliaria"]
-          inicio: string
-          local: string | null
-          updated_at: string
-          created: boolean
-        }[]
       }
       attendance_save_with_properties: {
         Args: {
