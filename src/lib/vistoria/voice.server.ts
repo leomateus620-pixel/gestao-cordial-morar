@@ -45,92 +45,85 @@ function headers() {
 }
 
 export const SSE_MAX_BYTES = 1024 * 1024;
-export const ERROR_BODY_MAX_BYTES = 8 * 1024;
 export const TRANSCRIBE_TIMEOUT_MS = 5 * 60_000;
 export const ORGANIZE_TIMEOUT_MS = 2 * 60_000;
 
-/** Lê no máximo `max` bytes do corpo e cancela o resto. */
-export async function readBounded(res: Response, max: number): Promise<string> {
-  if (!res.body) return "";
-  const reader = res.body.getReader();
-  const dec = new TextDecoder();
-  let out = "";
-  let n = 0;
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    n += value.byteLength;
-    out += dec.decode(value.subarray(0, Math.max(0, value.byteLength - Math.max(0, n - max))), { stream: true });
-    if (n >= max) {
-      await reader.cancel().catch(() => undefined);
-      break;
-    }
-  }
-  return out;
-}
-
-async function* sseEvents(res: Response): AsyncGenerator<any> {
-  const reader = res.body!.getReader();
-  const dec = new TextDecoder();
-  let buf = "";
-  let total = 0;
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > SSE_MAX_BYTES) {
-      await reader.cancel().catch(() => undefined);
-      throw new VoiceProviderError("Resposta da transcrição grande demais.", 502);
-    }
-    buf += dec.decode(value, { stream: true });
-    let idx: number;
-    while ((idx = buf.indexOf("\n\n")) >= 0) {
-      const chunk = buf.slice(0, idx);
-      buf = buf.slice(idx + 2);
-      const data = chunk
-        .split("\n")
-        .filter((l) => l.startsWith("data:"))
-        .map((l) => l.slice(5).trim())
-        .join("");
-      if (!data || data === "[DONE]") continue;
-      try {
-        yield JSON.parse(data);
-      } catch {
-        /* ignora fragmentos não-JSON */
-      }
-    }
-  }
-}
+const TEMPORARY_MESSAGE =
+  "o serviço não concluiu a transcrição. O áudio está salvo e tentaremos novamente.";
 
 export class VoiceProviderError extends Error {
   constructor(
     message: string,
     public status: number,
+    public reason = "provider_http",
   ) {
     super(message);
   }
 }
 
+// O resultado só é apresentado depois que o arquivo inteiro é transcrito.
+async function responseText(res: Response): Promise<string> {
+  if (!res.body) throw new VoiceProviderError(TEMPORARY_MESSAGE, 502, "missing_body");
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let text = "";
+  let size = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return text + decoder.decode();
+      size += value.byteLength;
+      if (size > SSE_MAX_BYTES) {
+        throw new VoiceProviderError(TEMPORARY_MESSAGE, 502, "body_too_large");
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } catch (e) {
+    await reader.cancel().catch(() => undefined);
+    if (e instanceof VoiceProviderError) throw e;
+    throw new VoiceProviderError(TEMPORARY_MESSAGE, 502, "body_interrupted");
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function parseObject(data: string): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(data);
+    if (value && typeof value === "object" && !Array.isArray(value))
+      return value as Record<string, unknown>;
+  } catch {
+    /* O corpo pode conter a fala. Nunca registrá-lo. */
+  }
+  throw new VoiceProviderError(TEMPORARY_MESSAGE, 502, "invalid_payload");
+}
+
+function* sseEvents(body: string) {
+  for (const block of body.replace(/\r\n?/g, "\n").split("\n\n")) {
+    const data = block
+      .split("\n")
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).replace(/^ /, ""))
+      .join("\n");
+    if (data && data.trim() !== "[DONE]") yield parseObject(data);
+  }
+}
+
 async function ensureOk(res: Response) {
   if (res.ok) return;
-  const body = await readBounded(res, ERROR_BODY_MAX_BYTES).catch(() => "");
-  let msg = body;
-  try {
-    msg = JSON.parse(body)?.error?.message ?? JSON.parse(body)?.message ?? body;
-  } catch {
-    /* texto puro */
-  }
+  await res.body?.cancel().catch(() => undefined);
   const human =
     res.status === 402
-      ? "créditos de IA esgotados. Tentaremos de novo mais tarde."
-      : res.status === 403
+      ? "créditos de IA esgotados. O áudio está salvo e tentaremos novamente mais tarde."
+      : res.status === 401 || res.status === 403
         ? "acesso ao serviço de transcrição negado."
         : res.status === 429
-          ? "serviço ocupado no momento. Tentaremos de novo em instantes."
+          ? "serviço ocupado no momento. O áudio está salvo e tentaremos novamente em instantes."
           : res.status === 400 || res.status === 413 || res.status === 415
             ? "o áudio não pôde ser lido. Grave novamente ou digite."
-            : "o serviço de transcrição falhou. Tentaremos de novo.";
-  void msg; // detalhe do provedor nunca vai para a tela
+            : res.status === 408 || res.status >= 500
+              ? TEMPORARY_MESSAGE
+              : "o serviço recusou a solicitação de transcrição.";
   throw new VoiceProviderError(human.slice(0, 300), res.status);
 }
 
@@ -141,8 +134,11 @@ async function providerFetch(url: string, init: RequestInit, timeoutMs: number):
   } catch (e) {
     const timeout = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
     throw new VoiceProviderError(
-      timeout ? "a transcrição demorou demais. Tentaremos de novo." : "sem conexão com o serviço de transcrição.",
+      timeout
+        ? "a transcrição demorou demais. O áudio está salvo e tentaremos novamente."
+        : "sem conexão com o serviço. O áudio está salvo e tentaremos novamente.",
       timeout ? 408 : 0,
+      timeout ? "timeout" : "network",
     );
   }
 }
@@ -156,20 +152,58 @@ export async function transcribeAudio(file: Blob, filename: string): Promise<str
   form.append("response_format", "json");
   form.append("stream", "true");
   form.append("languages", "pt");
-  const res = await providerFetch(`${GATEWAY}/v1/audio/transcriptions`, {
-    method: "POST",
-    headers: headers(),
-    body: form,
-  }, TRANSCRIBE_TIMEOUT_MS);
-  await ensureOk(res);
-  let text = "";
-  let final: string | null = null;
-  for await (const ev of sseEvents(res)) {
-    if (ev.type === "transcript.text.delta" && typeof ev.delta === "string") text += ev.delta;
-    if (ev.type === "transcript.text.done" && typeof ev.text === "string") final = ev.text;
-    if (ev.type === "error") throw new VoiceProviderError("o serviço de transcrição falhou. Tentaremos de novo.", 502);
+  let mediaType = "";
+  try {
+    const res = await providerFetch(
+      `${GATEWAY}/v1/audio/transcriptions`,
+      {
+        method: "POST",
+        headers: headers(),
+        body: form,
+      },
+      TRANSCRIBE_TIMEOUT_MS,
+    );
+    await ensureOk(res);
+    mediaType = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+    const body = await responseText(res);
+    let final: unknown;
+    const generic =
+      !mediaType || mediaType === "text/plain" || mediaType === "application/octet-stream";
+    if (mediaType === "application/json" || (generic && body.trimStart().startsWith("{"))) {
+      const result = parseObject(body);
+      if (result.error) throw new VoiceProviderError(TEMPORARY_MESSAGE, 502, "provider_error");
+      final = result.text;
+    } else if (mediaType === "text/event-stream" || (generic && /^data:/m.test(body))) {
+      for (const event of sseEvents(body)) {
+        if (event.type === "error" || event.error)
+          throw new VoiceProviderError(TEMPORARY_MESSAGE, 502, "stream_error");
+        if (event.type === "transcript.text.done") final = event.text;
+      }
+    } else {
+      throw new VoiceProviderError(TEMPORARY_MESSAGE, 502, "unsupported_response");
+    }
+    if (typeof final !== "string")
+      throw new VoiceProviderError(TEMPORARY_MESSAGE, 502, "missing_transcript");
+    const transcript = final.trim();
+    if (!transcript)
+      console.info("[vistoria] transcrição", { reason: "no_speech", model: st.model });
+    return transcript;
+  } catch (error) {
+    if (error instanceof VoiceProviderError) {
+      console.warn("[vistoria] transcrição", {
+        reason: error.reason,
+        status: error.status,
+        model: st.model,
+        format:
+          mediaType === "text/event-stream"
+            ? "sse"
+            : mediaType === "application/json"
+              ? "json"
+              : "other",
+      });
+    }
+    throw error;
   }
-  return (final ?? text).trim();
 }
 
 const ORGANIZE_SCHEMA = {
@@ -217,7 +251,7 @@ export async function organizeTranscript(transcript: string, roomName: string): 
   }, ORGANIZE_TIMEOUT_MS);
   await ensureOk(res);
   let out = "";
-  for await (const ev of sseEvents(res)) {
+  for (const ev of sseEvents(await responseText(res))) {
     if (ev.type === "response.output_text.delta" && typeof ev.delta === "string") out += ev.delta;
     if (ev.type === "response.failed" || ev.type === "error") throw new VoiceProviderError("Falha ao organizar o relato.", 502);
   }

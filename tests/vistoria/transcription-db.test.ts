@@ -3,15 +3,18 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { id, inspectionDatabase, roomId } from "./database";
 
-async function db0115() {
+async function transcriptionDatabase() {
   const db = await inspectionDatabase();
   await db.exec(
     await readFile(new URL("../../drizzle/migrations/0115_inspection_notes_transcription.sql", import.meta.url), "utf8"),
   );
+  await db.exec(
+    await readFile(new URL("../../drizzle/migrations/0136_inspection_transcription_retries.sql", import.meta.url), "utf8"),
+  );
   return db;
 }
 let n = 0;
-async function note(db: Awaited<ReturnType<typeof db0115>>, source: "voz" | "texto" = "voz") {
+async function note(db: Awaited<ReturnType<typeof transcriptionDatabase>>, source: "voz" | "texto" = "voz") {
   const key = `chave_relato_${++n}`;
   const r = await db.query<{ id: string }>(
     `INSERT INTO inspection_notes(inspection_id,room_id,client_key,source,audio_path,status)
@@ -32,13 +35,13 @@ const finish = (db: any, nid: string, tok: string | null, t: string | null, err:
 const tick = (db: any) => db.exec(`SELECT pg_sleep(0.01)`);
 
 test("voz nasce pendente; texto fica NULL", async () => {
-  const db = await db0115();
+  const db = await transcriptionDatabase();
   assert.equal((await noteRow(db, await note(db))).transcription_state, "pendente");
   assert.equal((await noteRow(db, await note(db, "texto"))).transcription_state, null);
 });
 
 test("reserva e falha não mudam revisão da nota nem revisão/updated_at da vistoria", async () => {
-  const db = await db0115();
+  const db = await transcriptionDatabase();
   const nid = await note(db);
   const r0 = await noteRow(db, nid), i0 = await insp(db);
   await tick(db);
@@ -50,7 +53,7 @@ test("reserva e falha não mudam revisão da nota nem revisão/updated_at da vis
 });
 
 test("conclusão não muda revisão da nota, mas atualiza a vistoria", async () => {
-  const db = await db0115();
+  const db = await transcriptionDatabase();
   const nid = await note(db);
   const r0 = await noteRow(db, nid), i0 = await insp(db);
   const c = await claim(db, nid);
@@ -65,7 +68,7 @@ test("conclusão não muda revisão da nota, mas atualiza a vistoria", async () 
 });
 
 test("texto aprovado ainda soma revisão; inspection_id/room_id seguem bloqueados", async () => {
-  const db = await db0115();
+  const db = await transcriptionDatabase();
   const nid = await note(db);
   const r0 = await noteRow(db, nid);
   await db.query(`UPDATE inspection_notes SET approved_text='ok' WHERE id=$1`, [nid]);
@@ -75,7 +78,7 @@ test("texto aprovado ainda soma revisão; inspection_id/room_id seguem bloqueado
 });
 
 test("segunda reserva seguida devolve claimed=false; token antigo não grava; renew errado = false", async () => {
-  const db = await db0115();
+  const db = await transcriptionDatabase();
   const nid = await note(db);
   const c1 = await claim(db, nid);
   assert.equal(c1.claimed, true);
@@ -88,7 +91,7 @@ test("segunda reserva seguida devolve claimed=false; token antigo não grava; re
 });
 
 test("402/429 (retentável) não soma tentativa e define próxima tentativa; terminal soma", async () => {
-  const db = await db0115();
+  const db = await transcriptionDatabase();
   const nid = await note(db);
   const c = await claim(db, nid);
   await finish(db, nid, c.lease_token, null, "ocupado.", true);
@@ -96,17 +99,43 @@ test("402/429 (retentável) não soma tentativa e define próxima tentativa; ter
   assert.equal(r.transcription_attempts, 0);
   assert.ok(r.transcription_next_at);
   assert.equal((await claim(db, nid)).claimed, false); // espera ainda não venceu
-  await db.query(`UPDATE inspection_notes SET transcription_next_at=NULL WHERE id=$1`, [nid]);
+  await db.query(`UPDATE inspection_notes SET transcription_next_at=now()-interval '1 second' WHERE id=$1`, [nid]);
   const c2 = await claim(db, nid);
   await finish(db, nid, c2.lease_token, null, "negado.", false);
   assert.equal((await noteRow(db, nid)).transcription_attempts, 1);
+  assert.equal((await noteRow(db, nid)).transcription_next_at, null);
+  assert.equal((await claim(db, nid)).claimed, false);
 });
 
 test("vistoria finalizada recusa reserva e conclusão", async () => {
-  const db = await db0115();
+  const db = await transcriptionDatabase();
   const nid = await note(db);
   const c = await claim(db, nid);
   await db.exec(`ALTER TABLE inspections DISABLE TRIGGER USER; UPDATE inspections SET status='concluida' WHERE id='${id}'; ALTER TABLE inspections ENABLE TRIGGER USER;`);
   await assert.rejects(claim(db, await note(db).catch(() => nid)));
   await assert.rejects(finish(db, nid, c.lease_token, "x", null));
+});
+
+test("erro legado esgotado é recuperado uma vez e só enquanto o relato está pendente", async () => {
+  const db = await transcriptionDatabase();
+  const nid = await note(db);
+  const legacy = "não foi possível entender o áudio. Grave novamente ou digite.";
+  await db.query("UPDATE inspection_notes SET transcription_state='falhou',transcription_attempts=5,transcription_error=$2 WHERE id=$1", [nid,legacy]);
+  const reserve = async (mode: string) => (await db.query<{claimed:boolean;lease_token:string}>(
+    "SELECT * FROM inspection_note_transcription_claim($1,1,$2)", [nid,mode])).rows[0]!;
+  assert.equal((await reserve("auto")).claimed, false);
+  const first = await reserve("recuperar");
+  assert.equal(first.claimed, true);
+  assert.equal((await reserve("manual")).claimed, false);
+  await finish(db, nid, first.lease_token, null, "nenhuma fala foi reconhecida.");
+  assert.equal((await reserve("recuperar")).claimed, false);
+  assert.equal((await reserve("auto")).claimed, false);
+  const manual = await reserve("manual");
+  assert.equal(manual.claimed, true);
+  await db.query("UPDATE inspection_notes SET approved_text='Texto da vistoriadora', status='revisado' WHERE id=$1", [nid]);
+  await finish(db, nid, manual.lease_token, "texto tardio", null);
+  assert.equal((await noteRow(db,nid)).transcript_original, null);
+  assert.equal((await reserve("manual")).claimed, false);
+  assert.equal((await finish(db,nid,null,"sem reserva",null)).rows[0].r, null);
+  await db.close();
 });

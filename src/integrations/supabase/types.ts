@@ -14398,7 +14398,7 @@ export type Database = {
         Returns: Json
       }
       inspection_note_transcription_claim: {
-        Args: { p_note: string; p_segments?: number }
+        Args: { p_mode?: string; p_note: string; p_segments?: number }
         Returns: {
           claimed: boolean
           lease_token: string
