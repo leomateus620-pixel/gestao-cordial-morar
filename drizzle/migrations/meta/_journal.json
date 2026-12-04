@@ -960,6 +960,13 @@
       "when": 1796392731116,
       "tag": "0136_inspection_transcription_retries",
       "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "7",
+      "when": 1796394648496,
+      "tag": "0137_inspection_transcription_retries_check",
+      "breakpoints": true
     }
   ]
 }
