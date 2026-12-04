@@ -400,6 +400,11 @@ export const signInspectionFiles = async ({ data }: { data: { paths: string[] } 
       );
 export const signInspectionDocument = async ({ data }: { data: { version: number } }) =>
   termQa || externalQa ? termRequest("sign-document", data) : {};
+export const checkInspectionPdf = async ({ data }: { data: { mode: string } }) => {
+  const response = await fetch("/__inspection_qa/" + data.mode, { method: "POST", body: JSON.stringify(data) });
+  if (!response.ok) throw new Error(await response.text());
+  return response.headers.get("content-type")?.includes("application/pdf") ? response : response.json();
+};
 export const finalizeInspection = async ({ data }: { data: unknown }) =>
   termQa ? termRequest("emit", data) : { version: 1 };
 export const reopenInspection = async () => ({});
