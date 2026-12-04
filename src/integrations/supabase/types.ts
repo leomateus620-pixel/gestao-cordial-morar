@@ -13907,7 +13907,7 @@ export type Database = {
       attendance_check_linked_properties: {
         Args: {
           p_agency: string
-          p_attendance: string
+          p_attendance: string | null
           p_order: Json
           p_purpose: string
         }
@@ -13957,9 +13957,9 @@ export type Database = {
         Args: {
           p_expected: string[]
           p_fields: Json
-          p_id: string
+          p_id: string | null
           p_order: Json
-          p_version: string
+          p_version: string | null
         }
         Returns: Json
       }
