@@ -4,6 +4,7 @@ import { useDraftRow, useDrafts } from "@/lib/vistoria/drafts";
 import { newClientKey, type PendingEntry } from "@/lib/vistoria/local-store";
 import {
   observationText,
+  readableTranscript,
   type OrganizedObservation,
   type VoiceContext,
 } from "@/lib/vistoria/model";
@@ -335,6 +336,7 @@ export function NoteCard({
           retry: false,
         }
       : transcriptionLabel(view, {
+          clientPaused: runner?.isRetryPaused(note.id),
           voiceReady: voiceReady || view === "transcrevendo",
           isAdmin: voiceAdmin,
           error: note.transcription_error,
@@ -466,6 +468,79 @@ export function NoteCard({
           Não foi possível abrir o áudio. Confira a conexão e tente novamente.
         </p>
       )}
+      {obs.length > 0 && (
+        <div className="mt-2 space-y-2">
+          <h4 className="text-sm font-semibold">Transcrição organizada</h4>
+          {obs.map((o, i) => (
+            <div key={i} className="rounded-xl border border-input p-2">
+              <p>{observationText(o) || "—"}</p>
+              {!readOnly && (
+                <div className="mt-2 flex gap-2">
+                  <select
+                    aria-label="Item de destino"
+                    value={target[i] ?? ""}
+                    onChange={(e) => setTarget({ ...target, [i]: e.target.value })}
+                    className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs"
+                  >
+                    <option value="">Escolha o item</option>
+                    {items.map((it) => (
+                      <option key={it.id} value={it.id}>
+                        {it.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!target[i]}
+                    className="min-h-11 rounded-xl bg-primary/10 px-3 text-xs font-semibold text-primary disabled:opacity-40"
+                    onClick={() => {
+                      const it = items.find((x) => x.id === target[i]);
+                      if (!it) return;
+                      const add = observationText(o);
+                      void saver
+                        .run(
+                          () =>
+                            updItem({
+                              data: {
+                                id: it.id,
+                                expectedRevision: it.revision,
+                                patch: { notes: [it.notes, add].filter(Boolean).join("\n") },
+                              },
+                            }),
+                          (f, row) => ({ ...f, items: replaceRow(f.items, row) }),
+                        )
+                        .then(() =>
+                          toast.success(
+                            `Adicionado à observação de “${it.name}”. O estado do item não foi alterado.`,
+                          ),
+                        );
+                    }}
+                  >
+                    Adicionar
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {note.source === "voz" && note.transcript_original && obs.length === 0 && (
+        <section aria-label="Transcrição" className="mt-2 rounded-xl border border-input p-3">
+          <h4 className="text-sm font-semibold">Transcrição</h4>
+          <p className="mt-1 whitespace-pre-line text-sm">{readableTranscript(note.transcript_original)}</p>
+        </section>
+      )}
+      {note.transcript_original && (
+        <details className="mt-2 rounded-xl bg-foreground/4 p-2" open={note.source === "texto" && note.status !== "revisado"}>
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">
+            Registro original
+          </summary>
+          <p className="text-[11px] font-semibold text-foreground/55">
+            {note.source === "voz" ? "Transcrição original" : "Texto original"}
+          </p>
+          <p className="whitespace-pre-wrap">{note.transcript_original}</p>
+        </details>
+      )}
       {tLabel && (
         <div className="mt-2 flex flex-wrap items-center gap-2" role="status" aria-live="polite">
           <p className="inline-flex items-center gap-1 text-xs text-foreground/70">
@@ -551,75 +626,6 @@ export function NoteCard({
               {confirm === "excluir" ? "Excluir" : "Regravar"}
             </button>
           </div>
-        </div>
-      )}
-      {note.transcript_original && (
-        <details className="mt-2 rounded-xl bg-foreground/4 p-2" open={note.status !== "revisado"}>
-          <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">
-            Registro original
-          </summary>
-          <p className="text-[11px] font-semibold text-foreground/55">
-            {note.source === "voz" ? "Transcrição original" : "Texto original"}
-          </p>
-          <p className="whitespace-pre-wrap">{note.transcript_original}</p>
-        </details>
-      )}
-      {obs.length > 0 && (
-        <div className="mt-2 space-y-2">
-          <p className="text-[11px] font-semibold text-foreground/55">
-            Sugestão organizada (só com o que foi relatado — revise)
-          </p>
-          {obs.map((o, i) => (
-            <div key={i} className="rounded-xl border border-input p-2">
-              <p>{observationText(o) || "—"}</p>
-              {!readOnly && (
-                <div className="mt-2 flex gap-2">
-                  <select
-                    aria-label="Item de destino"
-                    value={target[i] ?? ""}
-                    onChange={(e) => setTarget({ ...target, [i]: e.target.value })}
-                    className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs"
-                  >
-                    <option value="">Escolha o item</option>
-                    {items.map((it) => (
-                      <option key={it.id} value={it.id}>
-                        {it.name}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={!target[i]}
-                    className="min-h-11 rounded-xl bg-primary/10 px-3 text-xs font-semibold text-primary disabled:opacity-40"
-                    onClick={() => {
-                      const it = items.find((x) => x.id === target[i]);
-                      if (!it) return;
-                      const add = observationText(o);
-                      void saver
-                        .run(
-                          () =>
-                            updItem({
-                              data: {
-                                id: it.id,
-                                expectedRevision: it.revision,
-                                patch: { notes: [it.notes, add].filter(Boolean).join("\n") },
-                              },
-                            }),
-                          (f, row) => ({ ...f, items: replaceRow(f.items, row) }),
-                        )
-                        .then(() =>
-                          toast.success(
-                            `Adicionado à observação de “${it.name}”. O estado do item não foi alterado.`,
-                          ),
-                        );
-                    }}
-                  >
-                    Adicionar
-                  </button>
-                </div>
-              )}
-            </div>
-          ))}
         </div>
       )}
       {(!readOnly || note.status !== "pendente_transcricao") && (

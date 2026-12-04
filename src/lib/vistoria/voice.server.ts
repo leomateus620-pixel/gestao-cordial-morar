@@ -3,6 +3,7 @@
 // GPT-Live 1 (conversa bidirecional) fica como provedor declarado e NÃO configurado
 // até a ativação explícita — ver docs/vistoria-inteligente.md.
 
+import { z } from "zod";
 import type { OrganizedObservation } from "./model";
 
 const GATEWAY = "https://ai.gateway.lovable.dev";
@@ -206,24 +207,51 @@ export async function transcribeAudio(file: Blob, filename: string): Promise<str
   }
 }
 
-const ORGANIZE_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  required: ["observacoes"],
-  properties: {
-    observacoes: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["elemento", "material", "cor", "estado", "avaria", "local", "teste"],
-        properties: Object.fromEntries(
-          ["elemento", "material", "cor", "estado", "avaria", "local", "teste"].map((k) => [k, { type: ["string", "null"] }]),
-        ),
-      },
-    },
-  },
-};
+const outputMessage = z.object({
+  type: z.literal("message"),
+  content: z.array(z.object({ type: z.string(), text: z.string().optional() })),
+});
+const organizationResult = z.object({
+  observacoes: z.array(z.object({
+    elemento: z.string().nullable(), material: z.string().nullable(), cor: z.string().nullable(),
+    estado: z.string().nullable(), avaria: z.string().nullable(), local: z.string().nullable(),
+    teste: z.string().nullable(),
+  })),
+});
+
+// O mesmo contrato valida o retorno do provedor e define seu JSON Schema.
+const { $schema: _dialect, ...ORGANIZE_SCHEMA } = z.toJSONSchema(organizationResult);
+
+function completedOutput(response: Record<string, unknown>): string {
+  if (response.status !== "completed") return "";
+  if (typeof response.output_text === "string") return response.output_text;
+  if (!Array.isArray(response.output)) return "";
+  return response.output.flatMap((value) => {
+    const message = outputMessage.safeParse(value);
+    return message.success
+      ? message.data.content.filter((part) => part.type === "output_text").map((part) => part.text ?? "")
+      : [];
+  }).join("");
+}
+
+function organizationText(body: string): string {
+  if (body.trimStart().startsWith("{")) return completedOutput(parseObject(body));
+  let deltas = "";
+  let final = "";
+  let completed = false;
+  for (const event of sseEvents(body)) {
+    if (event.type === "response.output_text.delta" && typeof event.delta === "string") deltas += event.delta;
+    if (event.type === "response.output_text.done" && typeof event.text === "string") final = event.text;
+    if (event.type === "response.completed") {
+      completed = true;
+      if (event.response && typeof event.response === "object")
+        final = completedOutput(event.response as Record<string, unknown>) || final;
+    }
+    if (event.type === "response.failed" || event.type === "response.incomplete" || event.type === "error")
+      throw new VoiceProviderError("Falha ao organizar o relato.", 502, "organization_incomplete");
+  }
+  return final || (completed ? deltas : "");
+}
 
 export async function organizeTranscript(transcript: string, roomName: string): Promise<OrganizedObservation[]> {
   if (!transcript.trim()) return [];
@@ -250,15 +278,8 @@ export async function organizeTranscript(transcript: string, roomName: string): 
     }),
   }, ORGANIZE_TIMEOUT_MS);
   await ensureOk(res);
-  let out = "";
-  for (const ev of sseEvents(await responseText(res))) {
-    if (ev.type === "response.output_text.delta" && typeof ev.delta === "string") out += ev.delta;
-    if (ev.type === "response.failed" || ev.type === "error") throw new VoiceProviderError("Falha ao organizar o relato.", 502);
-  }
-  try {
-    const parsed = JSON.parse(out) as { observacoes: OrganizedObservation[] };
-    return Array.isArray(parsed.observacoes) ? parsed.observacoes.slice(0, 30) : [];
-  } catch {
-    return [];
-  }
+  const output = organizationText(await responseText(res));
+  const parsed = organizationResult.safeParse(parseObject(output));
+  if (!parsed.success) throw new VoiceProviderError("Falha ao organizar o relato.", 502, "invalid_observations");
+  return parsed.data.observacoes.filter((row) => Object.values(row).some((value) => value?.trim())).slice(0, 30);
 }

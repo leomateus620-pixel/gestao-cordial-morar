@@ -38,13 +38,14 @@ const base: NoteRow = {
   created_at: "2026-11-25T18:44:00Z", transcription_state: "pendente",
 } as unknown as NoteRow;
 
-function show(o: Partial<NoteRow> = {}, p: { voiceReady?: boolean; voiceAdmin?: boolean; readOnly?: boolean; onRerecord?: () => void } = {}) {
+function show(o: Partial<NoteRow> = {}, p: { voiceReady?: boolean; voiceAdmin?: boolean; readOnly?: boolean; onRerecord?: () => void; runner?: React.ComponentProps<typeof NoteCard>["runner"] } = {}) {
   return render(
     <NoteCard
       note={{ ...base, ...o } as NoteRow}
       items={[]}
       readOnly={p.readOnly ?? false}
       saver={{ run: async () => undefined } as never}
+      runner={p.runner}
       voiceReady={p.voiceReady ?? true}
       voiceAdmin={p.voiceAdmin ?? false}
       onRerecord={p.onRerecord ?? (() => undefined)}
@@ -118,4 +119,29 @@ describe("card do relato de voz", () => {
     expect(screen.queryByLabelText("Regravar este áudio")).toBeNull();
     expect(screen.queryByText("Tentar de novo")).toBeNull();
   });
+});
+
+it("exibe a organização no mesmo cartão, entre o áudio e as ações de gravação", () => {
+  show({ transcript_original: "O piso está bom.", status: "transcrito", transcription_state: "concluida",
+    suggestion: { observacoes: [{ elemento: "Piso", estado: "bom", material: null, cor: null, avaria: null, local: null, teste: null }] } });
+  const player = screen.getByRole("button", { name: "Ouvir áudio original" });
+  const summary = screen.getByText("Transcrição organizada");
+  const controls = screen.getByLabelText("Regravar este áudio");
+  expect(player.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(summary.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText("Elemento: Piso; Estado relatado: bom")).toBeTruthy();
+});
+
+it("exibe as frases do original quando o organizador não trouxe observações", () => {
+  show({ transcript_original: "O piso está bom. A porta está branca.", status: "transcrito" });
+  const display = screen.getByRole("region", { name: "Transcrição" });
+  expect(display.querySelector("p")?.textContent).toBe("O piso está bom.\nA porta está branca.");
+});
+
+it("mostra a pausa de comunicação e oferece a retomada manual", async () => {
+  const retryNow = vi.fn().mockResolvedValue(null);
+  show({}, { runner: { isRetryPaused: () => true, retryNow, forget: () => undefined } });
+  expect(screen.getByText(/pausada após falhas/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+  await vi.waitFor(() => expect(retryNow).toHaveBeenCalledWith("n1"));
 });

@@ -3,6 +3,8 @@ import test from "node:test";
 import { resolveAudioFormat } from "./audio-format";
 import { runNoteTranscription, type PipelineDeps } from "./transcription-pipeline";
 import {
+  clientTranscriptionWait,
+  nextTranscriptionWake,
   isAutoRunnable,
   isRetryableStatus,
   MAX_TRANSCRIPTION_ATTEMPTS,
@@ -148,4 +150,11 @@ test("fila corrigida recupera o erro antigo esgotado e respeita os estados defin
   assert.equal(isAutoRunnable({ ...legacy, approved_text: "Texto manual" }, NOW), false);
   assert.equal(isAutoRunnable({ ...legacy, status: "revisado" }, NOW), false);
   assert.equal(isAutoRunnable(voz({ transcription_state: "falhou", transcription_next_at: null }), NOW), false);
+});
+
+test("três falhas de comunicação pausam apenas aquele áudio, até retomada", () => {
+  assert.ok(clientTranscriptionWait(1, NOW) < clientTranscriptionWait(2, NOW));
+  const paused = new Map([["n1", clientTranscriptionWait(3, NOW)]]);
+  assert.equal(nextTranscriptionWake([voz()], NOW, paused), null);
+  assert.equal(pickNextTranscription([voz(), voz({id: "n2"})], NOW + 3600_000, paused)?.id, "n2");
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { SSE_MAX_BYTES, transcribeAudio, VoiceProviderError } from "./voice.server";
+import { organizeTranscript, SSE_MAX_BYTES, transcribeAudio, VoiceProviderError } from "./voice.server";
 
 const phrase = "O rodapé da sala está íntegro.";
 const audio = new Blob([new Uint8Array(100)], { type: "audio/wav" });
@@ -77,3 +77,26 @@ for (const [name, body, type] of [
     );
   });
 }
+
+const observation = { elemento: "Rodapé", estado: "íntegro", material: null, cor: null, avaria: null, local: null, teste: null };
+const structured = JSON.stringify({ observacoes: [observation] });
+const response = { status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: structured }] }] };
+for (const [name, type, body] of [
+  ["JSON", "application/json", JSON.stringify(response)],
+  ["evento final", "text/event-stream", "data: " + JSON.stringify({ type: "response.completed", response })],
+  ["texto final", "text/event-stream", "data: " + JSON.stringify({ type: "response.output_text.done", text: structured })],
+]) {
+  test("organiza o relato recebido em " + name, async (t) => {
+    t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+      const payload = JSON.parse(String(init.body));
+      assert.equal(payload.text.format.schema.properties.observacoes.items.additionalProperties, false);
+      return new Response(body, {headers: {"Content-Type": type}});
+    });
+    assert.deepEqual(await organizeTranscript(phrase, "Sala"), [observation]);
+  });
+}
+test("organização interrompida não fornece observações parciais", async (t) => {
+  const body = "data: " + JSON.stringify({ type: "response.output_text.delta", delta: structured }) + "\n\n";
+  t.mock.method(globalThis, "fetch", async () => new Response(body));
+  await assert.rejects(organizeTranscript(phrase, "Sala"), VoiceProviderError);
+});
