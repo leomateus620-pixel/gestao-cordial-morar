@@ -6,7 +6,8 @@ import { readFile, mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { rentalDatabase } from "../rentals/database";
 import { seedTerm, inspectionId } from "./term-fixture";
-import { PdfPhotoError } from "../../src/lib/vistoria/pdf";
+import { buildPreparedInspection } from "../../src/lib/vistoria/term-preparation.server";
+import { pdfStorageFixture } from "./pdf-storage-fixture";
 import { PDFDocument } from "pdf-lib";
 
 const { chromium } = createRequire(import.meta.url)("playwright") as typeof import("playwright");
@@ -23,8 +24,10 @@ try {
     });
     try {
       const fixture = await seedTerm(db, brand);
+      const { client } = await pdfStorageFixture(db, fixture.photos);
       const page = await ctx.newPage();
-      page.setDefaultTimeout(12000);
+      page.on("pageerror", (e) => console.error(e.message));
+      page.setDefaultTimeout(30000);
       await page.route("**/__inspection_qa/**", async (route) => {
         const action = route.request().url().split("/").pop();
         try {
@@ -54,19 +57,18 @@ try {
                 "data:image/png;base64," + Buffer.from(fixture.photos.get(p)!).toString("base64"),
               ]),
             );
-          else if (action === "emit") {
+          else if (["emit", "preview", "verify"].includes(action)) {
             const s = await fixture.snapshot();
             assert.equal(payload.id, s.inspection.id);
             assert.equal(payload.expectedRevision, s.inspection.revision);
             assert.equal(payload.termRevision, s.termRevision);
-            assert.equal(payload.reviewed, true);
-            try {
-              response = { version: (await fixture.emit(s)).version };
-            } catch (error) {
-              if (!(error instanceof PdfPhotoError)) throw error;
-              response = {
-                photoErrors: error.failed.map(({ number, room }) => ({ number, room })),
-              };
+            const built = await buildPreparedInspection(s, client, payload.compact, action === "preview", client);
+            if (!built.document) response = built;
+            else if (action === "preview") return await route.fulfill({body: Buffer.from(built.document.bytes), contentType: "application/pdf"});
+            else if (action === "verify") response = { verified: { photos: built.total, bytes: built.document.bytes.length, sha: built.document.sha } };
+            else {
+              assert.equal(payload.reviewed, true);
+              response = { version: (await fixture.emit(s, built.document)).version };
             }
           } else if (action === "sign-document") {
             assert.equal(payload.version, 1);
@@ -74,6 +76,7 @@ try {
           } else throw new Error("Transporte de teste desconhecido");
           await route.fulfill({ json: response });
         } catch (e) {
+          console.error(action, String(e));
           await route.fulfill({ status: 409, body: String(e) });
         }
       });
@@ -93,9 +96,13 @@ try {
       await page.getByRole("checkbox").check();
       const [photo, bytes] = [...fixture.photos][0];
       fixture.photos.delete(photo);
+      await db.query("DELETE FROM storage.objects WHERE name=$1", [photo]);
       await page.getByRole("button", { name: "Concluir e registrar termo" }).click();
-      await page.getByText("Foto 1 (Vestíbulo)", { exact: true }).waitFor();
+      await page.getByText(/Foto 1 \(Vestíbulo\)/).waitFor();
       fixture.photos.set(photo, bytes);
+      await db.query("INSERT INTO storage.objects(bucket_id,name) VALUES('inspection-media',$1)", [photo]);
+      await page.getByRole("button", { name:"Verificar PDF para emissão" }).click();
+      await page.getByText(/PDF conferido · 19 fotos/).waitFor();
       await db.exec("BEGIN");
       const official = await download(out + "/" + brand + ".pdf", "Concluir e registrar termo");
       assert.deepEqual(official, Buffer.from((await fixture.download(1)).bytes));

@@ -211,8 +211,8 @@ export async function seedTerm(
   // Local object storage keeps the actual bytes. The service-only SQL finalizer
   // verifies the registered path and snapshot just as it does in the application.
   const archives = new Map<string, Uint8Array>();
-  async function emit(s: InspectionData) {
-    const out = await renderOfficialInspection(s, loader);
+  async function emit(s: InspectionData, out?: Awaited<ReturnType<typeof renderOfficialInspection>>) {
+    out ??= await renderOfficialInspection(s, loader);
     await db.exec("RESET ROLE; SET ROLE service_role");
     try {
       await db.query("INSERT INTO storage.objects VALUES('inspection-media',$1)", [out.path]);

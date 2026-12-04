@@ -1063,28 +1063,50 @@ export const updateNote = createServerFn({ method: "POST" })
 
 /* ---------------- Conclusão e documentos ---------------- */
 
-/** The client submits only the revision it reviewed. PDF and snapshot originate here. */
+const pdfRevision = z.object({
+  id: uuid,
+  expectedRevision: z.number().int(),
+  termRevision: z.string().length(32).nullish(),
+  compact: z.boolean().default(false),
+});
+
+async function pdfSnapshot(sb: InspectionClient, userId: string, id: string) {
+  await requireInspectionRole(sb, userId);
+  const { data, error } = await sb.rpc("inspection_snapshot", { p_id: id });
+  fail(error);
+  if (!data) throw new Error("Vistoria indisponível.");
+  return data as unknown as InspectionFull;
+}
+
+function checkPdfRevision(canonical: InspectionFull, request: z.infer<typeof pdfRevision>) {
+  if (canonical.inspection.revision !== request.expectedRevision ||
+      (canonical.termRevision ?? null) !== (request.termRevision ?? null)) throw new ConflictError();
+}
+
+// Prévia e conferência nunca chegam à gravação do documento oficial.
+export const checkInspectionPdf = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(pdfRevision.extend({ mode: z.enum(["preview", "verify"]) }))
+  .handler(async ({ data, context }) => {
+    const snapshot = await pdfSnapshot(context.supabase, context.userId, data.id);
+    checkPdfRevision(snapshot, data);
+    const { buildPreparedInspection } = await import("./term-preparation.server");
+    const result = await buildPreparedInspection(snapshot, context.supabase, data.compact, data.mode === "preview");
+    if (!result.document) return result;
+    if (data.mode === "verify")
+      return { verified: { photos: result.total, bytes: result.document.bytes.length, sha: result.document.sha } };
+    return new Response(new Blob([new Uint8Array(result.document.bytes)], { type: "application/pdf" }), {
+      headers: { "Content-Type": "application/pdf", "Cache-Control": "private, no-store" },
+    });
+  });
+
+/** Only a reviewed canonical snapshot may be registered as an official PDF. */
 export const finalizeInspection = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
-    z
-      .object({
-        id: uuid,
-        expectedRevision: z.number().int(),
-        reviewed: z.literal(true),
-        termRevision: z.string().length(32).nullish(),
-      })
-      .parse(d),
-  )
+  .inputValidator(pdfRevision.extend({ reviewed: z.literal(true) }))
   .handler(async ({ data, context }) => {
     const sb = context.supabase;
-    await requireInspectionRole(sb, context.userId);
-    const { data: snapshot, error } = await sb.rpc(
-      "inspection_snapshot" as never,
-      { p_id: data.id } as never,
-    );
-    fail(error);
-    const canonical = snapshot as unknown as InspectionFull;
+    const canonical = await pdfSnapshot(sb, context.userId, data.id);
     if (canonical.inspection.status === "concluida") {
       const { data: doc, error: de } = await sb
         .from("inspection_documents" as never)
@@ -1101,47 +1123,29 @@ export const finalizeInspection = createServerFn({ method: "POST" })
         return { version: previous.version };
       throw new ConflictError();
     }
-    if (canonical.inspection.revision !== data.expectedRevision) throw new ConflictError();
-    if ((canonical.termRevision ?? null) !== (data.termRevision ?? null)) throw new ConflictError();
-    const { renderOfficialInspection } = await import("./official-pdf.server");
-    let rendered: Awaited<ReturnType<typeof renderOfficialInspection>>;
-    try {
-      rendered = await renderOfficialInspection(canonical, async (path) => {
-        const { data: blob, error: downloadError } = await sb.storage
-          .from(INSPECTION_BUCKET)
-          .download(path);
-        fail(downloadError);
-        if (!blob) throw new Error("Foto não encontrada");
-        return { bytes: new Uint8Array(await blob.arrayBuffer()), mime: blob.type };
-      });
-    } catch (error) {
-      const { PdfPhotoError } = await import("./pdf");
-      if (!(error instanceof PdfPhotoError)) throw error;
-      return { photoErrors: error.failed.map(({ number, room }) => ({ number, room })) };
-    }
-    const { bytes, version, sha, path } = rendered;
+    checkPdfRevision(canonical, data);
+    const { buildPreparedInspection } = await import("./term-preparation.server");
+    const result = await buildPreparedInspection(canonical, sb, data.compact, false);
+    if (!result.document) return result;
+    const { bytes, version, sha, path } = result.document;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const upload = await supabaseAdmin.storage
       .from(INSPECTION_BUCKET)
       .upload(path, bytes, { contentType: "application/pdf", upsert: false });
+    if (upload.error && /exceed|too large|payload too|413/i.test(upload.error.message))
+      throw new Error("O armazenamento recusou o tamanho do PDF. Confira o limite do serviço e tente novamente.");
     if (upload.error && !/exists|duplicate/i.test(upload.error.message)) fail(upload.error);
-    if (upload.error) {
+    const storedFile = await supabaseAdmin.storage.from(INSPECTION_BUCKET).info(path);
+    const storedSize = storedFile.data?.size ?? storedFile.data?.metadata?.size;
+    if (upload.error || storedFile.error || storedSize == null || Number(storedSize) !== bytes.byteLength) {
+      // Um envio concorrente ou uma resposta sem metadados só vale após conferir os bytes.
       const { createHash } = await import("node:crypto");
-      const { data: stored, error: readError } = await sb.storage
-        .from(INSPECTION_BUCKET)
-        .download(path);
-      fail(readError);
-      if (
-        !stored ||
-        createHash("sha256")
-          .update(new Uint8Array(await stored.arrayBuffer()))
-          .digest("hex") !== sha
-      )
-        throw new Error(
-          "O arquivo existente não corresponde ao laudo gerado. Nenhuma versão foi substituída.",
-        );
+      const { data: stored, error: readError } = await sb.storage.from(INSPECTION_BUCKET).download(path);
+      if (readError || !stored || stored.size !== bytes.byteLength ||
+          createHash("sha256").update(new Uint8Array(await stored.arrayBuffer())).digest("hex") !== sha)
+        throw new Error("Não foi possível confirmar a integridade do PDF salvo. Nenhuma versão foi substituída.");
     }
-    const { data: result, error: finalError } = await supabaseAdmin.rpc(
+    const { data: registered, error: finalError } = await supabaseAdmin.rpc(
       "inspection_finalize_server" as never,
       {
         p_actor: context.userId,
@@ -1150,7 +1154,7 @@ export const finalizeInspection = createServerFn({ method: "POST" })
         p_storage_path: path,
         p_byte_size: bytes.byteLength,
         p_sha256: sha,
-        p_snapshot: snapshot,
+        p_snapshot: canonical as never,
       } as never,
     );
     if (finalError) {
@@ -1166,13 +1170,14 @@ export const finalizeInspection = createServerFn({ method: "POST" })
       } | null;
       if (
         document?.sha256 === sha &&
-        document.snapshot?.inspection?.revision === data.expectedRevision
+        document.snapshot?.inspection?.revision === data.expectedRevision &&
+        (document.snapshot.termRevision ?? null) === (data.termRevision ?? null)
       )
         return { version };
       if (finalError.code === "40001" || finalError.code === "42501") throw new ConflictError();
       fail(finalError);
     }
-    return result as unknown as { version: number };
+    return registered as unknown as { version: number };
   });
 
 export const reorderMedia = createServerFn({ method: "POST" })

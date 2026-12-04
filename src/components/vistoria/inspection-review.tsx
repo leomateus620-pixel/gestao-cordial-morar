@@ -17,13 +17,12 @@ import {
   STATUS_LABEL,
   type InspectionStatus,
 } from "@/lib/vistoria/model";
-import { toPdfModel } from "@/lib/vistoria/pdf-model";
 import { useLocalQueue, useSaver } from "@/lib/vistoria/use-inspection";
 import {
   finalizeInspection,
   reopenInspection,
   signInspectionDocument,
-  signInspectionFiles,
+  checkInspectionPdf,
   updateInspectionBasics,
   type InspectionFull,
 } from "@/lib/vistoria/vistoria.functions";
@@ -62,12 +61,14 @@ export function ReviewTab({
     () => setReviewed(false),
     [i.revision, data.termRevision, drafts.pending.length, pending.length],
   );
-  const sign = useServerFn(signInspectionFiles);
+  const checkPdf = useServerFn(checkInspectionPdf);
   const finalize = useServerFn(finalizeInspection);
   const reopen = useServerFn(reopenInspection);
   const signDoc = useServerFn(signInspectionDocument);
   const upd = useServerFn(updateInspectionBasics);
-  const [busy, setBusy] = useState<null | "draft" | "final">(null);
+  const [busy, setBusy] = useState<null | "preview" | "verify" | "issue">(null);
+  const [pdfStatus, setPdfStatus] = useState("");
+  useEffect(() => setPdfStatus(""), [i.revision, data.termRevision]);
   const [photoErrors, setPhotoErrors] = useState<string[]>([]);
   const [reopenReason, setReopenReason] = useState("");
   const issues = useMemo(
@@ -87,87 +88,59 @@ export function ReviewTab({
     [data, i, pending],
   );
 
-  async function build(draft: boolean) {
-    const [{ buildInspectionPdf, PdfPhotoError }] = await Promise.all([
-      import("@/lib/vistoria/pdf"),
-    ]);
-    const model = toPdfModel(data, { draft, version: draft ? null : i.current_version + 1 });
-    const paths = model.rooms.flatMap((r) => r.photos.map((p) => p.path));
-    const urls: Record<string, string> = {};
-    for (let start = 0; start < paths.length; start += 400) {
-      Object.assign(
-        urls,
-        await sign({ data: { inspectionId: i.id, paths: paths.slice(start, start + 400) } }),
-      );
-    }
-    const loader = async (path: string) => {
-      const u = urls[path];
-      if (!u) throw new Error("sem link de acesso");
-      let last: unknown;
-      for (let a = 0; a < 3; a++) {
-        try {
-          const r = await fetch(u);
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          const bytes = new Uint8Array(await r.arrayBuffer());
-          return { bytes, mime: bytes[0] === 0x89 ? "image/png" : "image/jpeg" };
-        } catch (e) {
-          last = e;
-          await new Promise((res) => setTimeout(res, 400 * (a + 1)));
+  async function runPdf(mode: "issue" | "preview" | "verify") {
+    setBusy(mode);
+    setPhotoErrors([]);
+    setPdfStatus("Conferindo as fotos da vistoria…");
+    try {
+      if (mode === "issue") {
+        await drafts.controller.flush();
+        if (Object.keys(drafts.controller.snapshot()).length || pending.length || queueBlocked)
+          throw new Error("Sincronize as alterações deste aparelho antes de emitir.");
+      }
+      const request = { id: i.id, expectedRevision: i.revision, termRevision: data.termRevision };
+      let compact = false;
+      for (;;) {
+        const result: Awaited<ReturnType<typeof finalize> | ReturnType<typeof checkPdf>> = mode === "issue"
+          ? await finalize({ data: { ...request, compact, reviewed: true } })
+          : await checkPdf({ data: { ...request, compact, mode } });
+        if (result instanceof Response) {
+          if (!result.ok || !result.headers.get("content-type")?.includes("application/pdf"))
+            throw new Error("Não foi possível baixar a prévia.");
+          await deliverPdf(new Uint8Array(await result.arrayBuffer()), `vistoria-${i.numero}-rascunho.pdf`);
+          setPdfStatus("");
+          return;
         }
+        if ("progress" in result && result.progress) {
+          const { prepared, total } = result.progress;
+          compact = result.progress.compact;
+          setPdfStatus(prepared === total ? "Montando o PDF…" : `Preparando fotos · ${prepared} de ${total}`);
+          continue;
+        }
+        if ("photoErrors" in result && result.photoErrors) {
+          setPhotoErrors(result.photoErrors.map((f) => `Foto ${f.number} (${f.room})${f.reason ? " · " + f.reason : ""}`));
+          setPdfStatus("");
+          return;
+        }
+        if ("verified" in result) {
+          const mib = (result.verified.bytes / 1048576).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+          setPdfStatus(`PDF conferido · ${result.verified.photos} fotos · ${mib} MiB. A emissão depende da confirmação da revisão.`);
+          return;
+        }
+        if ("version" in result) {
+          setPdfStatus("");
+          toast.success(i.rental_contract_id ? "Termo registrado." : `Laudo v${result.version} emitido.`);
+          refetch();
+          await downloadVersion(result.version);
+          return;
+        }
+        throw new Error("Não foi possível confirmar a geração do PDF.");
       }
-      throw last instanceof Error ? last : new Error("falha no download");
-    };
-    try {
-      return { bytes: await buildInspectionPdf(model, loader), model };
-    } catch (e) {
-      if (e instanceof PdfPhotoError)
-        setPhotoErrors(e.failed.map((f) => `Foto ${f.number} (${f.room}): ${f.reason}`));
-      throw e;
-    }
-  }
-
-  async function downloadDraft() {
-    setBusy("draft");
-    setPhotoErrors([]);
-    try {
-      const { bytes } = await build(true);
-      await deliverPdf(bytes, `vistoria-${i.numero}-rascunho.pdf`);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Falha ao gerar o PDF");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function conclude() {
-    setBusy("final");
-    setPhotoErrors([]);
-    try {
-      await drafts.controller.flush();
-      if (Object.keys(drafts.controller.snapshot()).length || pending.length || queueBlocked)
-        throw new Error("Sincronize as alterações deste aparelho antes de emitir.");
-      const result = await saver.run(() =>
-        finalize({
-          data: {
-            id: i.id,
-            expectedRevision: i.revision,
-            termRevision: data.termRevision,
-            reviewed: true,
-          },
-        }),
-      );
-      if (!result) throw new Error("A emissão não foi confirmada. Atualize a vistoria.");
-      if (result.photoErrors) {
-        setPhotoErrors(result.photoErrors.map((f) => "Foto " + f.number + " (" + f.room + ")"));
-        return;
-      }
-      toast.success(
-        i.rental_contract_id ? "Termo registrado." : `Laudo v${result.version} emitido.`,
-      );
-      refetch();
-      await downloadVersion(result.version);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Não foi possível concluir");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Não foi possível gerar o PDF.";
+      if (message.startsWith("CONFLITO")) refetch();
+      setPdfStatus(message);
+      toast.error(message);
     } finally {
       setBusy(null);
     }
@@ -448,6 +421,14 @@ export function ReviewTab({
         </section>
       )}
       <section className="grid gap-2">
+        {pdfStatus && <p role="status" className="text-sm text-foreground/75">{pdfStatus}</p>}
+        {!concluded && (
+          <button type="button" disabled={busy !== null || issues.length + termIssues > 0}
+            onClick={() => void runPdf("verify")}
+            className="min-h-11 rounded-xl border border-input px-3 text-sm font-semibold disabled:opacity-50">
+            Verificar PDF para emissão
+          </button>
+        )}
         {concluded && (
           <button
             type="button"
@@ -467,10 +448,10 @@ export function ReviewTab({
         <button
           type="button"
           disabled={busy !== null}
-          onClick={() => void downloadDraft()}
+          onClick={() => void runPdf("preview")}
           className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-input text-sm font-semibold disabled:opacity-50"
         >
-          {busy === "draft" ? (
+          {busy === "preview" ? (
             <Loader2 className="size-4 animate-spin" />
           ) : (
             <FileText className="size-4" />
@@ -487,10 +468,10 @@ export function ReviewTab({
               queueBlocked ||
               !reviewed
             }
-            onClick={() => void conclude()}
+            onClick={() => void runPdf("issue")}
             className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-primary text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/25 disabled:opacity-45"
           >
-            {busy === "final" ? (
+            {busy === "issue" ? (
               <Loader2 className="size-4 animate-spin" />
             ) : (
               <Check className="size-4" />
