@@ -111,3 +111,40 @@ test("125 fotos em 11 cômodos: retomada, PDF completo, hash e registro de uma v
     `125 fotos: originais ${originalBytes} B, termo ${downloaded.bytes.length} B, ${actual.getPageCount()} páginas`,
   );
 });
+
+test("aplica o limite real, prioriza fotos comuns na compactação e impede registro acima do teto", async (t) => {
+  const db = await rentalDatabase(t);
+  const fixture = await seedTerm(db, "morar");
+  const canonical = await fixture.snapshot();
+  const { client } = await pdfStorageFixture(db, fixture.photos);
+  const huge = 7 * 1048576;
+  const manifest = Object.fromEntries(
+    canonical.media.map((p) => [
+      p.id,
+      { source: "v1", sizes: { "regular-1": huge, "compact-1": huge, "detail-1": huge } },
+    ]),
+  );
+  const admin = { ...client, rpc: async () => ({ data: manifest }) } as unknown as typeof client;
+  const next = await buildPreparedInspection(canonical, client, false, false, admin);
+  assert.equal(next.progress?.compact, true);
+  await assert.rejects(
+    buildPreparedInspection(canonical, client, true, false, admin),
+    /limite é 100 MiB/,
+  );
+  const first = canonical.media[0].id;
+  manifest[first].sizes["regular-1"] = 10_000;
+  const { planPrintPhotos } = await import("./term-preparation.server");
+  const plan = planPrintPhotos(canonical, manifest, true, PDF_LIMIT, false);
+  assert.equal(plan.find((p) => p.id === first)?.profile, "regular-1");
+  const meterIds = canonical.media.filter((p) => p.meter).map((p) => p.id);
+  assert.ok(
+    meterIds.length > 0 &&
+      plan.filter((p) => meterIds.includes(p.id)).every((p) => p.profile === "detail-1"),
+  );
+  assert.ok(plan.some((p) => p.profile === "compact-1"));
+  assert.equal(
+    (await db.query("SELECT id FROM inspection_documents WHERE inspection_id=$1", [inspectionId]))
+      .rows.length,
+    0,
+  );
+});

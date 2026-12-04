@@ -28,7 +28,7 @@ import {
 } from "@/lib/vistoria/vistoria.functions";
 import { useServerFn } from "@tanstack/react-start";
 import { Check, Download, FileText, Loader2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { fmtInspectionTime as fmt } from "@/lib/vistoria/ui";
@@ -88,6 +88,14 @@ export function ReviewTab({
     [data, i, pending],
   );
 
+  const mounted = useRef(false);
+  const latest = useRef({ revision: i.revision, termRevision: data.termRevision, blocked: false });
+  latest.current = { revision: i.revision, termRevision: data.termRevision, blocked: queueBlocked || pending.length > 0 || !reviewed };
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
   async function runPdf(mode: "issue" | "preview" | "verify") {
     setBusy(mode);
     setPhotoErrors([]);
@@ -100,7 +108,11 @@ export function ReviewTab({
       }
       const request = { id: i.id, expectedRevision: i.revision, termRevision: data.termRevision };
       let compact = false;
-      for (;;) {
+      while (mounted.current) {
+        if (latest.current.revision !== request.expectedRevision || latest.current.termRevision !== request.termRevision)
+          throw new Error("A vistoria mudou durante a preparação. Confira os dados atualizados.");
+        if (mode === "issue" && (latest.current.blocked || Object.keys(drafts.controller.snapshot()).length))
+          throw new Error("Confirme a revisão e sincronize as alterações antes de emitir.");
         const result: Awaited<ReturnType<typeof finalize> | ReturnType<typeof checkPdf>> = mode === "issue"
           ? await finalize({ data: { ...request, compact, reviewed: true } })
           : await checkPdf({ data: { ...request, compact, mode } });
