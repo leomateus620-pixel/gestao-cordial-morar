@@ -13869,7 +13869,12 @@ export type Database = {
         Returns: boolean
       }
       attendance_check_linked_properties: {
-        Args: { p_attendance: string | null; p_agency: string; p_purpose: string; p_order: Json }
+        Args: {
+          p_agency: string
+          p_attendance: string
+          p_order: Json
+          p_purpose: string
+        }
         Returns: Json[]
       }
       attendance_linked_properties: {
@@ -13890,20 +13895,35 @@ export type Database = {
         Returns: Json[]
       }
       attendance_property_search_page: {
-        Args: { p_agency: string; p_purpose: string; p_term: string; p_offset: number }
+        Args: {
+          p_agency: string
+          p_offset: number
+          p_purpose: string
+          p_term: string
+        }
         Returns: Json[]
       }
-      attendance_property_similar: {
-        Args: { p_agency: string; p_id: string; p_purpose: string; p_exclude?: string[] }
-        Returns: Json[]
-      }
+      attendance_property_similar:
+        | {
+            Args: { p_agency: string; p_id: string; p_purpose: string }
+            Returns: Json[]
+          }
+        | {
+            Args: {
+              p_agency: string
+              p_exclude: string[]
+              p_id: string
+              p_purpose: string
+            }
+            Returns: Json[]
+          }
       attendance_save_with_linked_properties: {
         Args: {
-          p_id: string | null
-          p_fields: Json
           p_expected: string[]
+          p_fields: Json
+          p_id: string
           p_order: Json
-          p_version: string | null
+          p_version: string
         }
         Returns: Json
       }
@@ -14398,7 +14418,7 @@ export type Database = {
         Returns: Json
       }
       inspection_note_transcription_claim: {
-        Args: { p_mode?: string; p_note: string; p_segments?: number }
+        Args: { p_note: string; p_segments?: number }
         Returns: {
           claimed: boolean
           lease_token: string
