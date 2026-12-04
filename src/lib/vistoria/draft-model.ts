@@ -40,10 +40,17 @@ export function displacedDraft(previous: DraftEntry | undefined, incoming: Draft
   return { ...previous, key: `${previous.key}~${previous.generation}`, recovered: true };
 }
 export function conflictingFields(entry: DraftEntry, remote: Record<string, unknown>) {
-  return Object.keys(entry.patch).filter(
-    (k) =>
-      !equalDraftValue(remote[k], entry.base[k]) && !equalDraftValue(remote[k], entry.patch[k]),
-  );
+  return Object.keys(entry.patch).filter((k) => {
+    const base = entry.base[k];
+    // Versões anteriores removiam espaços nas extremidades de cada salvamento do relato.
+    if (
+      entry.entity === "note" &&
+      k === "approved_text" &&
+      typeof base === "string" &&
+      remote[k] === base.trim()
+    ) return false;
+    return !equalDraftValue(remote[k], base) && !equalDraftValue(remote[k], entry.patch[k]);
+  });
 }
 export function mergeDraft(
   entry: DraftEntry | undefined,

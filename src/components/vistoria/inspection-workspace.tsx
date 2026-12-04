@@ -1261,6 +1261,7 @@ function RoomsTab(props: {
             </section>
             <div id="room-notes" className="min-w-0">
               <NotesBlock
+                onReviewConflict={props.onReview}
                 key={`${room.id}:${evidenceItem ?? "general"}`}
                 roomName={room.name}
                 itemId={evidenceItem}

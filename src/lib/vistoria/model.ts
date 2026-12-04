@@ -2,6 +2,7 @@
 // para testes diretos com `tsx --test`.
 
 export const INSPECTION_KINDS = ["entrada", "saida", "periodica", "constatacao"] as const;
+export const MAX_NOTE_TEXT_LENGTH = 8000;
 export type InspectionKind = (typeof INSPECTION_KINDS)[number];
 export const KIND_LABEL: Record<InspectionKind, string> = {
   entrada: "Entrada",

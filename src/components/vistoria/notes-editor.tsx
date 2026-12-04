@@ -3,6 +3,7 @@ import { useSession } from "@/lib/auth-mock";
 import { useDraftRow, useDrafts } from "@/lib/vistoria/drafts";
 import { newClientKey, type PendingEntry } from "@/lib/vistoria/local-store";
 import {
+  MAX_NOTE_TEXT_LENGTH,
   observationText,
   readableTranscript,
   type OrganizedObservation,
@@ -14,7 +15,6 @@ import {
   createNote,
   signInspectionFiles,
   updateItem,
-  updateNote,
   type InspectionFull,
 } from "@/lib/vistoria/vistoria.functions";
 import { deleteVoiceNote, transcribeNote } from "@/lib/vistoria/voice.functions";
@@ -42,6 +42,7 @@ export function NotesBlock(props: {
   voiceAdmin?: boolean;
   runner?: Runner;
   onRerecord?: (note: NoteRow) => void;
+  onReviewConflict: () => void;
   onRetry: (key: string) => void;
   pending: PendingEntry[];
   inspectionId: string;
@@ -196,6 +197,7 @@ export function NotesBlock(props: {
               voiceAdmin={Boolean(props.voiceAdmin)}
               runner={props.runner}
               onRerecord={props.onRerecord}
+              onReviewConflict={props.onReviewConflict}
               currentCtx={props.currentCtx}
               inspectionId={props.inspectionId}
             />
@@ -278,6 +280,7 @@ export function NoteCard({
   voiceAdmin,
   runner,
   onRerecord,
+  onReviewConflict,
   currentCtx,
   inspectionId,
 }: {
@@ -291,10 +294,10 @@ export function NoteCard({
   voiceAdmin: boolean;
   runner?: Runner;
   onRerecord?: (note: NoteRow) => void;
+  onReviewConflict?: () => void;
   currentCtx: React.MutableRefObject<VoiceContext | null>;
   inspectionId: string;
 }) {
-  const upd = useServerFn(updateNote);
   const updItem = useServerFn(updateItem);
   const transcribe = useServerFn(transcribeNote);
   const removeVoice = useServerFn(deleteVoiceNote);
@@ -302,8 +305,17 @@ export function NoteCard({
   const qc = useQueryClient();
   const useSessionId = useSession()?.id;
   const draft = useDraftRow("note", note, note.id, note.room_id);
-  const { controller, pending } = useDrafts();
-  const approved = draft.value.approved_text ?? note.transcript_original ?? "";
+  const { controller } = useDrafts();
+  const reviewText = draft.value.approved_text ?? note.transcript_original ?? "";
+  const localStatus = draft.view?.entry.patch.status;
+  const hasConflict = draft.view?.status === "conflict";
+  const submitting =
+    (localStatus === "revisado" || localStatus === "descartado") &&
+    !hasConflict &&
+    draft.view?.status !== "error";
+  const reviewed = note.status === "revisado" && !draft.view;
+  const textToApprove = reviewText.trim();
+  const textTooLong = textToApprove.length > MAX_NOTE_TEXT_LENGTH;
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<null | "excluir" | "regravar">(null);
   const [loadingAudio, setLoadingAudio] = useState(false);
@@ -311,12 +323,25 @@ export function NoteCard({
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [target, setTarget] = useState<Record<number, string>>({});
   const obs: OrganizedObservation[] = note.suggestion?.observacoes ?? [];
-  const label = {
+  const savedLabel = {
     pendente_transcricao: "Aguardando transcrição",
     transcrito: "Aguardando sua revisão",
     revisado: "Revisado",
     descartado: "Descartado",
-  }[note.status as string];
+  }[note.status];
+  let label = draft.view ? "Aguardando sua revisão" : savedLabel;
+  if (submitting) {
+    if (draft.view?.status === "persisting") label = "Salvando a decisão no aparelho…";
+    else if (draft.view?.status === "sending") label = "Confirmando a decisão no servidor…";
+    else
+      label = localStatus === "revisado" ? "Aprovação aguardando envio." : "Descarte aguardando envio.";
+  }
+
+  function submitReview(status: "revisado" | "descartado") {
+    // A decisão e o texto entram na mesma fila que a digitação, inclusive offline.
+    draft.set(status === "revisado" ? { status, approved_text: textToApprove } : { status });
+    void controller.flush();
+  }
 
   const view = transcriptionView(note, Date.now());
   const needsTranscription =
@@ -409,7 +434,8 @@ export function NoteCard({
             · {fmt(note.created_at)}
           </p>
         </div>
-        {(view === "nenhum" ||
+        {(draft.view ||
+          view === "nenhum" ||
           view === "concluida" ||
           note.status === "revisado" ||
           note.status === "descartado") && (
@@ -417,7 +443,7 @@ export function NoteCard({
             className="inline-flex items-center gap-1.5 rounded-lg border bg-primary/5 px-2 py-1 text-xs font-semibold"
             role="status"
           >
-            {note.status === "revisado" ? (
+            {reviewed ? (
               <CheckCircle2 className="size-3.5" aria-hidden />
             ) : (
               <Clock3 className="size-3.5" aria-hidden />
@@ -631,7 +657,7 @@ export function NoteCard({
       {(!readOnly || note.status !== "pendente_transcricao") && (
         <div className="mt-2">
           <label htmlFor={`note-review-${note.id}`} className="mb-1.5 block text-sm font-semibold">
-            {readOnly || note.status === "revisado"
+            {readOnly || reviewed
               ? "Texto do relato"
               : note.transcript_original
                 ? "Revisar texto do relato"
@@ -646,49 +672,46 @@ export function NoteCard({
                 : "Texto aprovado do relato"
             }
             rows={3}
-            value={approved}
+            maxLength={MAX_NOTE_TEXT_LENGTH}
+            value={reviewText}
             onChange={(e) => draft.set({ approved_text: e.target.value, status: "transcrito" })}
           />
+          {draft.view?.error && (
+            <p role="alert" className="mt-2 text-xs text-destructive">
+              {draft.view.error}
+              {hasConflict && onReviewConflict && (
+                <button
+                  type="button"
+                  className="ml-1 min-h-11 underline"
+                  onClick={onReviewConflict}
+                >
+                  Comparar versões na revisão da vistoria
+                </button>
+              )}
+            </p>
+          )}
+          {textTooLong && !readOnly && (
+            <p role="alert" className="mt-2 text-xs text-destructive">
+              O texto para aprovação deve ter até {MAX_NOTE_TEXT_LENGTH} caracteres.
+            </p>
+          )}
           {!readOnly && (
             <div className="mt-2 flex gap-2">
               <button
                 type="button"
+                disabled={submitting || hasConflict || note.status === "descartado"}
                 className="min-h-11 flex-1 rounded-xl border border-input text-xs font-semibold"
-                onClick={() =>
-                  void saver.run(
-                    () =>
-                      upd({
-                        data: {
-                          id: note.id,
-                          expectedRevision: note.revision,
-                          patch: { status: "descartado" },
-                        },
-                      }),
-                    (f, row) => ({ ...f, notes: replaceRow(f.notes, row) }),
-                  )
-                }
+                onClick={() => submitReview("descartado")}
               >
                 Descartar
               </button>
               <button
                 type="button"
-                disabled={!approved.trim() || pending.some((v) => v.entry.entityId === note.id)}
+                disabled={submitting || hasConflict || reviewed || !textToApprove || textTooLong}
                 className="min-h-11 flex-1 rounded-xl bg-primary text-xs font-semibold text-primary-foreground disabled:opacity-40"
-                onClick={() =>
-                  void saver.run(
-                    () =>
-                      upd({
-                        data: {
-                          id: note.id,
-                          expectedRevision: note.revision,
-                          patch: { status: "revisado", approved_text: approved.trim() },
-                        },
-                      }),
-                    (f, row) => ({ ...f, notes: replaceRow(f.notes, row) }),
-                  )
-                }
+                onClick={() => submitReview("revisado")}
               >
-                Aprovar relato
+                {reviewed ? "Relato aprovado" : "Aprovar relato"}
               </button>
             </div>
           )}
