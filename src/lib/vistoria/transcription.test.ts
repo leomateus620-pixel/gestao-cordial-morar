@@ -140,3 +140,12 @@ test("áudio vazio ou acima do limite: falha sem repetição", async () => {
   await runNoteTranscription(note, big.d);
   assert.match(big.finished[0].error, /muito longo/);
 });
+
+test("fila corrigida recupera o erro antigo esgotado e respeita os estados definitivos", () => {
+  const legacy = voz({ transcription_state: "falhou", transcription_attempts: 5,
+    transcription_error: "não foi possível entender o áudio. Grave novamente ou digite." });
+  assert.equal(isAutoRunnable(legacy, NOW), true);
+  assert.equal(isAutoRunnable({ ...legacy, approved_text: "Texto manual" }, NOW), false);
+  assert.equal(isAutoRunnable({ ...legacy, status: "revisado" }, NOW), false);
+  assert.equal(isAutoRunnable(voz({ transcription_state: "falhou", transcription_next_at: null }), NOW), false);
+});

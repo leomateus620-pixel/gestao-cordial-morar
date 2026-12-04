@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { needsLegacyRecovery } from "./transcription-runner";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -79,14 +80,7 @@ export const transcribeNote = createServerFn({ method: "POST" })
       .maybeSingle();
     if (error || !note) throw new Error("Relato não encontrado ou sem acesso.");
     if (note.source !== "voz" || !note.audio_path || note.transcript_original) return note;
-    if (data.manual && note.transcription_state === "falhou") {
-      // "Tentar de novo": libera a espera e o limite (não muda revisões).
-      await sb
-        .from("inspection_notes")
-        .update({ transcription_next_at: null, transcription_attempts: 0 })
-        .eq("id", note.id)
-        .eq("transcription_state", "falhou");
-    }
+    const mode = data.manual ? "manual" : needsLegacyRecovery(note) ? "recuperar" : "auto";
     const { data: room } = await sb.from("inspection_rooms").select("name").eq("id", note.room_id).maybeSingle();
     const { runNoteTranscription } = await import("./transcription-pipeline");
     const result = await runNoteTranscription(note, {
@@ -95,6 +89,7 @@ export const transcribeNote = createServerFn({ method: "POST" })
         const { data: rows, error: ce } = await sb.rpc("inspection_note_transcription_claim", {
           p_note: note.id,
           p_segments: segments,
+          p_mode: mode,
         });
         if (ce) throw new Error(ce.code === "42501" ? "Vistoria concluída ou sem acesso para edição." : "Não foi possível reservar a transcrição.");
         const r = Array.isArray(rows) ? rows[0] : rows;

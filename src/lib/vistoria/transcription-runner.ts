@@ -7,6 +7,7 @@ export type TranscribableNote = {
   source: "voz" | "texto";
   audio_path: string | null;
   transcript_original: string | null;
+  approved_text?: string | null;
   status: string;
   transcription_state?: string | null;
   transcription_error?: string | null;
@@ -26,6 +27,13 @@ export type TranscriptionView =
 
 const ts = (v: string | null | undefined) => (v ? Date.parse(v) : NaN);
 
+/** Falha ambígua do leitor antigo. Apenas a versão corrigida pede esta recuperação. */
+export function needsLegacyRecovery(n: TranscribableNote): boolean {
+  return n.source === "voz" && !!n.audio_path && !n.transcript_original && !n.approved_text?.trim() &&
+    n.status === "pendente_transcricao" && n.transcription_state === "falhou" &&
+    n.transcription_error === "não foi possível entender o áudio. Grave novamente ou digite.";
+}
+
 /** Estado efetivo. Notas de texto e notas de voz sem áudio nunca entram na transcrição. */
 export function transcriptionView(n: TranscribableNote, now: number): TranscriptionView {
   if (n.source !== "voz" || !n.audio_path) return "nenhum";
@@ -33,6 +41,7 @@ export function transcriptionView(n: TranscribableNote, now: number): Transcript
   const st = n.transcription_state ?? null;
   if (st === "concluida") return "concluida";
   if (st === "transcrevendo") return ts(n.transcription_lease_until) > now ? "transcrevendo" : "interrompida";
+  if (needsLegacyRecovery(n)) return "pendente";
   if (st === "falhou")
     return (n.transcription_attempts ?? 0) >= MAX_TRANSCRIPTION_ATTEMPTS ? "esgotada" : "falhou";
   // 'pendente' ou notas antigas sem estado (NULL): só enquanto aguardam transcrição.
@@ -45,6 +54,8 @@ export function isAutoRunnable(n: TranscribableNote, now: number, localWaitUntil
   const v = transcriptionView(n, now);
   if (v !== "pendente" && v !== "interrompida" && v !== "falhou") return false;
   if (localWaitUntil > now) return false;
+  if (needsLegacyRecovery(n)) return true;
+  if (v === "falhou" && !n.transcription_next_at) return false;
   const next = ts(n.transcription_next_at);
   return !(next > now);
 }

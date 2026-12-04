@@ -302,6 +302,8 @@ for (const [device, engine, descriptor, brand, kind] of [
         assert.equal(new Set(media.map((m) => m.client_key)).size, 4);
         await page.reload();
         await toolbar.waitFor();
+        await page.getByText("Revisado", { exact: true }).waitFor();
+        assert.equal((await saved()).notes[0].transcript_original, "Piso íntegro.");
         assert.equal((await saved()).media.length, 4);
         await page.goto(base.href + "&deny=1");
         await btn(toolbar, "Gravar áudio").click();

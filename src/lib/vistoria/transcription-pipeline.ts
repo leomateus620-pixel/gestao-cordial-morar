@@ -112,7 +112,7 @@ export async function runNoteTranscription(note: PipelineNote, deps: PipelineDep
       return deps.finish(token, {
         transcript: null,
         suggestion: null,
-        error: "não foi possível entender o áudio. Grave novamente ou digite.",
+        error: "nenhuma fala foi reconhecida. O áudio está salvo. Ouça o original ou digite a descrição.",
         retryable: false,
       });
     let suggestion: unknown = null;
