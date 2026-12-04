@@ -109,7 +109,7 @@ export const checkAttendanceProperties = createServerFn({ method: "POST" })
   .inputValidator(scope.extend({ attendanceId: z.uuid().nullable(), order: linkedPropertyOrderSchema }))
   .handler(async ({ data, context }) => {
     const res = await context.supabase.rpc("attendance_check_linked_properties", {
-      p_attendance: data.attendanceId,
+      p_attendance: data.attendanceId as string,
       p_agency: data.agency,
       p_purpose: data.purpose,
       p_order: data.order,
