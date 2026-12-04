@@ -4500,6 +4500,42 @@ export type Database = {
           },
         ]
       }
+      inspection_pdf_photo_copies: {
+        Row: {
+          byte_size: number
+          jpeg_base64: string
+          media_id: string
+          prepared_at: string
+          profile: string
+          source_version: string
+        }
+        ComputedFields: never
+        Insert: {
+          byte_size: number
+          jpeg_base64: string
+          media_id: string
+          prepared_at?: string
+          profile: string
+          source_version: string
+        }
+        Update: {
+          byte_size?: number
+          jpeg_base64?: string
+          media_id?: string
+          prepared_at?: string
+          profile?: string
+          source_version?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inspection_pdf_photo_copies_media_id_fkey"
+            columns: ["media_id"]
+            isOneToOne: false
+            referencedRelation: "inspection_media"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       inspection_rooms: {
         Row: {
           created_at: string
@@ -14439,6 +14475,10 @@ export type Database = {
       inspection_note_transcription_renew: {
         Args: { p_note: string; p_token: string }
         Returns: boolean
+      }
+      inspection_pdf_photo_manifest: {
+        Args: { p_inspection: string }
+        Returns: Json
       }
       inspection_reopen: {
         Args: { p_expected_revision: number; p_id: string; p_reason: string }

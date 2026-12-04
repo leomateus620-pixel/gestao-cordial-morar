@@ -584,11 +584,11 @@ async function saveWithProperties(
     Object.entries(fields).filter(([key]) => key !== "created_by" && !key.startsWith("imovel_")),
   );
   const { data, error } = await db.rpc("attendance_save_with_linked_properties", {
-    p_id: id,
+    p_id: id as string,
     p_fields: editable as Json,
     p_expected: input.expected,
     p_order: input.order,
-    p_version: input.version,
+    p_version: input.version as string,
   });
   if (error) throw new Error(friendlyAttendanceError(error));
   return rowToAtendimento(data as unknown as DbRow);
