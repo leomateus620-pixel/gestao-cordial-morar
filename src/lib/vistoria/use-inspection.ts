@@ -24,7 +24,7 @@ import {
 } from "./vistoria.functions";
 import { deleteVoiceNote, transcribeNote } from "./voice.functions";
 import { extFromMime } from "./audio-format";
-import { nextTranscriptionWake, pickNextTranscription } from "./transcription-runner";
+import { clientTranscriptionWait, nextTranscriptionWake, pickNextTranscription } from "./transcription-runner";
 import type { MediaRow, NoteRow } from "./types";
 import { MAX_SIDE } from "./image-prepare";
 
@@ -552,7 +552,12 @@ export function useTranscriptionRunner(
         } catch (err) {
           console.warn("[vistoria] transcrição adiada", err);
           const fails = (localWait.current.get(next.id)?.fails ?? 0) + 1;
-          localWait.current.set(next.id, { until: Date.now() + backoffDelay(fails), fails });
+          const until = clientTranscriptionWait(fails, Date.now());
+          localWait.current.set(next.id, { until, fails });
+          if (until === Infinity) {
+            // A resposta pode ter se perdido depois de o servidor salvar o texto.
+            await qc.invalidateQueries({ queryKey: inspectionKey(inspectionId, userId) });
+          }
         }
         if (!navigator.onLine) break;
       }
@@ -568,7 +573,12 @@ export function useTranscriptionRunner(
     const wait = nextTranscriptionWake(notesRef.current, Date.now(), waits());
     const t =
       wait === null ? null : setTimeout(() => void run(), Math.min(wait + 100, 2_147_000_000));
-    const online = () => void run();
+    const online = () => {
+      for (const [id, wait] of localWait.current) {
+        if (wait.fails > 0) localWait.current.delete(id);
+      }
+      void run();
+    };
     window.addEventListener("online", online);
     return () => {
       if (t) clearTimeout(t);
@@ -579,18 +589,32 @@ export function useTranscriptionRunner(
   /** "Tentar de novo" manual: ignora esperas locais e libera o limite no servidor. */
   const retryNow = useCallback(
     async (noteId: string) => {
-      localWait.current.delete(noteId);
       if (!enabled) return null;
-      const row = await requestTranscription(noteId, true);
-      if (row?.id)
-        qc.setQueryData<InspectionFull>(inspectionKey(inspectionId, userId), (f) =>
-          f ? { ...f, notes: replaceRow(f.notes, row) } : f,
-        );
-      return row;
+      // O laço automático aguarda a resposta desta tentativa manual.
+      localWait.current.set(noteId, { until: Infinity, fails: 0 });
+      try {
+        const row = await requestTranscription(noteId, true);
+        localWait.current.set(noteId, { until: Date.now() + 5_000, fails: 0 });
+        if (row?.id)
+          qc.setQueryData<InspectionFull>(inspectionKey(inspectionId, userId), (f) =>
+            f ? { ...f, notes: replaceRow(f.notes, row) } : f,
+          );
+        return row;
+      } catch (error) {
+        localWait.current.set(noteId, { until: Infinity, fails: 1 });
+        await qc.invalidateQueries({ queryKey: inspectionKey(inspectionId, userId) });
+        throw error;
+      } finally {
+        setTick((t) => t + 1);
+      }
     },
     [enabled, requestTranscription, qc, inspectionId, userId],
   );
   /** Exclusão: esquece a nota no laço local. */
   const forget = useCallback((noteId: string) => localWait.current.delete(noteId), []);
-  return { retryNow, forget };
+  const isRetryPaused = (id: string) => {
+    const wait = localWait.current.get(id);
+    return wait?.until === Infinity && wait.fails > 0;
+  };
+  return { retryNow, forget, isRetryPaused };
 }

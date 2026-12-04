@@ -83,6 +83,7 @@ function localMedia() {
 }
 
 for (const [device, engine, descriptor, brand, kind] of [
+  ["desktop", chromium, "Desktop Chrome", "cordial", "entrada"],
   ["android", chromium, "Pixel 7", "cordial", "entrada"],
   ["iphone", webkit, "iPhone 13", "morar", "saida"],
 ]) {
@@ -236,7 +237,18 @@ for (const [device, engine, descriptor, brand, kind] of [
             .last(),
           "vistoria-revisao-" + device,
         );
-        await btn(page, "Aprovar relato").click();
+        const edited = "Piso íntegro.\nA porta de entrada fecha corretamente.";
+        if (device === "android") await setFieldOffline(true);
+        const review = page.getByRole("textbox", { name: "Texto aprovado do relato" });
+        await review.fill(edited);
+        const approve = btn(page, "Aprovar relato");
+        assert.ok(await approve.isEnabled(), "editar deve permitir aprovar o texto visível imediatamente");
+        await approve.click();
+        if (device === "android") {
+          await page.getByText("Aprovação aguardando envio.", { exact: true }).waitFor();
+          assert.equal(await page.getByText("Revisado", { exact: true }).count(), 0);
+          await setFieldOffline(false);
+        }
         await page.getByText("Revisado", { exact: true }).waitFor();
         assert.equal(responses.length, 2);
         const saved = () =>
@@ -245,7 +257,7 @@ for (const [device, engine, descriptor, brand, kind] of [
             brand,
           );
         assert.equal((await saved()).notes.length, 1);
-        assert.equal((await saved()).notes[0].approved_text, "Piso íntegro.");
+        assert.equal((await saved()).notes[0].approved_text, edited);
         await page.getByText("Itens registrados neste cômodo").click();
         const item = page.locator("li[id^='item-']").first();
         const itemId = (await item.getAttribute("id")).slice(5);
@@ -304,6 +316,8 @@ for (const [device, engine, descriptor, brand, kind] of [
         await toolbar.waitFor();
         await page.getByText("Revisado", { exact: true }).waitFor();
         assert.equal((await saved()).notes[0].transcript_original, "Piso íntegro.");
+        assert.equal(await review.inputValue(), edited);
+        assert.equal((await saved()).notes[0].approved_text, edited);
         assert.equal((await saved()).media.length, 4);
         await page.goto(base.href + "&deny=1");
         await btn(toolbar, "Gravar áudio").click();

@@ -2,6 +2,7 @@
 // para testes diretos com `tsx --test`.
 
 export const INSPECTION_KINDS = ["entrada", "saida", "periodica", "constatacao"] as const;
+export const MAX_NOTE_TEXT_LENGTH = 8000;
 export type InspectionKind = (typeof INSPECTION_KINDS)[number];
 export const KIND_LABEL: Record<InspectionKind, string> = {
   entrada: "Entrada",
@@ -395,6 +396,13 @@ export type OrganizedObservation = {
   local: string | null;
   teste: string | null;
 };
+/** Exibe as frases do original em linhas separadas quando não há observações sugeridas. */
+export function readableTranscript(original: string): string {
+  if (typeof Intl.Segmenter !== "function") return original;
+  const sentences = new Intl.Segmenter("pt-BR", { granularity: "sentence" }).segment(original);
+  return Array.from(sentences, ({ segment }) => segment.trim()).filter(Boolean).join("\n");
+}
+
 export function observationText(o: OrganizedObservation): string {
   const parts: string[] = [];
   const add = (label: string, v: string | null) => {

@@ -15,6 +15,7 @@ import {
   INSPECTION_KINDS,
   INSPECTION_STATUSES,
   ITEM_STATES,
+  MAX_NOTE_TEXT_LENGTH,
   buildRoomPlan,
   pathBelongsTo,
   sniffAudio,
@@ -979,7 +980,7 @@ export const createNote = createServerFn({ method: "POST" })
         audioPath: z.string().max(300).nullable(),
         audioMime: z.string().max(60).nullable(),
         audioSeconds: z.number().min(0).max(3600).nullable(),
-        text: text(8000),
+        text: text(MAX_NOTE_TEXT_LENGTH),
       })
       .parse(d),
   )
@@ -1038,12 +1039,21 @@ export const updateNote = createServerFn({ method: "POST" })
         expectedRevision: z.number().int(),
         patch: z
           .object({
-            approved_text: text(8000),
+            // O autosave deve preservar espaços e quebras enquanto a pessoa escreve.
+            approved_text: z.string().max(MAX_NOTE_TEXT_LENGTH).nullable(),
             status: z.enum(["transcrito", "revisado", "descartado"]),
             item_id: uuid.nullable(),
           })
           .partial()
-          .strict(),
+          .strict()
+          .refine((patch) => patch.status !== "revisado" || Boolean(patch.approved_text?.trim()), {
+            message: "Preencha o texto do relato antes de aprovar.",
+          })
+          .transform((patch) =>
+            patch.status === "revisado"
+              ? { ...patch, approved_text: patch.approved_text?.trim() }
+              : patch,
+          ),
       })
       .parse(d),
   )

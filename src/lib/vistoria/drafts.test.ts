@@ -195,6 +195,35 @@ test("refetch/IA não substituem rascunho; conflito exige decisão", () => {
   assert.equal(e.patch.notes, "local");
   assert.deepEqual(conflictingFields(e, { revision: 2, notes: "original", color: "azul" }), []);
 });
+test("aprovar durante o envio da edição usa a revisão confirmada e preserva texto e decisão", async () => {
+  const note = { ...scope, entity: "note" as const };
+  const start = { revision: 1, status: "transcrito", approved_text: null };
+  const gate = deferred<number>(), sent: DraftEntry[] = [];
+  const store = memory(), c = new DraftController(store, async (entry) => {
+    sent.push(entry);
+    return sent.length === 1 ? gate.promise : 3;
+  }, () => true);
+  c.edit(note, start, { approved_text: "Piso íntegro. ", status: "transcrito" });
+  const sending = c.flush();
+  await tick();
+  const approval = { approved_text: "Piso íntegro. Porta com trinco novo.", status: "revisado" };
+  c.edit(note, start, approval);
+  const approving = c.flush();
+  await c.ensureLocal();
+  assert.deepEqual(store.entries.get(draftKey(note))?.patch, approval);
+  assert.equal(sent.length, 1);
+  gate.resolve(2);
+  await Promise.all([sending, approving]);
+  await c.flush();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].expectedRevision, 2);
+  assert.deepEqual(sent[1].patch, approval);
+  // Autosave antigo podia remover o espaço final. Outra edição substantiva ainda exige decisão.
+  assert.deepEqual(conflictingFields(sent[1], { ...start, approved_text: "Piso íntegro." }), []);
+  assert.deepEqual(conflictingFields(sent[1], { ...start, approved_text: "Piso riscado." }), ["approved_text"]);
+  assert.equal(store.entries.size, 0);
+  c.stop();
+});
 test("duas abas preservam as duas versões duráveis e a recuperação exige decisão", async () => {
   const a = {
     ...mergeDraft(undefined, scope, { revision: 1, notes: "original" }, { notes: "versão A" }),
