@@ -1,0 +1,1 @@
+SELECT 'public.inspection_pdf_photo_copies'::regclass, 'public.inspection_pdf_photo_manifest(uuid)'::regprocedure;
