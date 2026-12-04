@@ -131,11 +131,14 @@ test("aplica o limite real, prioriza fotos comuns na compactação e impede regi
     buildPreparedInspection(canonical, client, true, false, admin),
     /limite é 100 MiB/,
   );
-  const first = canonical.media[0].id;
-  manifest[first].sizes["regular-1"] = 10_000;
+  const livingRoom = canonical.rooms.find((room) => room.name === "Sala de estar");
+  assert.ok(livingRoom);
+  const smallPhoto = canonical.media.find((photo) => photo.room_id === livingRoom.id && !photo.meter);
+  assert.ok(smallPhoto);
+  manifest[smallPhoto.id].sizes["regular-1"] = 10_000;
   const { planPrintPhotos } = await import("./term-preparation.server");
   const plan = planPrintPhotos(canonical, manifest, true, PDF_LIMIT, false);
-  assert.equal(plan.find((p) => p.id === first)?.profile, "regular-1");
+  assert.equal(plan.find((p) => p.id === smallPhoto.id)?.profile, "regular-1");
   const meterIds = canonical.media.filter((p) => p.meter).map((p) => p.id);
   assert.ok(
     meterIds.length > 0 &&
