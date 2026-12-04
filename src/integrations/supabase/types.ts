@@ -4500,12 +4500,6 @@ export type Database = {
           },
         ]
       }
-      inspection_pdf_photo_copies: {
-        Row: { media_id: string; profile: string; source_version: string; jpeg_base64: string; byte_size: number; prepared_at: string }
-        Insert: { media_id: string; profile: string; source_version: string; jpeg_base64: string; byte_size: number; prepared_at?: string }
-        Update: { media_id?: string; profile?: string; source_version?: string; jpeg_base64?: string; byte_size?: number; prepared_at?: string }
-        Relationships: [{ foreignKeyName: "inspection_pdf_photo_copies_media_id_fkey"; columns: ["media_id"]; isOneToOne: false; referencedRelation: "inspection_media"; referencedColumns: ["id"] }]
-      }
       inspection_rooms: {
         Row: {
           created_at: string
@@ -13877,7 +13871,7 @@ export type Database = {
       attendance_check_linked_properties: {
         Args: {
           p_agency: string
-          p_attendance: string | null
+          p_attendance: string
           p_order: Json
           p_purpose: string
         }
@@ -13927,9 +13921,9 @@ export type Database = {
         Args: {
           p_expected: string[]
           p_fields: Json
-          p_id: string | null
+          p_id: string
           p_order: Json
-          p_version: string | null
+          p_version: string
         }
         Returns: Json
       }
@@ -14464,7 +14458,6 @@ export type Database = {
         Returns: undefined
       }
       inspection_review_issues: { Args: { p_id: string }; Returns: Json }
-      inspection_pdf_photo_manifest: { Args: { p_inspection: string }; Returns: Json }
       inspection_snapshot: { Args: { p_id: string }; Returns: Json }
       internal_worker_headers: {
         Args: Record<PropertyKey, never>
