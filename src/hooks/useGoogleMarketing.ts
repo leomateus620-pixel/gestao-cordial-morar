@@ -46,6 +46,7 @@ export function useGoogleMarketing(
     queryFn: () => load({ data: scope }),
     enabled: enabled && Boolean(session) && session?.perfil !== "meta_reviewer",
     staleTime: 30_000,
+    refetchInterval: (query) => (query.state.data?.coverage === "pending" ? 120_000 : false),
   });
   return { query, sortAllowed };
 }

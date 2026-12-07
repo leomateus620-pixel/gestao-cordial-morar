@@ -8,6 +8,7 @@ export const defaultColumns: CampaignColumn[] = [
   "impressions",
   "clicks",
   "conversions",
+  "attributedLeads",
   "costPerConversion",
   "ctr",
   "cpc",
@@ -16,7 +17,16 @@ export const compactColumns: CampaignColumn[] = ["status", "cost", "clicks", "co
 export const campaignColumns: Array<{ key: CampaignColumn; label: string }> = [
   { key: "status", label: "Status" },
   { key: "type", label: "Tipo" },
-  ...[metrics[0], metrics[4], metrics[1], metrics[2], metrics[3], metrics[5], metrics[6]],
+  ...[
+    metrics[0],
+    metrics[4],
+    metrics[1],
+    metrics[2],
+    metrics[3],
+    metrics[5],
+    metrics[6],
+    metrics[7],
+  ],
 ];
 export function googleColumnPreferenceKey(userId: string, agency: string) {
   return `marketing:google:columns:${encodeURIComponent(userId)}:${agency}`;

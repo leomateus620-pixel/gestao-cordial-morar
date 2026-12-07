@@ -30,6 +30,9 @@ export type CampaignRow = {
   source_url?: string | null;
   last_synced_at?: string | null;
   sync_status?: string | null;
+  provider_state?: MarketingCampaign["providerState"];
+  collection_range?: MarketingCampaign["collectionRange"];
+  collection_coverage?: MarketingCampaign["collectionCoverage"];
   sync_error?: string | null;
   connection_id?: string | null;
   currency?: string | null;
@@ -53,6 +56,7 @@ export type DailyRow = {
   cpm?: number | string | null;
   ctr?: number | string | null;
   conversions?: number | string | null;
+  conversion_event?: string | null;
   landing_page_views?: number | string | null;
 };
 const numeric = (v: unknown) =>
@@ -70,6 +74,7 @@ function dailyDto(row: DailyRow, financial: boolean): MarketingDailyMetric {
     frequency: numeric(row.frequency),
     ctr: numeric(row.ctr),
     conversions: numeric(row.conversions),
+    conversionEvent: row.conversion_event ?? undefined,
     landingPageViews: numeric(row.landing_page_views),
     ...(financial
       ? {
@@ -132,6 +137,9 @@ export function marketingCampaignDto(row: CampaignRow, financial: boolean): Mark
     externalAccountId: row.external_account_id ?? null,
     sourceUrl: campaignSource(row),
     lastSyncedAt: row.last_synced_at ?? null,
+    providerState: row.provider_state ?? null,
+    collectionCoverage: row.collection_coverage ?? null,
+    collectionRange: row.collection_range ?? null,
     syncStatus: (row.sync_status as MarketingCampaign["syncStatus"]) ?? "manual",
     syncError: row.sync_error ?? null,
     connectionId: row.connection_id ?? null,

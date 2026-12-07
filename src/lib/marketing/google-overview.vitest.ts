@@ -94,7 +94,7 @@ describe("Google overview contract", () => {
     expect(result.series).toBeNull();
   });
   it("rejects invented coverage, numerical precision loss and incomplete totals", () => {
-    expect(() => googleOverviewDto({ ...record(), coverage: "complete" }, query, true)).toThrow();
+    expect(() => googleOverviewDto({ ...record(), coverage: "invented" }, query, true)).toThrow();
     expect(() =>
       googleOverviewDto({ ...record(), summary: { ...values, cost: 1.23 } }, query, true),
     ).toThrow();

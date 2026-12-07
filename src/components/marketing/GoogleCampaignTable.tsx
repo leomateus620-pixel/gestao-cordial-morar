@@ -168,7 +168,7 @@ export function GoogleCampaignTable({
         >
           <table className="gads-campaign-table">
             <caption className="sr-only">
-              Campanhas Google Ads no escopo selecionado. Status registrado no Gestão. A ordenação
+              Campanhas Google Ads no escopo selecionado. Status da conta Google Ads. A ordenação
               considera todas as campanhas autorizadas, antes da paginação.
             </caption>
             <thead>
@@ -185,7 +185,7 @@ export function GoogleCampaignTable({
                         ? "gads-campaign-text-cell"
                         : "gads-campaign-number"
                     }
-                    title={column.key === "status" ? "Status registrado no Gestão" : undefined}
+                    title={column.key === "status" ? "Status da conta Google Ads" : undefined}
                   >
                     {column.label}
                   </th>
@@ -218,7 +218,15 @@ export function GoogleCampaignTable({
                         }
                       >
                         <AlertCircle size={12} aria-hidden="true" />
-                        {campaign.coverage === "partial" ? "Dados parciais" : "Sem coleta"}
+                        {
+                          {
+                            partial: "Dados parciais",
+                            empty: "Sem entrega",
+                            pending: "Coleta na fila",
+                            error: "Falha na coleta",
+                            unavailable: "Sem coleta",
+                          }[campaign.coverage]
+                        }
                       </span>
                     )}
                   </th>
@@ -235,7 +243,7 @@ export function GoogleCampaignTable({
                         <span
                           className="gads-status-badge"
                           data-active={campaign.status === "Ativa"}
-                          title="Status registrado no Gestão"
+                          title="Status da conta Google Ads"
                         >
                           {campaign.status === "Pausada" ? (
                             <Pause size={12} aria-hidden="true" />
@@ -243,6 +251,9 @@ export function GoogleCampaignTable({
                             <CirclePlay size={12} aria-hidden="true" />
                           ) : null}
                           {campaign.status || "Indisponível"}
+                          {campaign.deliveryStatus === "ELIGIBLE" && " · Qualificada"}
+                          {campaign.deliveryStatus === "LIMITED" && " · Limitada"}
+                          {campaign.deliveryStatus === "NOT_ELIGIBLE" && " · Sem entrega"}
                         </span>
                       ) : column.key === "type" ? (
                         (campaign.channelType ?? (

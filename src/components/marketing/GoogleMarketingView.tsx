@@ -22,6 +22,7 @@ const icons = {
   cost: Wallet,
   clicks: MousePointer2,
   conversions: Goal,
+  attributedLeads: Goal,
   costPerConversion: BadgeDollarSign,
   impressions: Eye,
   ctr: Percent,
@@ -115,19 +116,21 @@ export function GoogleMarketingView({
                     : dateLabel(selected.dataFim)}
                 </dd>
               </div>
-              {metrics.slice(0, 4).map((metric) => (
-                <div key={metric.key}>
-                  <dt>{metric.label}</dt>
-                  <dd>
-                    {googleMetricLabel(
-                      metric.key,
-                      selected.metrics,
-                      selected.currency,
-                      selected.coverage,
-                    )}
-                  </dd>
-                </div>
-              ))}
+              {metrics
+                .filter(({ key }) => key !== "ctr" && key !== "cpc")
+                .map((metric) => (
+                  <div key={metric.key}>
+                    <dt>{metric.label}</dt>
+                    <dd>
+                      {googleMetricLabel(
+                        metric.key,
+                        selected.metrics,
+                        selected.currency,
+                        selected.coverage,
+                      )}
+                    </dd>
+                  </div>
+                ))}
             </dl>
             <GoogleTrend
               data={selected.dailySeries}
@@ -147,6 +150,9 @@ export function GoogleMarketingView({
   return (
     <div className="gads-root">
       <GoogleDataInfo data={data} isRefreshing={isRefreshing} />
+      {data.activeCampaigns !== undefined && (
+        <p className="gads-empty">{data.activeCampaigns} campanhas ativas neste filtro</p>
+      )}
       {area === "overview" && (
         <>
           <section aria-label="Indicadores Google Ads" className="gads-kpis">
@@ -156,7 +162,7 @@ export function GoogleMarketingView({
                 <article className="gads-surface gads-kpi" key={index}>
                   <div className="gads-kpi-top">
                     <span className="gads-kpi-icon" data-metric={key}>
-                      <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
+                      {Icon && <Icon size={17} strokeWidth={1.8} aria-hidden="true" />}
                     </span>
                     <GoogleSelect
                       label={`Indicador ${index + 1}`}

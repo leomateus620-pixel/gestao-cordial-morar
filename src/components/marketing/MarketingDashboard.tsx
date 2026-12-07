@@ -29,7 +29,8 @@ import {
 } from "@/components/marketing/MarketingAdsPanels";
 import { MarketingPeriodControl } from "./MarketingPeriodControl";
 import { MarketingSearchSelect } from "./MarketingSearchSelect";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import {
   Select,
   SelectContent,
@@ -62,6 +63,7 @@ export type { MarketingDashboardQuery } from "@/lib/marketing/query-state";
 import { Button } from "@/components/ui/button";
 import { useAds } from "@/hooks/useAds";
 import { useGoogleMarketing } from "@/hooks/useGoogleMarketing";
+import { requestCordialCampaignPeriod } from "@/lib/ads/ads.functions";
 import { useSession } from "@/lib/auth-mock";
 import { isAdminUser } from "@/lib/access-control";
 import { useMarketingActions } from "@/hooks/useMarketingActions";
@@ -139,6 +141,42 @@ export function MarketingDashboard({
   );
   const canOperate = admin || session?.perfil === "secretaria";
   const actions = useMarketingActions();
+  const qc = useQueryClient();
+  const requestPeriod = useServerFn(requestCordialCampaignPeriod);
+  const periodPlatform = filters.platform === "google" ? "google" : "meta";
+  const queuePeriod =
+    agency === "cordial" &&
+    (tab === "overview" || tab === "campaigns") &&
+    (!filters.platform || filters.platform === "meta" || filters.platform === "google") &&
+    actions.can("manage_manual", "cordial");
+  useQuery({
+    queryKey: [
+      "marketing",
+      "cordial-coverage-request",
+      session?.id,
+      periodPlatform,
+      filters.accountId,
+      ranges.current,
+    ],
+    enabled: queuePeriod,
+    queryFn: async () => {
+      const queued = await requestPeriod({
+        data: {
+          platform: periodPlatform,
+          accountId: filters.accountId?.replace(/^act_/, "") || null,
+          range: ranges.current,
+        },
+      });
+      if (queued > 0) {
+        void qc.invalidateQueries({ queryKey: ["marketing", "campaigns"] });
+        void qc.invalidateQueries({ queryKey: ["marketing", "google-overview"] });
+      }
+      return queued;
+    },
+    staleTime: 60 * 60_000,
+    refetchInterval: 60 * 60_000,
+    retry: false,
+  });
   const canCreateMeta = (["cordial", "morar"] as const).some(
     (brand) =>
       (agency === "todas" || agency === brand) &&
@@ -149,7 +187,6 @@ export function MarketingDashboard({
   const [contextToolbarTarget, setContextToolbarTarget] = useState<HTMLDivElement | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const scopeButtonRef = useRef<HTMLButtonElement>(null);
-  const qc = useQueryClient();
   const [wizardOpen, setWizardOpen] = useState(false);
   const wizardButtonRef = useRef<HTMLButtonElement>(null);
   const [newDraftKey, setNewDraftKey] = useState(0);

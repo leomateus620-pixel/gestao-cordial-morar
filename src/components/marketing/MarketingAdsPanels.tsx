@@ -770,6 +770,21 @@ function SyncState({ stat, detailed = false }: { stat: CampaignPeriodStats; deta
         {c.syncStatus === "queued" ? "Na fila" : "Sincronizando"}
       </span>
     );
+  if (c.collectionCoverage === "error")
+    return <span className="text-red-800">Falha na coleta do período</span>;
+  if (c.collectionCoverage === "partial")
+    return <span className="text-amber-900">Coleta parcial</span>;
+  if (
+    c.collectionCoverage === "complete" &&
+    !c.dailyMetrics.some(
+      (day) =>
+        day.date >= (c.collectionRange?.since ?? "") &&
+        day.date <= (c.collectionRange?.until ?? ""),
+    )
+  )
+    return <span className="text-foreground/65">Consulta concluída sem entrega</span>;
+  if (c.collectionCoverage === "unavailable")
+    return <span className="text-foreground/65">Sem coleta confirmada no período</span>;
   if (!c.platform) return detailed ? <span>Registro manual</span> : null;
   if (!c.lastSyncedAt) return <span className="text-foreground/65">Aguardando dados</span>;
   const stale = Date.now() - new Date(c.lastSyncedAt).getTime() > 48 * 60 * 60 * 1000;
@@ -856,6 +871,9 @@ export function CampaignTable({
   onOpen: (id: string, trigger?: HTMLElement) => void;
   onSync?: (id: string) => void;
 }) {
+  const showMetaMetrics = stats.some(
+    ({ campaign }) => campaign.imobiliaria === "cordial" && campaign.platform === "meta",
+  );
   return (
     <section
       className="min-w-0 overflow-hidden rounded-xl bg-card ring-1 ring-border/60"
@@ -884,6 +902,12 @@ export function CampaignTable({
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
               <CampaignStatusBadge status={s.campaign.status} />
+              {s.campaign.providerState?.deliveryStatus === "WITH_ISSUES" && (
+                <span className="block text-xs text-foreground/65">Entrega com problemas</span>
+              )}
+              {s.campaign.providerState?.deliveryStatus === "IN_PROCESS" && (
+                <span className="block text-xs text-foreground/65">Entrega em processamento</span>
+              )}
               <span className="text-[11px]">
                 <SyncState stat={s} />
               </span>
@@ -900,6 +924,30 @@ export function CampaignTable({
                   {s.hasData ? s.leads.toLocaleString("pt-BR") : "—"}
                 </dd>
               </div>
+              {showMetaMetrics && (
+                <>
+                  <div>
+                    <dt className="text-foreground/65">Cliques</dt>
+                    <dd className="mt-1 font-semibold">
+                      {s.hasData ? s.clicks.toLocaleString("pt-BR") : "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-foreground/65">{s.conversionEvent ?? "Conversões"}</dt>
+                    <dd className="mt-1 font-semibold">
+                      {s.conversions?.toLocaleString("pt-BR") ?? "—"}
+                    </dd>
+                  </div>
+                  {showFinancial && (
+                    <div>
+                      <dt className="text-foreground/65">Custo / conversão</dt>
+                      <dd className="mt-1 font-semibold">
+                        {amount(s.costPerConversion ?? null, s.currency ?? "BRL")}
+                      </dd>
+                    </div>
+                  )}
+                </>
+              )}
               {showFinancial && (
                 <>
                   <div>
@@ -922,12 +970,28 @@ export function CampaignTable({
         role="region"
         aria-label="Tabela de resultados de campanhas"
       >
-        <table className="w-full table-fixed text-sm">
+        <table className={cn("w-full table-fixed text-sm", showMetaMetrics && "min-w-[56rem]")}>
           <thead>
             <tr className="border-b bg-muted/20 text-left text-xs font-medium text-foreground/75">
-              <th className={cn("px-4 py-3", showFinancial ? "w-[42%]" : "w-[60%]")}>Campanha</th>
+              <th
+                className={cn(
+                  "px-4 py-3",
+                  showMetaMetrics ? "min-w-60" : showFinancial ? "w-[42%]" : "w-[60%]",
+                )}
+              >
+                Campanha
+              </th>
               <th className="w-28 px-3 py-3">Status</th>
               <th className="w-20 px-3 py-3 text-right">Leads</th>
+              {showMetaMetrics && (
+                <>
+                  <th className="w-24 px-3 py-3 text-right">Cliques</th>
+                  <th className="w-32 px-3 py-3 text-right">Conversões</th>
+                  {showFinancial && (
+                    <th className="w-32 px-3 py-3 text-right">Custo / conversão</th>
+                  )}
+                </>
+              )}
               {showFinancial && (
                 <>
                   <th className="w-32 px-3 py-3 text-right">Investimento</th>
@@ -971,10 +1035,38 @@ export function CampaignTable({
                 </td>
                 <td className="px-3 py-2">
                   <CampaignStatusBadge status={s.campaign.status} />
+                  {s.campaign.providerState?.deliveryStatus === "WITH_ISSUES" && (
+                    <span className="block text-xs text-foreground/65">Entrega com problemas</span>
+                  )}
+                  {s.campaign.providerState?.deliveryStatus === "IN_PROCESS" && (
+                    <span className="block text-xs text-foreground/65">
+                      Entrega em processamento
+                    </span>
+                  )}
                 </td>
                 <td className="px-3 py-2 text-right tabular-nums">
                   {s.hasData ? s.leads.toLocaleString("pt-BR") : "—"}
                 </td>
+                {showMetaMetrics && (
+                  <>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {s.hasData ? s.clicks.toLocaleString("pt-BR") : "—"}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {s.conversions?.toLocaleString("pt-BR") ?? "—"}
+                      {s.conversionEvent && (
+                        <span className="block text-xs text-foreground/65">
+                          {s.conversionEvent}
+                        </span>
+                      )}
+                    </td>
+                    {showFinancial && (
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        {amount(s.costPerConversion ?? null, s.currency ?? "BRL")}
+                      </td>
+                    )}
+                  </>
+                )}
                 {showFinancial && (
                   <>
                     <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">

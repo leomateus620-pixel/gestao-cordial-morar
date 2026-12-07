@@ -50,6 +50,8 @@ export type DailyInsight = {
   /** Exact decimal for persistence when the provider supplies integer micros. */
   spendExact?: string;
   conversions?: number | null;
+  attributedLeads?: number | null;
+  conversionEvent?: string;
   leads: number;
   cpl: number;
   frequency: number | null;
@@ -64,6 +66,10 @@ export type ExternalCampaign = {
   status: "Ativa" | "Pausada" | "Encerrada" | "Planejada" | "Não identificado";
   objective?: string;
   accountId?: string;
+  nativeStatus?: string;
+  deliveryStatus?: string;
+  channelType?: string;
+  channelSubtype?: string;
   startDate?: string;
   endDate?: string;
 };

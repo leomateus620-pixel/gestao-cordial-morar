@@ -4,11 +4,18 @@ export type GoogleMetricTotals = {
   impressions: string | null;
   clicks: string | null;
   conversions: string | null;
+  attributedLeads?: string | null;
   ctr: string | null;
   cpc: string | null;
   costPerConversion: string | null;
 };
-export type GoogleMarketingCoverage = "complete" | "partial" | "unavailable";
+export type GoogleMarketingCoverage =
+  | "complete"
+  | "partial"
+  | "unavailable"
+  | "pending"
+  | "error"
+  | "empty";
 export type GoogleMarketingSort =
   | "name_asc"
   | "name_desc"
@@ -37,6 +44,8 @@ export type GoogleMarketingCampaign = {
   name: string;
   status: string;
   nativeStatus: string | null;
+  deliveryStatus?: string | null;
+  statusCheckedAt?: string | null;
   channelType: string | null;
   channelSubtype: string | null;
   accountId: string | null;
@@ -68,6 +77,7 @@ export type GoogleMarketingOverview = {
   series: Array<{ date: string; metrics: GoogleMetricTotals }> | null;
   items: GoogleMarketingCampaign[];
   total: number;
+  activeCampaigns?: number;
   page: number;
   pageSize: number;
   sort: GoogleMarketingSort;

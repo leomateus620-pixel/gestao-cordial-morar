@@ -590,7 +590,10 @@ function sum<T, K extends keyof T>(items: T[], key: K) {
   return items.reduce((total, item) => total + cleanNumber(item[key]), 0);
 }
 
-function sumDaily(metrics: MarketingDailyMetric[], key: keyof Omit<MarketingDailyMetric, "date">) {
+function sumDaily(
+  metrics: MarketingDailyMetric[],
+  key: keyof Omit<MarketingDailyMetric, "date" | "conversionEvent">,
+) {
   return metrics.reduce((total, metric) => total + (metric[key] ?? 0), 0);
 }
 

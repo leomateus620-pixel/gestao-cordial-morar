@@ -46,6 +46,7 @@ type Campaign = {
   account_id: string;
   name: string;
   status?: string;
+  effective_status?: string;
   objective?: string;
   start_time?: string;
   stop_time?: string;
@@ -57,6 +58,8 @@ const mapCampaign = (c: Campaign): ExternalCampaign => ({
   accountId: c.account_id,
   name: c.name,
   status: mapStatus(c.status),
+  nativeStatus: c.status,
+  deliveryStatus: c.effective_status,
   objective: c.objective,
   startDate: c.start_time?.slice(0, 10),
   endDate: c.stop_time?.slice(0, 10),
@@ -83,7 +86,7 @@ export async function discoverMetaCampaigns(accountId: string, token: string) {
     `/act_${normalizeAccountId(accountId)}/campaigns`,
     token,
     {
-      fields: `${fields},created_time`,
+      fields: `${fields},created_time,effective_status`,
     },
   );
   return campaigns.map((campaign) => ({
@@ -133,7 +136,7 @@ export const metaProvider: AdProvider = {
     return mapCampaign(c);
   },
   async getInsights(accountId, campaignId, range, token) {
-    await this.getCampaign(accountId, campaignId, token);
+    const campaign = await this.getCampaign(accountId, campaignId, token);
     type Row = Record<string, unknown> & { actions?: Action[] };
     const rows = await metaPages<Row>(`/${externalId(campaignId)}/insights`, token, {
       time_increment: "1",
@@ -154,6 +157,7 @@ export const metaProvider: AdProvider = {
       seen.add(date);
       const actions = r.actions ?? [];
       const lead = selectLeadAction(actions);
+      const result = metaConversionResult(campaign.objective, actions);
       return finalizeInsight({
         date: String(r.date_start),
         impressions: num(r.impressions),
@@ -162,6 +166,7 @@ export const metaProvider: AdProvider = {
         spend: num(r.spend),
         frequency: metric(r.frequency, false),
         leads: lead.leads,
+        ...result,
         leadActionType: lead.type,
         actions,
         landingPageViews:
@@ -171,3 +176,22 @@ export const metaProvider: AdProvider = {
     });
   },
 };
+
+// Each group contains alternative Meta rollups for the same result.
+export function metaConversionResult(objective: string | undefined, actions: Action[]) {
+  const lead = selectLeadAction(actions);
+  if (objective === "OUTCOME_LEADS" || objective === "LEAD_GENERATION")
+    return { conversionEvent: "Lead reportado", conversions: lead.leads };
+  if (objective === "OUTCOME_SALES" || objective === "CONVERSIONS") {
+    const purchase = ["omni_purchase", "purchase", "offsite_conversion.fb_pixel_purchase"]
+      .map((type) => actions.find((action) => action.action_type === type))
+      .find(Boolean);
+    if (purchase) return { conversionEvent: "Compra", conversions: num(purchase.value) };
+  }
+  const conversation = actions.find(
+    (action) => action.action_type === "onsite_conversion.messaging_conversation_started_7d",
+  );
+  if (conversation)
+    return { conversionEvent: "Conversa iniciada", conversions: num(conversation.value) };
+  return {};
+}

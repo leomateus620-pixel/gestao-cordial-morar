@@ -74,11 +74,7 @@ export function GoogleDataInfo({
           ) : (
             <CircleAlert size={14} aria-hidden="true" />
           )}
-          {data.coverage === "partial"
-            ? "Dados parciais"
-            : data.coverage === "complete"
-              ? "Coleta completa"
-              : "Sem dados no período"}
+          {googleCoverageLabel[data.coverage]}
         </span>
         <span
           role="status"
@@ -143,3 +139,12 @@ export function GoogleDataInfo({
     </div>
   );
 }
+
+export const googleCoverageLabel = {
+  partial: "Dados parciais",
+  complete: "Coleta completa",
+  empty: "Consulta concluída sem entrega",
+  pending: "Coleta na fila",
+  error: "Falha na coleta",
+  unavailable: "Sem coleta confirmada",
+} as const;

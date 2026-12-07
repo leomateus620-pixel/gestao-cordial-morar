@@ -5,9 +5,9 @@ const now = Date.parse("2026-10-27T18:00:00Z");
 const ago = (min: number) => new Date(now - min * 60000).toISOString();
 
 describe("atualização automática de campanhas", () => {
-  it("campanha ativa atualiza após ~10 minutos", () => {
-    expect(isRefreshDue({ status: "Ativa", last_synced_at: ago(10) }, now)).toBe(true);
-    expect(isRefreshDue({ status: "Ativa", last_synced_at: ago(5) }, now)).toBe(false);
+  it("campanha ativa atualiza após ~1 hora", () => {
+    expect(isRefreshDue({ status: "Ativa", last_synced_at: ago(60) }, now)).toBe(true);
+    expect(isRefreshDue({ status: "Ativa", last_synced_at: ago(30) }, now)).toBe(false);
   });
   it("campanha pausada só atualiza a cada 6 horas", () => {
     expect(isRefreshDue({ status: "Pausada", last_synced_at: ago(60) }, now)).toBe(false);

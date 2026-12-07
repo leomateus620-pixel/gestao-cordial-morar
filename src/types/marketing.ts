@@ -60,6 +60,7 @@ export type MarketingDailyMetric = {
   cpm?: number;
   ctr?: number;
   conversions?: number;
+  conversionEvent?: string;
   landingPageViews?: number;
 };
 
@@ -105,6 +106,16 @@ export type MarketingCampaign = {
   externalAccountId?: string | null;
   sourceUrl?: string | null;
   lastSyncedAt?: string | null;
+  providerState?: { nativeStatus?: string; deliveryStatus?: string; checkedAt?: string } | null;
+  collectionRange?: { since: string; until: string } | null;
+  collectionCoverage?:
+    | "complete"
+    | "partial"
+    | "pending"
+    | "error"
+    | "outside"
+    | "unavailable"
+    | null;
   syncStatus?: MarketingSyncStatus;
   syncError?: string | null;
   connectionId?: string | null;

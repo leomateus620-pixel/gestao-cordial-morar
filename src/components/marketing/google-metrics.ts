@@ -12,6 +12,7 @@ export const metrics: { key: Metric; label: string; money?: boolean; percent?: b
   { key: "impressions", label: "Impressões" },
   { key: "ctr", label: "CTR", percent: true },
   { key: "cpc", label: "CPC médio", money: true },
+  { key: "attributedLeads", label: "Leads atribuídos" },
 ];
 /** Ratios are derived after aggregation using integer arithmetic, not averages of daily rates. */
 export function googleRatio(
@@ -51,7 +52,7 @@ export function metricRaw(key: Metric, totals: GoogleMetricTotals): string | nul
     ? googleRatio(totals.clicks, totals.impressions, 100)
     : key === "cpc"
       ? googleRatio(totals.cost, totals.clicks)
-      : totals[key];
+      : (totals[key] ?? null);
 }
 
 export function googleMetricLabel(
@@ -157,6 +158,7 @@ export function googleTrendBuckets(
         clicks,
         impressions,
         conversions,
+        attributedLeads: sumDecimals(rows.map((row) => row.attributedLeads ?? null)),
         ctr: googleRatio(clicks, impressions, 100),
         cpc: googleRatio(cost, clicks),
         costPerConversion: googleRatio(cost, conversions),

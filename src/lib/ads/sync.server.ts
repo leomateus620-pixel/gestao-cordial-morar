@@ -3,7 +3,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { revisionEvidenceEnough, missingDayEvidenceIdentity } from "./metric-reconciliation";
 import { AdProviderError, AD_ERROR_MESSAGES } from "./types";
 import { resolveConnectionCredential } from "./credentials.server";
-import { importMorarMetaCampaigns } from "./campaign-discovery.server";
+import { importCordialCampaigns, importMorarMetaCampaigns } from "./campaign-discovery.server";
 
 export function syncRetry(
   attempt: number,
@@ -40,7 +40,9 @@ async function enqueueRecentRevision(db: SupabaseClient) {
     .lte("last_synced_at", new Date(Date.now() - ACTIVE_REFRESH_MS).toISOString())
     // No account calendar is later than UTC+14; final eligibility uses its own timezone below.
     .lte("data_inicio", new Date(Date.now() + 14 * 3600000).toISOString().slice(0, 10))
-    .gte("data_fim", new Date(Date.now() - 28 * 86400000).toISOString().slice(0, 10))
+    .or(
+      `status.eq.Ativa,data_fim.gte.${new Date(Date.now() - 28 * 86400000).toISOString().slice(0, 10)}`,
+    )
     .order("last_synced_at", { ascending: true })
     .limit(100);
   if (error) throw new Error("Falha ao consultar revisão incremental.");
@@ -76,8 +78,8 @@ async function enqueueRecentRevision(db: SupabaseClient) {
   }
   return false;
 }
-/** Active campaigns refresh every cycle (~10 min); paused/ended ones every 6 h. */
-export const ACTIVE_REFRESH_MS = 9 * 60000;
+/** Active campaigns refresh every cycle (~1 h); paused/ended ones every 6 h. */
+export const ACTIVE_REFRESH_MS = 59 * 60000;
 export const IDLE_REFRESH_MS = 6 * 3600000;
 export function isRefreshDue(
   c: { status: string | null; last_synced_at: string | null },
@@ -116,21 +118,45 @@ export function missingStoredDays(
 const WORKER_MAX_JOBS = 8;
 const WORKER_BUDGET_MS = 90000;
 /** Runs up to 8 durable jobs per call, one lease at a time, within a 90 s budget. */
-export async function runAdsSyncWorker() {
+export async function runAdsSyncWorker(backfillOnly = false) {
   const started = Date.now();
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const db = supabaseAdmin as unknown as SupabaseClient;
-  const discovery = await importMorarMetaCampaigns(db)
-    .then((imported) => ({ imported, failed: false }))
-    .catch((error: unknown) => {
-      console.error("[ads-sync] Morar campaign discovery failed", {
-        code: error instanceof AdProviderError ? error.code : "provider_error",
+  const morar =
+    !backfillOnly &&
+    importMorarMetaCampaigns(db)
+      .then((imported) => ({ imported, failed: false }))
+      .catch((error: unknown) => {
+        console.error("[ads-sync] Morar campaign discovery failed", {
+          code: error instanceof AdProviderError ? error.code : "provider_error",
+        });
+        return { imported: 0, failed: true };
       });
-      return { imported: 0, failed: true };
-    });
-  const total = { claimed: 0, done: 0, failed: 0, queued: 0, discovery };
+  const cordial = (platform: "meta" | "google") =>
+    !backfillOnly &&
+    importCordialCampaigns(db, platform)
+      .then((result) => ({ ...result, code: null }))
+      .catch((error: unknown) => {
+        const code = error instanceof AdProviderError ? error.code : "provider_error";
+        console.error("[ads-sync] Cordial inventory failed", { platform, code });
+        return { found: 0, imported: 0, code };
+      });
+  const [discovery, cordialMeta, cordialGoogle] = await Promise.all([
+    morar,
+    cordial("meta"),
+    cordial("google"),
+  ]);
+  const total = {
+    claimed: 0,
+    done: 0,
+    failed: 0,
+    queued: 0,
+    discovery,
+    cordialMeta,
+    cordialGoogle,
+  };
   for (let i = 0; i < WORKER_MAX_JOBS && Date.now() - started < WORKER_BUDGET_MS; i++) {
-    const r = await runOneAdsSync();
+    const r = await runOneAdsSync(db, backfillOnly);
     if (!r.claimed) break;
     total.claimed += r.claimed;
     total.done += r.done;
@@ -140,12 +166,10 @@ export async function runAdsSyncWorker() {
   return total;
 }
 /** Claims and completes ONE durable job. */
-async function runOneAdsSync() {
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const db = supabaseAdmin as unknown as SupabaseClient;
+async function runOneAdsSync(db: SupabaseClient, backfillOnly: boolean) {
   const workerId = randomUUID();
   let { data: jobs, error } = await db.rpc("ad_sync_claim", { p_worker_id: workerId, p_limit: 1 });
-  if (!error && !jobs?.length && (await enqueueRecentRevision(db))) {
+  if (!backfillOnly && !error && !jobs?.length && (await enqueueRecentRevision(db))) {
     ({ data: jobs, error } = await db.rpc("ad_sync_claim", { p_worker_id: workerId, p_limit: 1 }));
   }
   if (error) throw new Error("Não foi possível reservar a sincronização.");
@@ -186,6 +210,17 @@ async function runOneAdsSync() {
         range,
         token,
       );
+      const attributedLeads =
+        c.platform === "google" && c.imobiliaria === "cordial"
+          ? await (await import("./providers/google.server"))
+              .getGoogleAttributedLeads(c.external_account_id, c.external_campaign_id, range, token)
+              .catch((error: unknown) => {
+                console.error("[ads-sync] Google lead metrics unavailable", {
+                  code: error instanceof AdProviderError ? error.code : "provider_error",
+                });
+                return null;
+              })
+          : null;
       const period =
         c.platform === "meta"
           ? await (
@@ -291,6 +326,11 @@ async function runOneAdsSync() {
           spend: d.spendExact ?? d.spend,
           leads: d.leads,
           conversions: d.conversions ?? null,
+          attributed_leads: attributedLeads ? (attributedLeads.get(d.date) ?? 0) : null,
+          conversion_event:
+            c.platform === "meta" && c.imobiliaria === "cordial"
+              ? (d.conversionEvent ?? null)
+              : null,
           frequency: c.platform === "meta" ? d.frequency : null,
           ctr: d.impressions ? d.ctr : null,
           cpc: d.clicks ? d.cpc : null,

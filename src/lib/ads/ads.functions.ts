@@ -683,3 +683,29 @@ export const selectGoogleAccount = createServerFn({ method: "POST" })
       );
     return { accountId };
   });
+
+export const requestCordialCampaignPeriod = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    z.object({
+      platform: z.enum(["meta", "google"]),
+      accountId: z
+        .string()
+        .regex(/^\d{1,80}$/)
+        .nullable(),
+      range: rangeSchema,
+    }).parse,
+  )
+  .handler(async ({ data, context }) => {
+    await requireMarketingAction(context, "manage_manual", "cordial");
+    const { data: queued, error } = await (
+      await dbAdmin()
+    ).rpc("cordial_ads_request_period", {
+      p_platform: data.platform,
+      p_account: data.accountId,
+      p_since: data.range.since,
+      p_until: data.range.until,
+    });
+    if (error) throw new Error("Não foi possível agendar a coleta deste período.");
+    return Number(queued);
+  });

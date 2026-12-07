@@ -78,3 +78,77 @@ export async function importMorarMetaCampaigns(db: SupabaseClient) {
   }
   return imported;
 }
+
+export async function importCordialCampaigns(db: SupabaseClient, platform: "meta" | "google") {
+  const { getGoogleAccount, discoverGoogleCampaigns, googleCustomerId } =
+    await import("./providers/google.server");
+  const { getMetaAccount } = await import("./providers/meta.server");
+  const { data: connections, error } = await db
+    .from("ad_platform_connections")
+    .select("id,external_account_id")
+    .eq("platform", platform)
+    .eq("imobiliaria", "cordial")
+    .eq("credential_mode", platform === "meta" ? "system_user" : "oauth")
+    .eq("status", "connected");
+  if (error) throw new AdProviderError("provider_error", "Vínculo Cordial indisponível.");
+  let imported = 0;
+  let found = 0;
+  const normalize = platform === "google" ? googleCustomerId : normalizeAccountId;
+  for (const connection of connections ?? []) {
+    if (!connection.external_account_id) continue;
+    const accountId = normalize(connection.external_account_id);
+    const { token } = await resolveConnectionCredential(connection.id, {
+      platform,
+      imobiliaria: "cordial",
+      accountId,
+    });
+    const account =
+      platform === "google"
+        ? await getGoogleAccount(accountId, token)
+        : await getMetaAccount(accountId, token);
+    if (normalize(account.account_id) !== accountId)
+      throw new AdProviderError("no_permission", "A conta não corresponde ao vínculo Cordial.");
+    const timezone = "timezone_name" in account ? account.timezone_name : account.timezone;
+    const today = new Intl.DateTimeFormat("sv-SE", { timeZone: timezone }).format();
+    const inventory =
+      platform === "google"
+        ? await discoverGoogleCampaigns(accountId, token)
+        : await discoverMetaCampaigns(accountId, token);
+    const rows = inventory.map((campaign) => {
+      if (!campaign.accountId || normalize(campaign.accountId) !== accountId)
+        throw new AdProviderError("no_permission", "Campanha de outra conta.");
+      const id = externalId(campaign.id);
+      return {
+        id,
+        name: campaign.name,
+        objective:
+          objectives[campaign.objective ?? ""] ??
+          (platform === "google" ? "Visitas" : "Leads qualificados"),
+        status: campaign.status,
+        start_date: campaign.startDate ?? null,
+        end_date: campaign.endDate ?? null,
+        source_url: canonicalCampaignUrl(platform, accountId, id),
+        provider_state: {
+          nativeStatus: campaign.nativeStatus ?? null,
+          deliveryStatus: campaign.deliveryStatus ?? null,
+          channelType: campaign.channelType ?? null,
+          channelSubtype: campaign.channelSubtype ?? null,
+        },
+      };
+    });
+    for (let offset = 0; offset < rows.length; offset += 100) {
+      const { data, error: importError } = await db.rpc("cordial_ads_import_inventory", {
+        p_connection: connection.id,
+        p_platform: platform,
+        p_account: accountId,
+        p_today: today,
+        p_campaigns: rows.slice(offset, offset + 100),
+      });
+      if (importError)
+        throw new AdProviderError("provider_error", "Inventário Cordial não registrado.");
+      imported += Number(data);
+    }
+    found += rows.length;
+  }
+  return { found, imported };
+}

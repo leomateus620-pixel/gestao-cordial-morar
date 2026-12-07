@@ -53,18 +53,21 @@ const metrics = z
     impressions: decimal,
     clicks: decimal,
     conversions: decimal,
+    attributedLeads: decimal.optional(),
     ctr: decimal,
     cpc: decimal,
     costPerConversion: decimal,
   })
   .strict();
-const coverage = z.enum(["partial", "unavailable"]);
+const coverage = z.enum(["complete", "partial", "unavailable", "pending", "error", "empty"]);
 const item = z
   .object({
     id: z.string().uuid(),
     name: z.string(),
     status: z.string(),
     nativeStatus: z.string().nullable(),
+    deliveryStatus: z.string().nullish(),
+    statusCheckedAt: z.string().nullish(),
     channelType: z.string().nullable(),
     channelSubtype: z.string().nullable(),
     accountId: z
@@ -111,6 +114,7 @@ const response = z
     series: z.array(z.object({ date, metrics }).strict()).nullable(),
     items: z.array(item).max(100),
     total: z.number().int().nonnegative().safe(),
+    activeCampaigns: z.number().int().nonnegative().safe().optional(),
   })
   .strict();
 
@@ -143,13 +147,13 @@ export function googleOverviewDto(
   )
     throw new Error("Série Google fora do período solicitado.");
   if (
-    data.coverage === "unavailable" &&
-    (data.series !== null || Object.values(data.summary).some((v) => v !== null))
+    ["unavailable", "pending", "error", "empty"].includes(data.coverage) &&
+    (data.series !== null || Object.values(data.summary).some((v) => v != null))
   )
     throw new Error("Cobertura Google inconsistente.");
   if (
     (!data.currency || !data.timezone) &&
-    (data.series !== null || Object.values(data.summary).some((v) => v !== null))
+    (data.series !== null || Object.values(data.summary).some((v) => v != null))
   )
     throw new Error("Agregação Google sem moeda ou fuso comprovados.");
   if (query.agency && data.accounts.some((account) => account.agency !== query.agency))
@@ -157,7 +161,9 @@ export function googleOverviewDto(
   if (
     data.items.some(
       (item) =>
-        (item.coverage === "unavailable" || !item.currency || !item.timezone) &&
+        (["unavailable", "pending", "error", "empty"].includes(item.coverage) ||
+          !item.currency ||
+          !item.timezone) &&
         Object.values(item.metrics).some((value) => value !== null),
     )
   )

@@ -45,6 +45,9 @@ export type CampaignPeriodStats = {
   leads: number;
   clicks: number;
   impressions: number;
+  conversionEvent?: string;
+  conversions?: number;
+  costPerConversion?: number | null;
   reach: number | null;
   cpl: number | null;
   ctr: number | null;
@@ -93,7 +96,17 @@ export function campaignStats(
       ? c.periodAggregate
       : null;
   // An old successful sync for another period is not evidence of zero delivery here.
-  const confirmedEmpty = aggregate?.has_data === false && !aggregate.reach;
+  const confirmedEmpty =
+    (aggregate?.has_data === false && !aggregate.reach) ||
+    (c.collectionCoverage === "complete" &&
+      c.collectionRange?.since === range.since &&
+      c.collectionRange.until === range.until &&
+      days.length === 0);
+  const events = new Set(days.flatMap((day) => (day.conversionEvent ? [day.conversionEvent] : [])));
+  const conversionEvent = events.size === 1 ? [...events][0] : undefined;
+  const conversions = conversionEvent
+    ? days.reduce((sum, day) => sum + (day.conversions ?? 0), 0)
+    : undefined;
   if (c.platform && days.length === 0)
     spend = confirmedEmpty && c.financialVisible !== false ? 0 : null;
   // Reach is non-additive: daily reach is never a substitute for a period aggregate.
@@ -104,6 +117,9 @@ export function campaignStats(
     leads,
     clicks,
     impressions,
+    conversionEvent,
+    conversions,
+    costPerConversion: conversions === undefined ? null : ratio(spend, conversions),
     reach,
     cpl: ratio(spend, leads),
     ctr: ratio(clicks, impressions, 100),

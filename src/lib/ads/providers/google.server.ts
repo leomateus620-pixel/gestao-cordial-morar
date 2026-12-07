@@ -303,3 +303,56 @@ export async function discoverGoogleAccounts(token: string) {
   for (const id of [...new Set(ids)]) accounts.push(await getGoogleAccount(id, token));
   return accounts;
 }
+
+export async function discoverGoogleCampaigns(
+  accountId: string,
+  token: string,
+): Promise<ExternalCampaign[]> {
+  const rows = await search(
+    accountId,
+    "SELECT campaign.id, campaign.name, campaign.status, campaign.primary_status, campaign.advertising_channel_type, campaign.advertising_channel_sub_type, campaign.start_date_time, campaign.end_date_time FROM campaign WHERE campaign.status IN ('ENABLED', 'PAUSED', 'REMOVED')",
+    token,
+  );
+  return rows.map(({ campaign: c }) => {
+    if (!c?.id || !c.name || !c.status)
+      throw new AdProviderError("partial_data", "Campanha Google incompleta.");
+    return {
+      id: campaignId(String(c.id)),
+      name: c.name,
+      accountId: googleCustomerId(accountId),
+      status: mapStatus(c.status),
+      nativeStatus: c.status,
+      deliveryStatus: c.primaryStatus,
+      channelType: c.advertisingChannelType,
+      channelSubtype: c.advertisingChannelSubType,
+      startDate: c.startDateTime?.slice(0, 10),
+      endDate: c.endDateTime?.slice(0, 10),
+    };
+  });
+}
+
+const leadCategories =
+  "'SUBMIT_LEAD_FORM','PHONE_CALL_LEAD','MESSAGE_LEAD','REQUEST_QUOTE','BOOK_APPOINTMENT','CONTACT','IMPORTED_LEAD'";
+
+export async function getGoogleAttributedLeads(
+  accountId: string,
+  id: string,
+  range: { since: string; until: string },
+  token: string,
+) {
+  if (!validDate(range.since) || !validDate(range.until) || range.since > range.until)
+    throw new AdProviderError("invalid_parameter", "Período Google inválido.");
+  const rows = await search(
+    accountId,
+    `SELECT segments.date, segments.conversion_action_category, metrics.conversions FROM campaign WHERE campaign.id = ${campaignId(id)} AND segments.date BETWEEN '${range.since}' AND '${range.until}' AND segments.conversion_action_category IN (${leadCategories})`,
+    token,
+  );
+  const total = new Map<string, number>();
+  for (const row of rows) {
+    const date = row.segments?.date;
+    if (!date || !validDate(date) || date < range.since || date > range.until)
+      throw new AdProviderError("partial_data", "Data inválida na consulta de leads Google.");
+    total.set(date, (total.get(date) ?? 0) + finite(row.metrics?.conversions));
+  }
+  return total;
+}

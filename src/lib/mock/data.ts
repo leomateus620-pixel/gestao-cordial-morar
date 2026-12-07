@@ -409,7 +409,7 @@ function buildMarketingCampaign(input: MarketingCampaignSeedInput): MarketingCam
 
 function sumMarketingDaily(
   metrics: MarketingDailyMetric[],
-  key: keyof Omit<MarketingDailyMetric, "date">,
+  key: keyof Omit<MarketingDailyMetric, "date" | "conversionEvent">,
 ) {
   return metrics.reduce((total, item) => total + (item[key] ?? 0), 0);
 }

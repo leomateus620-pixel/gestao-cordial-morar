@@ -10,6 +10,8 @@ export const Route = createFileRoute("/api/public/hooks/ads-sync")({
         const denied = authorizeWorkerRequest(request);
         if (denied) return denied;
         try {
+          const body = await request.json().catch(() => null);
+          if (body?.backfill === true) return Response.json(await runAdsSyncWorker(true));
           const campaigns = await runAdsSyncWorker();
           // Explicit report jobs share this dispatch, never its credential mechanism.
           // An unavailable additive migration cannot interrupt existing campaign sync.
