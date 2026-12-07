@@ -10,7 +10,7 @@ vi.mock("@/integrations/supabase/client.server", () => ({
       if (name === "ad_sync_enqueue") state.queued.push(args);
       return { data: name === "ad_sync_claim" ? [] : "job", error: null };
     },
-    from: () => {
+    from: (table: string) => {
       let update = false;
       const builder = {
         select: () => builder,
@@ -20,7 +20,7 @@ vi.mock("@/integrations/supabase/client.server", () => ({
           return builder;
         },
         lte: () => builder,
-        gte: () => builder,
+        or: () => builder,
         order: () => builder,
         limit: () => builder,
         update: () => {
@@ -28,7 +28,12 @@ vi.mock("@/integrations/supabase/client.server", () => ({
           return builder;
         },
         then: (resolve: (value: unknown) => unknown) =>
-          Promise.resolve(resolve({ data: update ? null : state.due, error: null })),
+          Promise.resolve(
+            resolve({
+              data: update ? null : table === "marketing_campaigns" ? state.due : [],
+              error: null,
+            }),
+          ),
       };
       return builder;
     },

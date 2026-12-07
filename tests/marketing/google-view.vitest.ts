@@ -103,7 +103,7 @@ describe("Google Marketing view", () => {
     expect(html).toContain("Evolução indisponível");
     expect(html).toContain("—");
     expect(html).toContain("Ativa");
-    expect($("thead th[title='Status registrado no Gestão']").text()).toBe("Status");
+    expect($("thead th[title='Status da conta Google Ads']").text()).toBe("Status");
     for (const phrase of [
       "Valores observados",
       "Cobertura do período não comprovada",
@@ -154,6 +154,7 @@ describe("Google Marketing view", () => {
       "Custo / conversão",
       "CTR",
       "CPC médio",
+      "Leads atribuídos",
     ]);
     expect($("[role=combobox][aria-label='Ordenar campanhas']")).toHaveLength(1);
     expect($("button").filter((_index, button) => $(button).text() === "Colunas")).toHaveLength(1);
@@ -204,7 +205,7 @@ describe("Google Marketing view", () => {
         }),
       ),
     );
-    expect(unavailable("[data-coverage=unavailable]").text()).toBe("Sem dados no período");
+    expect(unavailable("[data-coverage=unavailable]").text()).toBe("Sem coleta confirmada");
     expect(
       unavailable("section[aria-label='Indicadores Google Ads'] article p")
         .map((_index, p) => unavailable(p).text())
