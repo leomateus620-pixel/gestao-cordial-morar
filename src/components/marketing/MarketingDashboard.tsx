@@ -448,7 +448,7 @@ export function MarketingDashboard({
                     }}
                   >
                     <Plus className="size-4" />
-                    Criar anúncio na Meta
+                    {agency === "morar" ? "Criar campanha na Meta" : "Criar anúncio na Meta"}
                   </Button>
                 )}{" "}
               <div className="absolute right-3 top-3 ml-auto flex shrink-0 items-center gap-1 sm:static">

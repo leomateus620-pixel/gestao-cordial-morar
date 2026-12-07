@@ -981,6 +981,13 @@
       "when": 1796408010738,
       "tag": "0139_inspection_pdf_photos_check",
       "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1796664609739,
+      "tag": "0140_morar_meta_campaign_discovery",
+      "breakpoints": true
     }
   ]
 }

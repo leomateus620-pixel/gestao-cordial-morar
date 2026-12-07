@@ -22,6 +22,7 @@ import {
 import { useSession } from "@/lib/auth-mock";
 import { useMarketingActions } from "@/hooks/useMarketingActions";
 import { importDiscoveredMetaCampaign, type AdConnectionPublic } from "@/lib/ads/ads.functions";
+import { metaWriteScopeMissing } from "@/lib/ads/capabilities";
 import {
   listMetaAdDrafts,
   saveMetaAdDraft,
@@ -95,7 +96,7 @@ export function MetaAdWorkspace({
     budget: { kind: "daily", currency: "BRL" },
     creative: { callToAction: "LEARN_MORE" },
   });
-  const [connectionId, setConnectionId] = useState("");
+  const [chosenConnectionId, setConnectionId] = useState<string | null>(null);
   const [step, setStep] = useState(0),
     [dirty, setDirty] = useState(false),
     [confirmed, setConfirmed] = useState(false);
@@ -109,7 +110,7 @@ export function MetaAdWorkspace({
   useEffect(() => {
     draftTriggerRef.current = null;
     setDraft(null);
-    setConnectionId("");
+    setConnectionId(null);
     setPayload({
       country: "BR",
       destination: "website",
@@ -123,7 +124,22 @@ export function MetaAdWorkspace({
     setConfirmed(false);
     setErrors({});
   }, [newDraftKey]);
+  const morarConnections = connections.filter(
+    (connection) =>
+      connection.platform === "meta" &&
+      connection.imobiliaria === "morar" &&
+      connection.status === "connected" &&
+      connection.id &&
+      connection.accountId &&
+      connection.pageId,
+  );
+  const defaultConnectionId =
+    agency === "morar" && morarConnections.length === 1 ? (morarConnections[0].id ?? "") : "";
+  const connectionId = chosenConnectionId ?? defaultConnectionId;
   const selectedConnection = connections.find((connection) => connection.id === connectionId);
+  const missingWriteScope =
+    selectedConnection?.imobiliaria === "morar" &&
+    metaWriteScopeMissing(selectedConnection.capabilities);
   const scopedAgency = draft?.imobiliaria ?? selectedConnection?.imobiliaria;
   const drafts = useQuery({
     queryKey: ["marketing", "ad-drafts", session?.id, session?.perfil, agency],
@@ -443,7 +459,9 @@ export function MetaAdWorkspace({
             className="flex h-full min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-4 pb-8 sm:p-6"
           >
             <SheetHeader className="pr-8 text-left">
-              <SheetTitle className="font-display text-2xl">Criar anúncio na Meta</SheetTitle>
+              <SheetTitle className="font-display text-2xl">
+                {agency === "morar" ? "Criar campanha na Meta" : "Criar anúncio na Meta"}
+              </SheetTitle>
               <SheetDescription>
                 {currentDraft
                   ? `Revisão ${currentDraft.revision} · ${statusLabels[currentDraft.status]}`
@@ -456,6 +474,12 @@ export function MetaAdWorkspace({
                     : "Ainda não salvo"}
               </SheetDescription>
             </SheetHeader>
+            {missingWriteScope && (
+              <p role="status" className="mt-3 text-sm text-foreground/75">
+                Para enviar campanhas, habilite a permissão ads_management na conexão Meta Ads da
+                Morar e execute o diagnóstico em Integrações. Você já pode salvar rascunhos.
+              </p>
+            )}
             <ol className="my-5 flex gap-1" aria-label="Etapas do anúncio">
               {steps.map((label, index) => (
                 <li key={label} className="min-w-0 flex-1">
@@ -968,6 +992,7 @@ export function MetaAdWorkspace({
                       !confirmed ||
                       working ||
                       !assets.data ||
+                      missingWriteScope ||
                       !actions.can("send_paused", scopedAgency)
                     }
                     onClick={() => void sendPaused()}
@@ -1155,14 +1180,16 @@ function DraftManagement({
         >
           Reativar
         </Button>
-        <Button
-          variant="outline"
-          className="min-h-11"
-          disabled={importMutation.isPending}
-          onClick={() => importMutation.mutate()}
-        >
-          Acompanhar resultados
-        </Button>
+        {draft.imobiliaria !== "morar" && (
+          <Button
+            variant="outline"
+            className="min-h-11"
+            disabled={importMutation.isPending}
+            onClick={() => importMutation.mutate()}
+          >
+            Acompanhar resultados
+          </Button>
+        )}
         <Button
           variant="ghost"
           className="min-h-11"

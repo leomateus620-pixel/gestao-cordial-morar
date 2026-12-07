@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveConnectionCredential, resolvePageCredential } from "./credentials.server";
 import { externalId, metaGraph, metaGraphCommand, metaPages } from "./meta.graph.server";
 import { AdProviderError } from "./types";
+import { metaWriteScopeMissing } from "./capabilities";
 import {
   confirmedIds,
   externalObjectName,
@@ -148,6 +149,11 @@ export async function executeMetaAdCommand(
       throw new AdProviderError(
         "no_permission",
         "A Página da conexão foi alterada. Revise o rascunho.",
+      );
+    if (draft.imobiliaria === "morar" && metaWriteScopeMissing(resolved.connection.capabilities))
+      throw new AdProviderError(
+        "no_permission",
+        "A credencial da Morar precisa de ads_management.",
       );
     token = resolved.token;
   } catch (error) {

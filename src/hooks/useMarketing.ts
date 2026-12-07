@@ -53,6 +53,7 @@ export function useMarketing(
       allPages ? readAllCampaigns((data) => list({ data }), scope) : list({ data: scope }),
     enabled: Boolean(session) && options.enabled !== false,
     staleTime: 30_000,
+    refetchInterval: !allPages && scope.imobiliaria === "morar" ? 60_000 : false,
     placeholderData: (previous, previousQuery) => {
       if (allPages) return undefined;
       const oldKey = previousQuery?.queryKey;

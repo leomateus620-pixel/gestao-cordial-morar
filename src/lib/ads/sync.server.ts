@@ -3,6 +3,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { revisionEvidenceEnough, missingDayEvidenceIdentity } from "./metric-reconciliation";
 import { AdProviderError, AD_ERROR_MESSAGES } from "./types";
 import { resolveConnectionCredential } from "./credentials.server";
+import { importMorarMetaCampaigns } from "./campaign-discovery.server";
 
 export function syncRetry(
   attempt: number,
@@ -117,7 +118,17 @@ const WORKER_BUDGET_MS = 90000;
 /** Runs up to 8 durable jobs per call, one lease at a time, within a 90 s budget. */
 export async function runAdsSyncWorker() {
   const started = Date.now();
-  const total = { claimed: 0, done: 0, failed: 0, queued: 0 };
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const db = supabaseAdmin as unknown as SupabaseClient;
+  const discovery = await importMorarMetaCampaigns(db)
+    .then((imported) => ({ imported, failed: false }))
+    .catch((error: unknown) => {
+      console.error("[ads-sync] Morar campaign discovery failed", {
+        code: error instanceof AdProviderError ? error.code : "provider_error",
+      });
+      return { imported: 0, failed: true };
+    });
+  const total = { claimed: 0, done: 0, failed: 0, queued: 0, discovery };
   for (let i = 0; i < WORKER_MAX_JOBS && Date.now() - started < WORKER_BUDGET_MS; i++) {
     const r = await runOneAdsSync();
     if (!r.claimed) break;

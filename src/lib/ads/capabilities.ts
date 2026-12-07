@@ -48,3 +48,14 @@ export function observedMetaCapability(
     ? { state: "unverified", checked_at: null, evidence: "not_checked" }
     : { state: value ? "available" : "unavailable", checked_at, evidence };
 }
+
+export function metaWriteScopeMissing(
+  capabilities?: {
+    token_valid?: boolean | null;
+    scopes?: string[];
+  } | null,
+): boolean {
+  return (
+    capabilities?.token_valid === true && capabilities.scopes?.includes("ads_management") === false
+  );
+}

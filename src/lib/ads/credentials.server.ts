@@ -21,7 +21,7 @@ export type AdConnection = {
   external_account_id: string | null;
   app_id: string | null;
   page_id: string | null;
-  capabilities?: { token_valid?: boolean | null };
+  capabilities?: { token_valid?: boolean | null; scopes?: string[] };
 };
 export function credentialReference(ref: string): string {
   if (!/^META_(?:[A-Z0-9]+_)*ACCESS_TOKEN$/.test(ref))

@@ -49,6 +49,7 @@ type Campaign = {
   objective?: string;
   start_time?: string;
   stop_time?: string;
+  created_time?: string;
 };
 const fields = "id,account_id,name,status,objective,start_time,stop_time";
 const mapCampaign = (c: Campaign): ExternalCampaign => ({
@@ -78,9 +79,17 @@ export async function discoverMetaAccounts(token: string) {
   });
 }
 export async function discoverMetaCampaigns(accountId: string, token: string) {
-  return (
-    await metaPages<Campaign>(`/act_${normalizeAccountId(accountId)}/campaigns`, token, { fields })
-  ).map(mapCampaign);
+  const campaigns = await metaPages<Campaign>(
+    `/act_${normalizeAccountId(accountId)}/campaigns`,
+    token,
+    {
+      fields: `${fields},created_time`,
+    },
+  );
+  return campaigns.map((campaign) => ({
+    ...mapCampaign(campaign),
+    startDate: (campaign.start_time ?? campaign.created_time)?.slice(0, 10),
+  }));
 }
 export async function getMetaPeriodInsight(
   accountId: string,
