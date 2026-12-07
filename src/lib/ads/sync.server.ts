@@ -43,6 +43,7 @@ async function enqueueRecentRevision(db: SupabaseClient) {
     .or(
       `status.eq.Ativa,data_fim.gte.${new Date(Date.now() - 28 * 86400000).toISOString().slice(0, 10)}`,
     )
+    .order("status", { ascending: true })
     .order("last_synced_at", { ascending: true })
     .limit(100);
   if (error) throw new Error("Falha ao consultar revisão incremental.");

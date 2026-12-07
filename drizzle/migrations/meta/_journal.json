@@ -1009,6 +1009,13 @@
       "when": 1796667474143,
       "tag": "0143_cordial_meta_performance",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1796668320709,
+      "tag": "0144_cordial_ads_history_queue_budget",
+      "breakpoints": true
     }
   ]
 }

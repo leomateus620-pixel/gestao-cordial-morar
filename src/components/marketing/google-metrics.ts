@@ -63,7 +63,10 @@ export function googleMetricLabel(
 ) {
   if (coverage === "unavailable") return "—";
   const definition = metrics.find((item) => item.key === metric)!;
-  const value = googleMetricValue(metricRaw(metric, totals), currency, Boolean(definition.money));
+  const raw = metricRaw(metric, totals);
+  const display =
+    metric === "conversions" || metric === "attributedLeads" ? googleRatio(raw, "1") : raw;
+  const value = googleMetricValue(display, currency, Boolean(definition.money));
   return definition.percent && value !== "—" ? `${value}%` : value;
 }
 

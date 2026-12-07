@@ -105,7 +105,9 @@ export function campaignStats(
   const events = new Set(days.flatMap((day) => (day.conversionEvent ? [day.conversionEvent] : [])));
   const conversionEvent = events.size === 1 ? [...events][0] : undefined;
   const conversions = conversionEvent
-    ? days.reduce((sum, day) => sum + (day.conversions ?? 0), 0)
+    ? days
+        .filter((day) => day.conversionEvent === conversionEvent)
+        .reduce((sum, day) => sum + (day.conversions ?? 0), 0)
     : undefined;
   if (c.platform && days.length === 0)
     spend = confirmedEmpty && c.financialVisible !== false ? 0 : null;

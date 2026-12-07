@@ -97,7 +97,11 @@ export function GoogleMarketingView({
             />
             <dl className="gads-detail-facts">
               <div>
-                <dt>Status registrado no Gestão</dt>
+                <dt>
+                  {selected.statusCheckedAt
+                    ? "Status da conta Google Ads"
+                    : "Status registrado no Gestão"}
+                </dt>
                 <dd>{selected.status || "Não disponível"}</dd>
               </div>
               <div>
@@ -151,7 +155,10 @@ export function GoogleMarketingView({
     <div className="gads-root">
       <GoogleDataInfo data={data} isRefreshing={isRefreshing} />
       {data.activeCampaigns !== undefined && (
-        <p className="gads-empty">{data.activeCampaigns} campanhas ativas neste filtro</p>
+        <p className="gads-empty">
+          {data.activeCampaigns}{" "}
+          {data.activeCampaigns === 1 ? "campanha ativa" : "campanhas ativas"} neste filtro
+        </p>
       )}
       {area === "overview" && (
         <>
