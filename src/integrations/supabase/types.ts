@@ -5311,6 +5311,61 @@ export type Database = {
           },
         ]
       }
+      meta_ad_pause_intents: {
+        Row: {
+          actor_id: string
+          campaign_id: string
+          checked_at: string | null
+          connection_id: string
+          created_at: string
+          external_ad_id: string
+          external_adset_id: string
+          id: string
+          revision: string
+          state: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id: string
+          campaign_id: string
+          checked_at?: string | null
+          connection_id: string
+          created_at?: string
+          external_ad_id: string
+          external_adset_id: string
+          id?: string
+          revision: string
+          state: string
+        }
+        Update: {
+          actor_id?: string
+          campaign_id?: string
+          checked_at?: string | null
+          connection_id?: string
+          created_at?: string
+          external_ad_id?: string
+          external_adset_id?: string
+          id?: string
+          revision?: string
+          state?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meta_ad_pause_intents_campaign_id_fkey"
+            columns: ["campaign_id"]
+            isOneToOne: false
+            referencedRelation: "marketing_campaigns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meta_ad_pause_intents_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "ad_platform_connections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       meta_entity_insights: {
         Row: {
           breakdown: NonNullable<Json>

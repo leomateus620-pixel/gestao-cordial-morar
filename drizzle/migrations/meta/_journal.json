@@ -1037,6 +1037,13 @@
       "when": 1796752930000,
       "tag": "0147_marketing_financial_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1796755021572,
+      "tag": "0148_verify_marketing_migrations",
+      "breakpoints": true
     }
   ]
 }
