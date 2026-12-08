@@ -4850,6 +4850,7 @@ export type Database = {
           observacoes: string | null
           period_insights: Json | null
           platform: string | null
+          provider_state: Json | null
           referencia_url: string | null
           responsavel: string | null
           source_url: string | null
@@ -4880,6 +4881,7 @@ export type Database = {
           observacoes?: string | null
           period_insights?: Json | null
           platform?: string | null
+          provider_state?: Json | null
           referencia_url?: string | null
           responsavel?: string | null
           source_url?: string | null
@@ -4909,6 +4911,7 @@ export type Database = {
           observacoes?: string | null
           period_insights?: Json | null
           platform?: string | null
+          provider_state?: Json | null
           referencia_url?: string | null
           responsavel?: string | null
           source_url?: string | null
@@ -4938,8 +4941,10 @@ export type Database = {
       marketing_daily_metrics: {
         Row: {
           accesses: number
+          attributed_leads: number | null
           campaign_id: string
           clicks: number
+          conversion_event: string | null
           conversions: number | null
           cpc: number | null
           cpm: number | null
@@ -4964,8 +4969,10 @@ export type Database = {
         ComputedFields: never
         Insert: {
           accesses?: number
+          attributed_leads?: number | null
           campaign_id: string
           clicks?: number
+          conversion_event?: string | null
           conversions?: number | null
           cpc?: number | null
           cpm?: number | null
@@ -4989,8 +4996,10 @@ export type Database = {
         }
         Update: {
           accesses?: number
+          attributed_leads?: number | null
           campaign_id?: string
           clicks?: number
+          conversion_event?: string | null
           conversions?: number | null
           cpc?: number | null
           cpm?: number | null
@@ -13641,6 +13650,14 @@ export type Database = {
         }
         Returns: undefined
       }
+      ads_backfill_dispatch: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      ads_period_coverage: {
+        Args: { p_campaign: string; p_since: string; p_until: string }
+        Returns: string
+      }
       agenciamento_bonus_notify: {
         Args: {
           _bonus: Omit<
@@ -14007,6 +14024,25 @@ export type Database = {
       can_edit_rental_insurer: {
         Args: { _brands: Database["public"]["Enums"]["rental_brand"][] }
         Returns: boolean
+      }
+      cordial_ads_import_inventory: {
+        Args: {
+          p_account: string
+          p_campaigns: Json
+          p_connection: string
+          p_platform: string
+          p_today: string
+        }
+        Returns: number
+      }
+      cordial_ads_request_period: {
+        Args: {
+          p_account: string
+          p_platform: string
+          p_since: string
+          p_until: string
+        }
+        Returns: number
       }
       cordial_site_can_publish: { Args: { _actor: string }; Returns: boolean }
       cordial_site_claim_video: {
@@ -15160,6 +15196,15 @@ export type Database = {
         Returns: boolean
       }
       meta_phone_identity: { Args: { p_phone: string }; Returns: string }
+      morar_meta_import_campaigns: {
+        Args: {
+          p_account: string
+          p_campaigns: Json
+          p_connection: string
+          p_today: string
+        }
+        Returns: number
+      }
       morar_site_admin_public_list: {
         Args: Record<PropertyKey, never>
         Returns: {
