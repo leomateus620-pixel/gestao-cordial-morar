@@ -16,6 +16,7 @@ export type EntityInsightRow = {
   spend: string | null;
   leads: string | null;
   leadActionType: string | null;
+  conversations?: string | null;
   reach: string | null;
   frequency: string | null;
   landingPageViews: string | null;
@@ -120,6 +121,9 @@ export function normalizeEntityInsight(
     spend: insightDecimal(raw.spend),
     leads: lead ? insightDecimal(lead.value) : null,
     leadActionType: lead?.action_type ?? null,
+    conversations: insightDecimal(
+      action("onsite_conversion.messaging_conversation_started_7d")?.value,
+    ),
     reach: scope.grain === "period" ? insightDecimal(raw.reach) : null,
     frequency: scope.grain === "period" ? insightDecimal(raw.frequency) : null,
     landingPageViews: insightDecimal(action("landing_page_view")?.value),

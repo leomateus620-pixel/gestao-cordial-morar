@@ -1,9 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Isolated UI transport fixtures accept server-function envelopes. */
 import type { MarketingCampaign } from "../../src/types/marketing";
 const secretariat = () =>
-  ["secretaria", "bianca", "meta_reviewer"].includes(
-    new URLSearchParams(location.search).get("role") ?? "",
-  );
+  ["secretaria", "meta_reviewer"].includes(new URLSearchParams(location.search).get("role") ?? "");
 const previewParams = new URLSearchParams(location.search);
 const baseCampaignNames = [
   "Captação de imóveis · Cordial",
@@ -659,6 +657,8 @@ export async function listMetaAdCreationAssets() {
     page: { id: "987654321", name: "Página sintética Cordial" },
     images: [{ hash: "syntheticimage001", name: "Imagem de teste identificada", url: "" }],
     forms: [{ id: "50001", name: "Formulário sintético" }],
+    instagram: { id: "70001", username: "exemplo" },
+    whatsappAvailable: true,
     writing: { state: "unverified", checkedAt: null, evidence: "Nenhuma escrita real executada" },
   };
 }
@@ -728,15 +728,27 @@ export async function getMetaWebhookStatus() {
 export async function listMetaLeadRecoveries() {
   return [];
 }
-export async function listMetaEntityInsights() {
+export async function listMetaEntityInsights({ data }: any = {}) {
+  const hasRows =
+    data?.grain === "period" && data?.breakdown === "none" && ["ad", "adset"].includes(data?.level);
+  const stats = {
+    entityId: data?.level === "ad" ? "71001" : "72001",
+    adsetId: "72001",
+    impressions: "4350",
+    clicks: "172",
+    spend: secretariat() ? null : "158.20",
+    reach: "3710",
+    leads: "19",
+    conversations: "9",
+  };
   return {
-    job: null,
-    snapshotJobId: null,
+    job: hasRows ? { status: "completed" } : null,
+    snapshotJobId: hasRows ? "insights-example" : null,
     snapshotAt: null,
     apiVersion: "v26.0",
     attributionRequested: null,
-    rows: [],
-    total: 0,
+    rows: hasRows ? [stats] : [],
+    total: hasRows ? 1 : 0,
     financialVisible: !secretariat(),
     currency: "BRL",
     timezone: "America/Sao_Paulo",
@@ -758,6 +770,8 @@ export async function generateMetaEntityReport() {
 export async function getMarketingActionPermissions() {
   const role = new URLSearchParams(location.search).get("role");
   const operations = [
+    "read_ad_billing",
+    "manage_all_manual",
     "create_draft",
     "read_ad_budget",
     "send_paused",
@@ -769,8 +783,79 @@ export async function getMarketingActionPermissions() {
     ["read_metrics", true],
     ["manage_connection", admin],
     ["manage_manual", role !== "meta_reviewer"],
-    ["financial_report", admin],
+    ["financial_report", admin || role === "bianca"],
     ...operations.map((action) => [action, admin || role === "bianca"]),
   ]);
   return { cordial: { ...permissions }, morar: { ...permissions } };
+}
+
+export async function listAdBillingConnections() {
+  return ["cordial", "morar"].flatMap((imobiliaria, index) =>
+    ["meta", "google"].map((platform, offset) => ({
+      id: `30000000-0000-4000-8000-00000000000${index * 2 + offset + 1}`,
+      imobiliaria,
+      platform,
+      accountId: String(1234567890 + index * 2 + offset),
+      accountLabel: imobiliaria === "cordial" ? "Cordial Imóveis" : "Morar Imóveis",
+      status: "connected",
+    })),
+  );
+}
+export async function readAdBillingSnapshot({ data }: any) {
+  return {
+    mode: data.platform === "google" ? "unknown" : data.agency === "morar" ? "prepaid" : "postpaid",
+    currency: "BRL",
+    amountDue: data.platform === "meta" && data.agency === "cordial" ? "142.50" : null,
+    accountBudget: null,
+    checkedAt: "2026-10-28T15:00:00Z",
+    state: "limited",
+  };
+}
+let inventoryPaused = false;
+export async function getMetaCampaignInventory() {
+  return {
+    account: "123456789",
+    hasWriteScope: !secretariat(),
+    adsets: [{ id: "72001", name: "Imóveis residenciais", status: "ACTIVE", delivery: "ACTIVE" }],
+    ads: [
+      {
+        id: "71001",
+        adsetId: "72001",
+        name: "Imóvel no centro",
+        status: inventoryPaused ? "PAUSED" : "ACTIVE",
+        delivery: inventoryPaused ? "PAUSED" : "ACTIVE",
+        creativeName: "Anúncio residencial",
+        creativeBody: "Conheça nossa seleção de imóveis.",
+        revision: "a".repeat(64),
+        thumbnail: null,
+        pausePending: false,
+      },
+    ],
+  };
+}
+export async function pauseMetaCampaignAd() {
+  inventoryPaused = true;
+  return { state: "paused" };
+}
+export async function findMetaDraftRegions() {
+  return [{ key: "40001", name: "Rio Grande do Sul" }];
+}
+export async function metaDraftPublications() {
+  return {
+    entries: [
+      {
+        id: "987654321_987",
+        caption: "Conheça nossa seleção de imóveis.",
+        kind: "image",
+        media: [],
+        poster: null,
+        permalink: null,
+      },
+    ],
+    next: null,
+  };
+}
+
+export async function requestCordialCampaignPeriod() {
+  return 0;
 }

@@ -7,8 +7,7 @@ import {
 import { RequireModuleAccess } from "@/components/auth/RequireModuleAccess";
 import { useMarketing } from "@/hooks/useMarketing";
 import { useApp } from "@/store/app-store";
-import { useSession } from "@/lib/auth-mock";
-import { canSeeFinancialInsights } from "@/lib/access-control";
+import { useMarketingActions } from "@/hooks/useMarketingActions";
 export const Route = createFileRoute("/_app/marketing")({
   head: () => ({ meta: [{ title: "Marketing | Gestão Cordial" }] }),
   validateSearch: (search) => marketingSearchSchema.parse(search),
@@ -22,12 +21,16 @@ function Page() {
   );
 }
 function MarketingPageInner() {
-  const session = useSession(),
-    globalAgency = useApp((state) => state.agency),
+  const globalAgency = useApp((state) => state.agency),
     query = Route.useSearch(),
     navigate = Route.useNavigate();
   const agency = query.agency ?? globalAgency;
   const range = marketingQueryRanges(query);
+  const actions = useMarketingActions();
+  const hasFinance =
+    agency === "todas"
+      ? actions.can("financial_report", "cordial") && actions.can("financial_report", "morar")
+      : actions.can("financial_report", agency);
   const { campaigns, total, summary, financialVisible, isLoading, isRefreshing, isError } =
     useMarketing(
       {
@@ -43,7 +46,7 @@ function MarketingPageInner() {
         platform: query.platform || null,
         status: query.status || null,
       },
-      { enabled: query.platform !== "google" },
+      { enabled: query.platform !== "google" && query.area !== "wallet" },
     );
   function updateQuery(next: MarketingDashboardQuery) {
     void navigate({ search: next, replace: true });
@@ -61,9 +64,7 @@ function MarketingPageInner() {
       isLoading={isLoading}
       isRefreshing={isRefreshing}
       isError={isError}
-      canViewFinancialInsights={
-        canSeeFinancialInsights(session) && (query.platform === "google" || financialVisible)
-      }
+      canViewFinancialInsights={query.platform === "google" ? hasFinance : financialVisible}
     />
   );
 }

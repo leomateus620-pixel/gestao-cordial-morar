@@ -152,7 +152,7 @@ describe("Google synthetic presentation evidence", () => {
     expect(settled).toBe(false);
   });
 
-  it.each(["secretaria", "bianca", "meta_reviewer"])(
+  it.each(["secretaria", "meta_reviewer"])(
     "keeps financial values absent in optional evidence for %s",
     async (role) => {
       const transport = await preview(`?googleScenario=trend&role=${role}`);

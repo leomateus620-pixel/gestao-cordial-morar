@@ -951,7 +951,7 @@ export function CampaignTable({
               {showFinancial && (
                 <>
                   <div>
-                    <dt className="text-foreground/65">Investimento</dt>
+                    <dt className="text-foreground/65">Gasto no período</dt>
                     <dd className="mt-1 font-semibold">{amount(s.spend, s.currency ?? "BRL")}</dd>
                   </div>
                   <div>
@@ -994,7 +994,7 @@ export function CampaignTable({
               )}
               {showFinancial && (
                 <>
-                  <th className="w-32 px-3 py-3 text-right">Investimento</th>
+                  <th className="w-32 px-3 py-3 text-right">Gasto no período</th>
                   <th className="w-28 px-3 py-3 text-right">CPL</th>
                 </>
               )}

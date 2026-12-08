@@ -66,7 +66,7 @@ describe("Marketing workspace synthetic evidence transport", () => {
     expect((await pending.listAdSyncJobs())[0].status).toBe("queued");
   });
 
-  it.each(["secretaria", "bianca", "meta_reviewer"])(
+  it.each(["secretaria", "meta_reviewer"])(
     "never includes financial values in fixture transport for %s",
     async (role) => {
       const transport = await preview(`?role=${role}`);
@@ -80,6 +80,20 @@ describe("Marketing workspace synthetic evidence transport", () => {
       }
     },
   );
+
+  it("gives Bianca both Marketing scopes without exposing integration settings", async () => {
+    const transport = await preview("?role=bianca");
+    const permissions = await transport.getMarketingActionPermissions();
+    for (const scope of [permissions.cordial, permissions.morar]) {
+      expect(scope.read_ad_billing).toBe(true);
+      expect(scope.financial_report).toBe(true);
+      expect(scope.set_delivery).toBe(true);
+      expect(scope.manage_connection).toBe(false);
+    }
+    const page = await transport.listCampaignPage();
+    expect(page.financialVisible).toBe(true);
+    expect(page.summary.current.spend).not.toBeNull();
+  });
 
   it("actually applies inbox search, form, campaign, owner and dates for browser validation", async () => {
     const transport = await preview();

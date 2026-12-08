@@ -12,6 +12,8 @@ import {
   type MetaAdCommand,
   type MetaAdDraft,
   type MetaAdStep,
+  type MetaTargetAssets,
+  availableMetaPlacements,
   type MetaCommandStep,
 } from "./drafts.model";
 import { runPausedCreation } from "./commands.engine";
@@ -73,13 +75,54 @@ export async function validateDraftAssets(db: SupabaseClient, draft: MetaAdDraft
       "no_permission",
       "A Página não está autorizada para anúncios nesta conta.",
     );
-  const images = await metaPages<{ hash: string }>(
-    `/act_${externalId(draft.account_id)}/adimages`,
-    token,
-    { fields: "hash", hashes: JSON.stringify([payload.creative.imageHash]) },
-  );
-  if (!images.some((image) => image.hash === payload.creative.imageHash))
-    throw new AdProviderError("no_permission", "Imagem não pertence à conta selecionada.");
+  if (!payload.publication) {
+    const images = await metaPages<{ hash: string }>(
+      `/act_${externalId(draft.account_id)}/adimages`,
+      token,
+      { fields: "hash", hashes: JSON.stringify([payload.creative.imageHash]) },
+    );
+    if (!images.some((image) => image.hash === payload.creative.imageHash))
+      throw new AdProviderError("no_permission", "Imagem não pertence à conta selecionada.");
+  }
+  const { findMetaPublication, readMetaTargetAssets, searchBrazilMetaRegions } =
+    await import("./publishing-assets.server");
+  let assets: MetaTargetAssets = {};
+  const placements = payload.placements ?? [
+    availableMetaPlacements(payload.destination, payload.publication?.platform)[0],
+  ];
+  const instagram = placements.some((placement) => placement.startsWith("instagram_"));
+  if (instagram || payload.destination === "whatsapp" || payload.publication) {
+    const page = await resolvePageCredential(draft.connection_id);
+    if (
+      page.connection.page_id !== draft.page_id ||
+      page.connection.imobiliaria !== draft.imobiliaria
+    )
+      throw new AdProviderError("no_permission", "Página fora do vínculo.");
+    assets = await readMetaTargetAssets(draft.page_id, page.token);
+    if (instagram && !assets.instagram)
+      throw new AdProviderError(
+        "no_permission",
+        "Instagram profissional não confirmado na Página.",
+      );
+    if (payload.destination === "whatsapp" && !assets.whatsapp)
+      throw new AdProviderError("no_permission", "WhatsApp Business não confirmado na Página.");
+    if (
+      payload.publication &&
+      !(await findMetaPublication(
+        page.token,
+        draft.page_id,
+        payload.publication.platform,
+        (item) => item.id === payload.publication!.id,
+        assets.instagram?.id,
+      ))
+    )
+      throw new AdProviderError("no_permission", "Publicação fora da Página ou indisponível.");
+  }
+  for (const region of payload.regions ?? []) {
+    const matches = await searchBrazilMetaRegions(region.name, token);
+    if (!matches.some((item) => item.key === region.key))
+      throw new AdProviderError("invalid_parameter", "Uma região não pôde ser validada pela Meta.");
+  }
   if (payload.destination === "lead_form") {
     const { data: mapping, error } = await db
       .from("meta_lead_form_mappings")
@@ -104,7 +147,7 @@ export async function validateDraftAssets(db: SupabaseClient, draft: MetaAdDraft
     if (!forms.some((form) => form.id === payload.formId && form.status === "ACTIVE"))
       throw new AdProviderError("no_permission", "Formulário ativo não confirmado na Página.");
   }
-  return payload;
+  return { payload, assets };
 }
 export async function executeMetaAdCommand(
   db: SupabaseClient,
@@ -161,9 +204,9 @@ export async function executeMetaAdCommand(
     return fetchCommand(db, command.id);
   }
   if (command.kind === "create_paused") {
-    let payload;
+    let verified;
     try {
-      payload = await validateDraftAssets(db, draft, token);
+      verified = await validateDraftAssets(db, draft, token);
     } catch (error) {
       await finish(
         Object.keys(confirmedIds(command.steps)).length ? "partial" : "failed",
@@ -171,23 +214,28 @@ export async function executeMetaAdCommand(
       );
       return fetchCommand(db, command.id);
     }
-    await runPausedCreation(command, payload, {
-      record,
-      finish,
-      create: (step, fields) =>
-        metaGraphCommand<{ id: string }>(
-          `/act_${externalId(draft.account_id)}/${hierarchyEdges[step]}`,
-          token,
-          fields,
-        ),
-      verify: async (step, id, ids) => {
-        const row = await readHierarchyObject(token, draft, step, id, ids);
-        if (step !== "creative" && row.status !== "PAUSED")
-          throw new AdProviderError("conflict", "Status pausado não confirmado.");
-        await saveHierarchyObject(db, draft, step, row);
-        return row;
+    await runPausedCreation(
+      command,
+      verified.payload,
+      {
+        record,
+        finish,
+        create: (step, fields) =>
+          metaGraphCommand<{ id: string }>(
+            `/act_${externalId(draft.account_id)}/${hierarchyEdges[step]}`,
+            token,
+            fields,
+          ),
+        verify: async (step, id, ids) => {
+          const row = await readHierarchyObject(token, draft, step, id, ids);
+          if (step !== "creative" && row.status !== "PAUSED")
+            throw new AdProviderError("conflict", "Status pausado não confirmado.");
+          await saveHierarchyObject(db, draft, step, row);
+          return row;
+        },
       },
-    });
+      verified.assets,
+    );
   } else {
     await executeManagement(db, draft, command, token, record, finish);
   }

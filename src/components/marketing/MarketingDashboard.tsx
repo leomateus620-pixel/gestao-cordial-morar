@@ -1,3 +1,6 @@
+import { Wallet } from "lucide-react";
+import { AdBillingWallet } from "./AdBillingWallet";
+import "./marketing-workspace.css";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -137,10 +140,15 @@ export function MarketingDashboard({
     filters,
     ranges.current,
     canViewFinancialInsights,
-    filters.platform === "google",
+    filters.platform === "google" && tab !== "wallet",
   );
-  const canOperate = admin || session?.perfil === "secretaria";
   const actions = useMarketingActions();
+  const canOperate = actions.can("manage_manual", agency);
+  const walletAgencies = (["cordial", "morar"] as const).filter((brand) =>
+    actions.can("read_ad_billing", brand),
+  );
+  const walletVisible =
+    agency === "todas" ? walletAgencies.length > 0 : walletAgencies.includes(agency);
   const qc = useQueryClient();
   const requestPeriod = useServerFn(requestCordialCampaignPeriod);
   const periodPlatform = filters.platform === "google" ? "google" : "meta";
@@ -417,26 +425,27 @@ export function MarketingDashboard({
   );
   return (
     <>
-      <div className="mx-auto w-full max-w-[88rem] space-y-4 pb-5 sm:space-y-5">
-        <header
-          data-marketing-header
-          className="relative space-y-3 rounded-2xl border border-border/70 bg-card/95 p-3 sm:p-4"
-        >
+      <div className="marketing-workspace mx-auto w-full max-w-[96rem] space-y-4 pb-5 sm:space-y-5">
+        <header data-marketing-header className="marketing-masthead relative space-y-4 p-4 sm:p-5">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-            <h1 className="mr-1 shrink-0 font-display text-2xl font-semibold tracking-tight sm:text-[28px]">
+            <h1 className="marketing-title mr-1 shrink-0 font-display text-3xl font-semibold tracking-tight sm:text-[36px]">
               Marketing
             </h1>
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <MarketingPeriodControl
-                query={filters}
-                ranges={ranges}
-                onChange={change}
-                timeZone={timeZone}
-              />
-            </div>
-            <div className="hidden min-w-0 flex-wrap items-center gap-2 md:flex">
-              {scopeControls}
-            </div>
+            {tab !== "wallet" && (
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <MarketingPeriodControl
+                  query={filters}
+                  ranges={ranges}
+                  onChange={change}
+                  timeZone={timeZone}
+                />
+              </div>
+            )}
+            {tab !== "wallet" && (
+              <div className="hidden min-w-0 flex-wrap items-center gap-2 md:flex">
+                {scopeControls}
+              </div>
+            )}
             {campaignArea && campaignToolbar()}
           </div>
           <div
@@ -447,7 +456,7 @@ export function MarketingDashboard({
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
             <nav
               aria-label="Áreas do marketing"
-              className="grid w-full min-w-0 grid-cols-4 gap-1 rounded-xl bg-muted/60 p-1 lg:w-auto"
+              className="marketing-segments flex w-full min-w-0 gap-1 overflow-x-auto rounded-xl p-1 lg:w-auto"
             >
               {(
                 [
@@ -455,6 +464,7 @@ export function MarketingDashboard({
                   ["campaigns", "Campanhas", Megaphone],
                   ["leads", "Leads", Users],
                   ["reports", "Relatórios", FileText],
+                  ...(walletVisible ? [["wallet", "Carteira", Wallet] as const] : []),
                 ] as const
               ).map(([value, label, Icon]) => (
                 <button
@@ -463,7 +473,7 @@ export function MarketingDashboard({
                   aria-current={tab === value ? "page" : undefined}
                   onClick={() => change({ area: value })}
                   className={cn(
-                    "flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:min-h-10 sm:flex-row sm:gap-2 sm:px-3 sm:text-sm motion-reduce:transition-none",
+                    "flex min-h-11 flex-1 whitespace-nowrap flex-col items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:min-h-10 sm:flex-row sm:gap-2 sm:px-3 sm:text-sm motion-reduce:transition-none",
                     tab === value ? "bg-card text-primary shadow-sm" : "text-foreground/70",
                   )}
                 >
@@ -489,16 +499,18 @@ export function MarketingDashboard({
                   </Button>
                 )}{" "}
               <div className="absolute right-3 top-3 ml-auto flex shrink-0 items-center gap-1 sm:static">
-                <Button
-                  variant="outline"
-                  ref={scopeButtonRef}
-                  aria-label="Escopo de Marketing"
-                  className="h-11 rounded-xl md:hidden"
-                  onClick={() => setFiltersOpen(true)}
-                >
-                  <SlidersHorizontal className="size-4" />
-                  <span className="hidden min-[400px]:inline">Escopo</span>
-                </Button>
+                {tab !== "wallet" && (
+                  <Button
+                    variant="outline"
+                    ref={scopeButtonRef}
+                    aria-label="Escopo de Marketing"
+                    className="h-11 rounded-xl md:hidden"
+                    onClick={() => setFiltersOpen(true)}
+                  >
+                    <SlidersHorizontal className="size-4" />
+                    <span className="hidden min-[400px]:inline">Escopo</span>
+                  </Button>
+                )}
                 {campaignArea && (
                   <Button
                     variant="ghost"
@@ -689,7 +701,14 @@ export function MarketingDashboard({
           </p>
         )}
         <Suspense fallback={<MarketingSkeleton />}>
-          {tab === "leads" && (filters.platform === "google" || filters.platform === "manual") ? (
+          {tab === "wallet" ? (
+            <AdBillingWallet
+              agency={agency}
+              platform={filters.platform}
+              allowedAgencies={walletAgencies}
+            />
+          ) : tab === "leads" &&
+            (filters.platform === "google" || filters.platform === "manual") ? (
             <section className="rounded-xl border bg-card p-6" aria-labelledby="lead-origin-title">
               <h2 id="lead-origin-title" className="text-lg font-semibold">
                 {filters.platform === "google"

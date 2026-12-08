@@ -201,3 +201,81 @@ describe("Meta external command contract (simulated)", () => {
     expect(() => validateMetaImage(new TextEncoder().encode('<svg onload="x"/>'))).toThrow();
   });
 });
+
+describe("Meta destination and publication payloads", () => {
+  it("uses the confirmed Instagram identity and targets only selected Instagram placements", () => {
+    const input = metaAdDraftPayloadSchema.parse({
+      ...payload,
+      destination: "instagram_profile",
+      websiteUrl: undefined,
+      regions: [{ key: "40001", name: "Rio Grande do Sul" }],
+      placements: ["instagram_stream", "instagram_reels"],
+    });
+    const assets = { instagram: { id: "222", username: "exemplo" } };
+    const fields = creationStepPayload("adset", input, "cmd", { campaign: "1" }, assets);
+    expect(fields).toMatchObject({
+      status: "PAUSED",
+      optimization_goal: "PROFILE_VISIT",
+      destination_type: "INSTAGRAM_PROFILE",
+    });
+    expect(JSON.parse(fields.targeting)).toEqual({
+      geo_locations: { regions: [{ key: "40001" }] },
+      publisher_platforms: ["instagram"],
+      instagram_positions: ["stream", "reels"],
+    });
+    const identity = JSON.parse(
+      creationStepPayload("creative", input, "cmd", {}, assets).object_story_spec,
+    );
+    expect(identity.instagram_user_id).toBe("222");
+    expect(identity.link_data.call_to_action.type).toBe("VIEW_INSTAGRAM_PROFILE");
+    expect(
+      metaAdDraftPayloadSchema.safeParse({ ...input, placements: ["facebook_feed"] }).success,
+    ).toBe(false);
+    expect(metaAdDraftPayloadSchema.safeParse({ ...input, regions: [] }).success).toBe(false);
+  });
+
+  it("sets WhatsApp conversations and references original posts without copying creative content", () => {
+    const whatsapp = metaAdDraftPayloadSchema.parse({
+      ...payload,
+      destination: "whatsapp",
+      websiteUrl: undefined,
+    });
+    const assets = { whatsapp: "5555999990000", instagram: { id: "222", username: "exemplo" } };
+    const adset = creationStepPayload("adset", whatsapp, "cmd", { campaign: "1" }, assets);
+    expect(adset).toMatchObject({
+      optimization_goal: "CONVERSATIONS",
+      destination_type: "WHATSAPP",
+    });
+    expect(JSON.parse(adset.promoted_object)).toEqual({
+      page_id: "123",
+      whatsapp_phone_number: assets.whatsapp,
+    });
+    const post = metaAdDraftPayloadSchema.parse({
+      ...payload,
+      destination: "post_engagement",
+      websiteUrl: undefined,
+      creative: { callToAction: "LEARN_MORE" },
+      publication: { platform: "facebook", id: "123_456" },
+    });
+    expect(creationStepPayload("creative", post, "cmd", {}, assets)).toEqual({
+      name: expect.any(String),
+      object_story_id: "123_456",
+    });
+    expect(
+      creationStepPayload(
+        "creative",
+        {
+          ...post,
+          publication: { platform: "instagram", id: "789" },
+        },
+        "cmd",
+        {},
+        assets,
+      ),
+    ).toEqual({
+      name: expect.any(String),
+      source_instagram_media_id: "789",
+      instagram_user_id: "222",
+    });
+  });
+});

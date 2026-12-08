@@ -1,3 +1,4 @@
+import { canReadMarketingSpend } from "@/lib/ads/authorization.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -164,7 +165,8 @@ async function readPage(ctx: Ctx, raw: MarketingQuery = {}): Promise<CampaignPag
     financial_visible: boolean;
     summary?: CampaignPage["summary"];
   };
-  const financial = access.financialVisible && result.financial_visible === true;
+  const financial =
+    result.financial_visible === true && (await canReadMarketingSpend(ctx, access, q.imobiliaria));
   return {
     summary: result?.summary
       ? {
@@ -224,10 +226,15 @@ async function mutableCampaign(ctx: Ctx, id: string) {
     .select("id,user_id,platform,imobiliaria")
     .eq("id", id)
     .maybeSingle();
-  if (error || !row || (!access.isAdmin && row.user_id !== ctx.userId))
-    throw new Error("Campanha não encontrada ou sem permissão para alterar.");
+  if (error || !row) throw new Error("Campanha não encontrada ou sem permissão para alterar.");
   await agencyAccess(ctx, row.imobiliaria);
-  return { admin, row, ...access };
+  if (!access.isAdmin && row.user_id !== ctx.userId)
+    await requireMarketingAction(ctx, "manage_all_manual", row.imobiliaria);
+  return {
+    admin,
+    row,
+    financialVisible: await canReadMarketingSpend(ctx, access, row.imobiliaria),
+  };
 }
 export const createCampaign = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -238,11 +245,15 @@ export const createCampaign = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: row, error } = await supabaseAdmin
       .from("marketing_campaigns")
-      .insert({ ...payload(data, access.financialVisible), user_id: context.userId })
+      .insert({
+        ...payload(data, await canReadMarketingSpend(context, access, data.imobiliaria)),
+        user_id: context.userId,
+      })
       .select("id")
       .single();
     if (error) throw new Error("Não foi possível cadastrar a campanha.");
-    const result = (await readPage(context, { campaignId: row.id })).items[0];
+    const result = (await readPage(context, { campaignId: row.id, imobiliaria: data.imobiliaria }))
+      .items[0];
     if (!result) throw new Error("Campanha salva; atualize a lista para consultá-la.");
     return result;
   });
@@ -253,7 +264,16 @@ export const updateCampaign = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }): Promise<MarketingCampaign> => {
     const { admin, row, financialVisible } = await mutableCampaign(context, data.id);
-    await agencyAccess(context, data.input.imobiliaria);
+    if (row.imobiliaria !== data.input.imobiliaria) {
+      const access = await requireMarketingAction(context, "manage_manual", data.input.imobiliaria);
+      if (!access.isAdmin && row.user_id !== context.userId)
+        await requireMarketingAction(context, "manage_all_manual", data.input.imobiliaria);
+      if (
+        financialVisible &&
+        !(await canReadMarketingSpend(context, access, data.input.imobiliaria))
+      )
+        throw new Error("Sem permissão financeira para mover esta campanha.");
+    }
     if (row.platform)
       throw new Error(
         "Campanhas sincronizadas são atualizadas pela integração. Preserve suas métricas de origem.",
@@ -264,13 +284,16 @@ export const updateCampaign = createServerFn({ method: "POST" })
       .eq("id", row.id)
       .is("platform", null);
     if (error) throw new Error("Não foi possível atualizar a campanha.");
-    return (await readPage(context, { campaignId: row.id })).items[0];
+    return (await readPage(context, { campaignId: row.id, imobiliaria: data.input.imobiliaria }))
+      .items[0];
   });
 export const deleteCampaign = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { id: string }) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }): Promise<{ ok: true }> => {
     const { admin, row } = await mutableCampaign(context, data.id);
+    if (row.platform && row.user_id !== context.userId)
+      await requireMarketingAction(context, "manage_connection");
     const { error } = await admin.from("marketing_campaigns").delete().eq("id", row.id);
     if (error) throw new Error("Não foi possível excluir a campanha.");
     return { ok: true };

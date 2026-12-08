@@ -1023,6 +1023,20 @@
       "when": 1796668432733,
       "tag": "0145_cordial_meta_summary_coverage",
       "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "7",
+      "when": 1796752929953,
+      "tag": "0146_meta_ad_pause_intents",
+      "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1796752930000,
+      "tag": "0147_marketing_financial_scope",
+      "breakpoints": true
     }
   ]
 }

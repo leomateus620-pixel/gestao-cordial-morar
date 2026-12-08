@@ -4,6 +4,7 @@ import {
   creationStepPayload,
   type MetaAdCommand,
   type MetaAdDraftPayload,
+  type MetaTargetAssets,
   type MetaAdStep,
   type MetaCommandStep,
   type MetaJson,
@@ -23,6 +24,7 @@ export async function runPausedCreation(
   command: Pick<MetaAdCommand, "id" | "steps">,
   payload: MetaAdDraftPayload,
   port: MetaCreationPort,
+  assets?: MetaTargetAssets,
 ): Promise<void> {
   const ids = confirmedIds(command.steps);
   for (const step of META_AD_STEPS) {
@@ -36,7 +38,10 @@ export async function runPausedCreation(
     await port.record(step, { state: "sending" });
     let acceptedId: string | undefined;
     try {
-      const response = await port.create(step, creationStepPayload(step, payload, command.id, ids));
+      const response = await port.create(
+        step,
+        creationStepPayload(step, payload, command.id, ids, assets),
+      );
       if (!/^\d{1,80}$/.test(response?.id ?? ""))
         throw Object.assign(new Error(), { code: "outcome_uncertain" });
       acceptedId = response.id;

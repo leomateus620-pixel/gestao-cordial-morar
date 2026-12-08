@@ -9,7 +9,8 @@ export const hierarchyFields: Record<MetaAdStep, string> = {
   adset:
     "id,account_id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget,start_time,end_time,updated_time",
   ad: "id,account_id,name,campaign_id,adset_id,status,effective_status,creative{id},updated_time",
-  creative: "id,account_id,name,object_story_spec",
+  creative:
+    "id,account_id,name,object_story_spec,object_story_id,effective_object_story_id,source_instagram_media_id",
 };
 export const hierarchyEdges: Record<MetaAdStep, string> = {
   campaign: "campaigns",
@@ -36,7 +37,7 @@ export function hierarchyRevision(snapshot: Record<string, unknown>): string {
 }
 export function assertHierarchyScope(
   row: Record<string, unknown>,
-  draft: Pick<MetaAdDraft, "account_id" | "page_id">,
+  draft: Pick<MetaAdDraft, "account_id" | "page_id"> & Partial<Pick<MetaAdDraft, "payload">>,
   step: MetaAdStep,
   ids: Partial<Record<MetaAdStep, string>>,
 ) {
@@ -47,11 +48,17 @@ export function assertHierarchyScope(
     (step === "ad" && (row.adset_id !== ids.adset || row.campaign_id !== ids.campaign))
   )
     throw new AdProviderError("no_permission", "Hierarquia externa incompatível.");
-  if (
-    step === "creative" &&
-    (row.object_story_spec as { page_id?: string } | undefined)?.page_id !== draft.page_id
-  )
-    throw new AdProviderError("no_permission", "Identidade do criativo incompatível.");
+  if (step === "creative") {
+    const post = draft.payload?.publication;
+    const matches = !post
+      ? (row.object_story_spec as { page_id?: string } | undefined)?.page_id === draft.page_id
+      : post.platform === "facebook"
+        ? [row.object_story_id, row.effective_object_story_id].includes(post.id) &&
+          post.id.startsWith(draft.page_id + "_")
+        : row.source_instagram_media_id === post.id;
+    if (!matches)
+      throw new AdProviderError("no_permission", "Identidade do criativo incompatível.");
+  }
   if (step === "ad" && (row.creative as { id?: string } | undefined)?.id !== ids.creative)
     throw new AdProviderError("no_permission", "Criativo externo incompatível.");
 }

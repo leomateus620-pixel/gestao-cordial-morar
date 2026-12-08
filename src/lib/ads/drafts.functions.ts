@@ -324,6 +324,8 @@ export type MetaAdCreationAssets = {
   page: { id: string; name: string };
   images: Array<{ hash: string; name: string; url: string | null }>;
   forms: Array<{ id: string; name: string }>;
+  instagram?: { id: string; username: string };
+  whatsappAvailable?: boolean;
   writing: { state: "unverified"; evidence: string };
 };
 export const listMetaAdCreationAssets = createServerFn({ method: "GET" })
@@ -385,7 +387,14 @@ export const listMetaAdCreationAssets = createServerFn({ method: "GET" })
         .filter((form) => form.status === "ACTIVE" && mappings.some((m) => m.form_id === form.id))
         .map((form) => ({ id: form.id, name: form.name ?? form.id }));
     }
+    const { readMetaTargetAssets } = await import("./publishing-assets.server");
+    const { token: assetToken } = await resolvePageCredential(data.connectionId).catch(() => ({
+      token,
+    }));
+    const destinations = await readMetaTargetAssets(connection.page_id, assetToken);
     return {
+      instagram: destinations.instagram,
+      whatsappAvailable: Boolean(destinations.whatsapp),
       accountId,
       accountName: account.name ?? accountId,
       currency: account.currency ?? "unknown",

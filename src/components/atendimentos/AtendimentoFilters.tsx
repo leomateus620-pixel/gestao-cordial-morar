@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { attendanceDateRange } from "@/lib/atendimentos/period";
+import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, RotateCcw, Search, SlidersHorizontal, X } from "lucide-react";
 import {
   atendimentoFinalidadeLabel,
@@ -25,6 +26,7 @@ const periodOptions = [
   { value: "hoje", label: "Hoje" },
   { value: "sete_dias", label: "Últimos 7 dias" },
   { value: "mes", label: "Este mês" },
+  { value: "personalizado", label: "Personalizado" },
 ] as const;
 
 export function countActiveAtendimentoFilters(filters: AtendimentoFiltersState) {
@@ -89,7 +91,15 @@ export function getActiveAtendimentoFilterChips(
   if (filters.periodo !== "todos") {
     const periodLabel =
       periodOptions.find((p) => p.value === filters.periodo)?.label ?? filters.periodo;
-    chips.push({ key: "periodo", label: `Período: ${periodLabel}` });
+    const range = filters.periodoPersonalizado;
+    const dateLabel = (date: string) => date.split("-").reverse().join("/");
+    chips.push({
+      key: "periodo",
+      label:
+        filters.periodo === "personalizado" && range
+          ? `${dateLabel(range.start)} a ${dateLabel(range.end)}`
+          : `Período: ${periodLabel}`,
+    });
   }
   return chips;
 }
@@ -113,6 +123,23 @@ export function AtendimentoFilters({
   brokerOptions?: Array<{ id: string; nome: string }>;
 }) {
   const [localShow, setShowFilters] = useState(false);
+  const [editingPeriod, setEditingPeriod] = useState(false);
+  const [start, setStart] = useState(filters.periodoPersonalizado?.start ?? "");
+  const [end, setEnd] = useState(filters.periodoPersonalizado?.end ?? "");
+  const appliedStart = filters.periodoPersonalizado?.start;
+  const appliedEnd = filters.periodoPersonalizado?.end;
+  useEffect(() => {
+    setEditingPeriod(filters.periodo === "personalizado");
+    setStart(appliedStart ?? "");
+    setEnd(appliedEnd ?? "");
+  }, [filters.periodo, appliedStart, appliedEnd]);
+  const custom = attendanceDateRange(start, end);
+  function clearFilters() {
+    setEditingPeriod(false);
+    setStart("");
+    setEnd("");
+    onFiltersChange(defaultAtendimentoFilters);
+  }
   const showFilters = toolbar ? localShow : Boolean(open);
   const sortedBrokerOptions = [...brokerOptions]
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))
@@ -175,7 +202,7 @@ export function AtendimentoFilters({
           {activeCount > 0 && (
             <button
               type="button"
-              onClick={() => onFiltersChange(defaultAtendimentoFilters)}
+              onClick={clearFilters}
               className="flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface-elevated)] px-3 text-xs font-semibold text-[var(--att-ink-secondary)] hover:text-[var(--att-ink)]"
               aria-label="Limpar filtros"
             >
@@ -292,8 +319,21 @@ export function AtendimentoFilters({
             <FilterShell label="Período">
               <Select
                 ariaLabel="Filtrar por período"
-                value={filters.periodo}
-                onChange={(value) => onFiltersChange({ ...filters, periodo: value as never })}
+                value={editingPeriod ? "personalizado" : filters.periodo}
+                onChange={(value) => {
+                  if (value === "personalizado") {
+                    setEditingPeriod(true);
+                    return;
+                  }
+                  setEditingPeriod(false);
+                  setStart("");
+                  setEnd("");
+                  onFiltersChange({
+                    ...filters,
+                    periodo: value as AtendimentoFiltersState["periodo"],
+                    periodoPersonalizado: undefined,
+                  });
+                }}
               >
                 {periodOptions.map((option) => (
                   <option key={option.value} value={option.value}>
@@ -304,14 +344,59 @@ export function AtendimentoFilters({
             </FilterShell>
             <button
               type="button"
-              onClick={() => onFiltersChange(defaultAtendimentoFilters)}
-              disabled={isDefault}
+              onClick={clearFilters}
+              disabled={isDefault && !editingPeriod}
               className="flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface-subtle)] px-3 text-xs font-semibold text-[var(--att-ink)] transition duration-150 hover:border-[var(--att-border-strong)] disabled:opacity-40 sm:col-span-2 md:col-span-4 xl:ml-auto xl:col-span-1"
             >
               <RotateCcw className="size-3.5" aria-hidden="true" />
               Limpar filtros
             </button>
           </div>
+          {editingPeriod && (
+            <fieldset className="mt-3 flex flex-wrap items-end gap-3 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface-subtle)] p-3">
+              <legend className="px-1 text-xs font-semibold">Data de criação do atendimento</legend>
+              <label className="grid min-w-36 flex-1 gap-1 text-xs font-medium">
+                Data inicial
+                <input
+                  className="min-h-11 rounded-lg border bg-background px-3"
+                  type="date"
+                  max={end || undefined}
+                  value={start}
+                  onInput={(event) => setStart(event.currentTarget.value)}
+                />
+              </label>
+              <label className="grid min-w-36 flex-1 gap-1 text-xs font-medium">
+                Data final
+                <input
+                  className="min-h-11 rounded-lg border bg-background px-3"
+                  type="date"
+                  min={start || undefined}
+                  value={end}
+                  onInput={(event) => setEnd(event.currentTarget.value)}
+                />
+              </label>
+              <button
+                type="button"
+                className="min-h-11 rounded-lg bg-[var(--att-primary)] px-4 text-sm font-semibold text-white disabled:opacity-50"
+                disabled={!custom}
+                onClick={() =>
+                  custom &&
+                  onFiltersChange({
+                    ...filters,
+                    periodo: "personalizado",
+                    periodoPersonalizado: custom,
+                  })
+                }
+              >
+                Aplicar período
+              </button>
+              {start && end && !custom && (
+                <p role="alert" className="w-full text-xs text-destructive">
+                  A data final deve ser igual ou posterior à inicial.
+                </p>
+              )}
+            </fieldset>
+          )}
         </div>
       )}
     </section>
