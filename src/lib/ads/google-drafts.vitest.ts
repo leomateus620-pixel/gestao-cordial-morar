@@ -7,6 +7,7 @@ import {
   type GoogleDraftInput,
 } from "./google-drafts.model";
 import { buildGoogleCreation } from "./google-creation.model";
+import { googleProvider } from "./providers/google.server";
 import { googleMutation } from "./google-creation.server";
 
 const customer = "1234567890";
@@ -98,6 +99,41 @@ describe("complete Google creation contract", () => {
       }
     },
   );
+  it("preserves the provider's native status and format when confirming one campaign", async () => {
+    const send = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          results: [
+            {
+              campaign: {
+                id: "702",
+                name: "Campanha pausada",
+                status: "PAUSED",
+                primaryStatus: "PAUSED",
+                advertisingChannelType: "DISPLAY",
+                startDateTime: "2027-02-01 00:00:00",
+              },
+            },
+          ],
+        }),
+      ),
+    );
+    vi.stubGlobal("fetch", send);
+    await expect(
+      googleProvider.getCampaign(customer, "702", "synthetic-token"),
+    ).resolves.toMatchObject({
+      id: "702",
+      accountId: customer,
+      status: "Pausada",
+      nativeStatus: "PAUSED",
+      channelType: "DISPLAY",
+      startDate: "2027-02-01",
+    });
+    await expect(
+      googleProvider.getCampaign(customer, "703", "synthetic-token"),
+    ).rejects.toMatchObject({ code: "no_permission" });
+  });
+
   it("uses the official atomic validate-only operation and does not retry ambiguous transport", async () => {
     const send = vi
       .fn()
