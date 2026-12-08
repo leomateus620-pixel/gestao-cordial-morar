@@ -2,6 +2,8 @@ import { createFileRoute, type SearchSchemaInput } from "@tanstack/react-router"
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertCircle,
+  BarChart3,
   FileDown,
   Inbox,
   LayoutGrid,
@@ -9,6 +11,7 @@ import {
   Plus,
   RotateCcw,
   SlidersHorizontal,
+  X,
 } from "lucide-react";
 import { useRegisterPageSearch } from "@/lib/page-search";
 import { AtendimentoHistoryReportDialog } from "@/components/atendimentos/AtendimentoHistoryReportDialog";
@@ -17,9 +20,9 @@ import {
   type HistoryPrintPayload,
 } from "@/components/atendimentos/AtendimentoHistoryPrintReport";
 import { toast } from "sonner";
-import { AtendimentoCard } from "@/components/atendimentos/AtendimentoCard";
 import { AtendimentoStageExpandedView } from "@/components/atendimentos/AtendimentoStageExpandedView";
 import type { AtendimentoCardDensity } from "@/components/atendimentos/AtendimentoCompactCard";
+import { AtendimentoListView } from "@/components/atendimentos/AtendimentoListView";
 import {
   groupAttendancesByStage,
   isWorkspacePipelineStage,
@@ -29,19 +32,27 @@ import {
   expandAttendanceStage,
   parseAttendanceWorkspace,
 } from "@/lib/atendimentos/workspace-navigation";
+import { computePortfolioComposition } from "@/lib/atendimentos/commitment";
 import { AtendimentoKanban } from "@/components/atendimentos/AtendimentoKanban";
 import { AtendimentoVisitDialog } from "@/components/atendimentos/AtendimentoVisitDialog";
 import { AtendimentoDetailDrawer } from "@/components/atendimentos/AtendimentoDetailDrawer";
 import { AttendanceReadOnlyContext } from "@/components/atendimentos/attendance-read-only";
 import { PipelineTrackSelector } from "@/components/atendimentos/PipelineTrackSelector";
-import type { AtendimentoActionPayload } from "@/components/atendimentos/AtendimentoActionsDialog";
+import {
+  AtendimentoActionsDialog,
+  type AtendimentoActionPayload,
+} from "@/components/atendimentos/AtendimentoActionsDialog";
 import { buildLocalIso } from "@/components/atendimentos/atendimento-action-utils";
 import {
   AtendimentoFilters,
   countActiveAtendimentoFilters,
+  getActiveAtendimentoFilterChips,
 } from "@/components/atendimentos/AtendimentoFilters";
 import { AtendimentoFormModal } from "@/components/atendimentos/AtendimentoFormModal";
-import { AtendimentoSummaryCards } from "@/components/atendimentos/AtendimentoSummaryCards";
+import {
+  AtendimentoSummaryCards,
+  PortfolioCompositionPopover,
+} from "@/components/atendimentos/AtendimentoSummaryCards";
 import { AtendimentoHandoffDialog } from "@/components/atendimentos/AtendimentoHandoffDialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import {
@@ -55,7 +66,6 @@ import { AGENDA_QUERY_KEY } from "@/hooks/useAgenda";
 import { upsertAgendaEvent } from "@/lib/agenda/agenda.functions";
 import { buildNextStepAgendaEvent } from "@/lib/atendimentos/next-step-event";
 import { attendanceBeforeVisit, requestsAttendanceVisit } from "@/lib/atendimentos/visit-intent";
-
 import { sendFirstAttendanceEmail } from "@/lib/attendances/email.functions";
 import { addAttendanceNote, getAttendanceById } from "@/lib/attendances/attendances.functions";
 import { useSession } from "@/lib/auth-mock";
@@ -73,10 +83,10 @@ import {
 import {
   parseTrackParam,
   finalidadeToTrack,
-  trackToFinalidade,
   trackLabel,
   type CommercialTrack,
 } from "@/lib/atendimentos/track";
+import { isAtendimentoOverdue } from "@/services/atendimentos";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/store/app-store";
 import type {
@@ -85,7 +95,11 @@ import type {
   AtendimentoStatus,
   PipelineStage,
 } from "@/types/atendimento";
-import { ACTIVE_PIPELINE_STAGES, atendimentoStatusOptions } from "@/types/atendimento";
+import {
+  ACTIVE_PIPELINE_STAGES,
+  atendimentoStatusOptions,
+  pipelineStageLabel,
+} from "@/types/atendimento";
 import type { AgendaEventInput } from "@/types/agenda";
 
 export const Route = createFileRoute("/_app/atendimentos")({
@@ -102,6 +116,7 @@ export const Route = createFileRoute("/_app/atendimentos")({
       modo?: unknown;
       etapa?: unknown;
       origem?: unknown;
+      atrasados?: unknown;
     } & SearchSchemaInput,
   ) => ({
     ...parseAttendanceWorkspace(search),
@@ -112,6 +127,7 @@ export const Route = createFileRoute("/_app/atendimentos")({
     periodo: parseOperationalPeriod(search.periodo),
     imobiliaria: parseAgency(search.imobiliaria),
     status: parseAttendanceStatus(search.status),
+    atrasados: search.atrasados === "1" || search.atrasados === true ? ("1" as const) : undefined,
   }),
   component: Page,
 });
@@ -134,10 +150,13 @@ function Page() {
     modo,
     etapa,
     origem,
+    atrasados,
   } = Route.useSearch();
+  const overdueOnly = atrasados === "1";
   const workspace = attendanceWorkspaceView({ modo, etapa, origem });
   const view = workspace.kind === "lista" ? "list" : "kanban";
   const navigate = Route.useNavigate();
+
   const setTrack = (nextTrack: CommercialTrack) => {
     if (nextTrack === track) return;
     navigate({
@@ -147,6 +166,15 @@ function Page() {
     });
     if (!etapa) setFallbackStage("primeiro_contato");
   };
+
+  const setOverdueOnly = (next: boolean) => {
+    void navigate({
+      to: ".",
+      search: (prev) => ({ ...prev, atrasados: next ? "1" : undefined }),
+      resetScroll: false,
+    });
+  };
+
   const [open, setOpen] = useState(false);
   const isAdmin = isAdminUser(session);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -156,14 +184,22 @@ function Page() {
     const t = window.setTimeout(() => window.print(), 150);
     return () => window.clearTimeout(t);
   }, [printPayload]);
+
   const [handoffAtendimento, setHandoffAtendimento] = useState<Atendimento | null>(null);
+  const [quickReturnTarget, setQuickReturnTarget] = useState<Atendimento | null>(null);
   const [query, setQuery] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [scrollToStageToken, setScrollToStageToken] = useState(0);
+  const [confirmedBeam, setConfirmedBeam] = useState<{ id: string; token: number } | null>(null);
+  const [statusAnnouncement, setStatusAnnouncement] = useState("");
+
   useRegisterPageSearch({
     placeholder: "Buscar atendimentos: nome, telefone, bairro, origem, corretor…",
     value: query,
     onChange: setQuery,
   });
+
   const [filters, setFilters] = useState<AtendimentoFiltersState>(() => ({
     ...defaultAtendimentoFilters,
     corretor: corretorId ?? "todos",
@@ -171,6 +207,7 @@ function Page() {
     status: status ?? "todos",
   }));
   const activeFilterCount = countActiveAtendimentoFilters(filters);
+
   const applyFilters = (next: AtendimentoFiltersState) => {
     setFilters(next);
     void navigate({
@@ -184,14 +221,18 @@ function Page() {
       resetScroll: false,
     });
   };
+
   const [fallbackStage, setFallbackStage] = useState<PipelineStage>("primeiro_contato");
   const selectedStage = etapa ?? fallbackStage;
   const detailId = highlightId ?? null;
   const detailOrigin = useRef<string | null>(null);
+  const detailNeighbors = useRef<string[]>([]);
   const detailWasOpen = useRef(false);
-  const scrollPositions = useRef(new Map<string, number>());
+  const kanbanRailRef = useRef<HTMLDivElement | null>(null);
+  const scrollPositions = useRef(new Map<string, { y: number; x: number }>());
   const overviewStage = useRef<PipelineStage | undefined>(undefined);
   const scrollScope = useRef("");
+
   const [density, setDensity] = useState<AtendimentoCardDensity>("compacta");
   useEffect(() => {
     try {
@@ -201,6 +242,7 @@ function Page() {
       /* Preference is optional. */
     }
   }, [session?.id]);
+
   function changeDensity(next: AtendimentoCardDensity) {
     setDensity(next);
     if (!session?.id) return;
@@ -210,8 +252,29 @@ function Page() {
       /* Optional. */
     }
   }
+
+  function rememberVisibleNeighbors(originId: string) {
+    const buttons = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[id^="atendimento-open-"]'),
+    ).filter((el) => el.getClientRects().length > 0);
+    const ids = buttons.map((el) => el.id.replace("atendimento-open-", ""));
+    const idx = ids.indexOf(originId);
+    if (idx === -1) {
+      detailNeighbors.current = [];
+      return;
+    }
+    detailNeighbors.current = [...ids.slice(idx + 1), ...ids.slice(0, idx).reverse()];
+  }
+
   function setDetailId(id: string | null) {
-    if (id) detailOrigin.current = id;
+    if (id) {
+      detailOrigin.current = id;
+      rememberVisibleNeighbors(id);
+      scrollPositions.current.set(scrollScope.current, {
+        y: window.scrollY,
+        x: kanbanRailRef.current?.scrollLeft ?? 0,
+      });
+    }
     void navigate({
       to: ".",
       search: (prev) => ({ ...prev, id: id ?? undefined }),
@@ -219,8 +282,10 @@ function Page() {
       resetScroll: false,
     });
   }
+
   function setSelectedStage(stage: PipelineStage) {
     if (!isWorkspacePipelineStage(stage)) return;
+    setScrollToStageToken((n) => n + 1);
     void navigate({
       to: ".",
       search: (prev) => ({
@@ -231,6 +296,7 @@ function Page() {
       resetScroll: false,
     });
   }
+
   function setView(next: "kanban" | "list") {
     void navigate({
       to: ".",
@@ -238,6 +304,7 @@ function Page() {
       resetScroll: false,
     });
   }
+
   function expandStage(stage: PipelineStage) {
     if (!isWorkspacePipelineStage(stage)) return;
     if (workspace.kind !== "etapa") overviewStage.current = selectedStage;
@@ -247,11 +314,12 @@ function Page() {
       resetScroll: false,
     });
   }
+
   const [editId, setEditId] = useState<string | null>(null);
   const [visitId, setVisitId] = useState<string | null>(null);
   const visitOrigin = useRef<Element | null>(null);
   const handoffAfterVisit = useRef<Atendimento | null>(null);
-  /** Atendimento carregado sob demanda quando o link aponta para fora da lista. */
+
   const [deepLinkRecord, setDeepLinkAtendimento] = useState<
     (Atendimento & { scopeUserId?: string }) | null
   >(null);
@@ -260,6 +328,7 @@ function Page() {
   useEffect(() => {
     unavailableDeepLink.current = null;
   }, [session?.id]);
+
   const qc = useQueryClient();
   const setAgency = useApp((s) => s.setAgency);
   const {
@@ -270,7 +339,6 @@ function Page() {
     filteredAtendimentos: baseFilteredAtendimentos,
     trackCounts,
     brokers,
-    stats,
     isLoading,
     isFetching,
     isReady,
@@ -281,7 +349,6 @@ function Page() {
     convertAtendimento,
     updateAtendimento,
     removeAtendimento,
-
     transitionStage,
   } = useAttendances(query, filters, track, { agency: imobiliaria });
 
@@ -293,15 +360,38 @@ function Page() {
       status: status ?? "todos",
     }));
   }, [corretorId, periodo, status]);
-  const grouped = useMemo(
+
+  // Base set after track, agency, global filters, search, and client cut (before overdueOnly toggle).
+  const baseGrouped = useMemo(
     () => groupAttendancesByStage(baseFilteredAtendimentos, clienteIdFilter),
     [baseFilteredAtendimentos, clienteIdFilter],
   );
-  const filteredAtendimentos = grouped.base;
-  const stageStats = useMemo(
-    () => ({ ...stats, pipeline: grouped.counts }),
-    [stats, grouped.counts],
+  const baseScopedAtendimentos = baseGrouped.base;
+  const baseOverdueCount = useMemo(
+    () => baseScopedAtendimentos.filter((item) => isAtendimentoOverdue(item)).length,
+    [baseScopedAtendimentos],
   );
+
+  // Final visible slice applying the optional 1-click "Retornos atrasados" filter.
+  const displayedBase = useMemo(
+    () =>
+      overdueOnly
+        ? baseScopedAtendimentos.filter((item) => isAtendimentoOverdue(item))
+        : baseScopedAtendimentos,
+    [baseScopedAtendimentos, overdueOnly],
+  );
+  const grouped = useMemo(() => groupAttendancesByStage(displayedBase), [displayedBase]);
+  const filteredAtendimentos = grouped.base;
+  const composition = useMemo(
+    () => computePortfolioComposition(filteredAtendimentos),
+    [filteredAtendimentos],
+  );
+
+  const activeFilterChips = useMemo(
+    () => getActiveAtendimentoFilterChips(filters, brokers),
+    [filters, brokers],
+  );
+
   const scrollKey = JSON.stringify([
     session?.id,
     track,
@@ -310,15 +400,21 @@ function Page() {
     workspace.kind,
     workspace.kind === "etapa" ? selectedStage : null,
   ]);
+
   useEffect(() => {
     const remember = () => {
-      scrollPositions.current.set(scrollScope.current, window.scrollY);
-      if (scrollPositions.current.size > 24)
+      scrollPositions.current.set(scrollScope.current, {
+        y: window.scrollY,
+        x: kanbanRailRef.current?.scrollLeft ?? 0,
+      });
+      if (scrollPositions.current.size > 24) {
         scrollPositions.current.delete(scrollPositions.current.keys().next().value!);
+      }
     };
     window.addEventListener("scroll", remember, { passive: true });
     return () => window.removeEventListener("scroll", remember);
   }, []);
+
   useEffect(() => {
     if (isLoading) return;
     scrollScope.current = scrollKey;
@@ -328,27 +424,78 @@ function Page() {
       const saved = scrollPositions.current.get(scrollKey);
       if (heading) heading.focus({ preventScroll: true });
       window.scrollTo({
-        top: saved ?? (heading ? heading.getBoundingClientRect().top + window.scrollY - 112 : 0),
+        top: saved?.y ?? (heading ? heading.getBoundingClientRect().top + window.scrollY - 112 : 0),
         behavior: "instant",
       });
+      if (kanbanRailRef.current && saved?.x) {
+        kanbanRailRef.current.scrollLeft = saved.x;
+      }
     });
     return () => window.cancelAnimationFrame(frame);
   }, [scrollKey, isLoading, workspace.kind]);
+
   useEffect(() => {
-    // Covers browser Back as well as the close button; a moved card falls back to the heading.
     if (detailWasOpen.current && !detailId && !editId) {
-      const frame = window.requestAnimationFrame(() => restoreDetailFocus());
+      const frame = window.requestAnimationFrame(() => restoreDetailFocusAndScroll());
       detailWasOpen.current = false;
       return () => window.cancelAnimationFrame(frame);
     }
     detailWasOpen.current = Boolean(detailId);
   }, [detailId, editId]);
-  function restoreDetailFocus() {
-    const element = detailOrigin.current
-      ? document.getElementById(`atendimento-open-${detailOrigin.current}`)
-      : null;
-    (element ?? document.getElementById("atendimento-stage-title"))?.focus({ preventScroll: true });
+
+  function restoreDetailFocusAndScroll() {
+    const saved = scrollPositions.current.get(scrollScope.current);
+    if (saved) {
+      window.scrollTo({ top: saved.y, behavior: "instant" });
+      if (kanbanRailRef.current) kanbanRailRef.current.scrollLeft = saved.x;
+    }
+    const candidateIds = [
+      ...(detailOrigin.current ? [detailOrigin.current] : []),
+      ...detailNeighbors.current,
+    ];
+    for (const id of candidateIds) {
+      const el = document.getElementById(`atendimento-open-${id}`);
+      if (el && el.getClientRects().length > 0) {
+        el.focus({ preventScroll: true });
+        return;
+      }
+    }
+    (
+      document.getElementById("atendimento-stage-title") ??
+      document.getElementById("attendance-page-title")
+    )?.focus({ preventScroll: true });
   }
+
+  useEffect(() => {
+    if (!confirmedBeam) return;
+    const timer = window.setTimeout(() => setConfirmedBeam(null), 900);
+    return () => window.clearTimeout(timer);
+  }, [confirmedBeam]);
+
+  function announceConfirmedTransition(id: string, stage: PipelineStage, customMessage?: string) {
+    const message = customMessage ?? `Atendimento movido para ${pipelineStageLabel(stage)}.`;
+    setStatusAnnouncement(message);
+    toast.success(message);
+
+    window.requestAnimationFrame(() => {
+      const el =
+        document.querySelector<HTMLElement>(`[data-attendance-card="${id}"]`) ??
+        document.querySelector<HTMLElement>(`[data-attendance-row="${id}"]`);
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const visibleInViewport =
+        rect.width > 0 &&
+        rect.height > 0 &&
+        rect.bottom > 0 &&
+        rect.top < window.innerHeight &&
+        rect.right > 0 &&
+        rect.left < window.innerWidth;
+      if (visibleInViewport) {
+        setConfirmedBeam({ id, token: Date.now() });
+      }
+    });
+  }
+
   const detailAtendimento = useMemo(
     () =>
       atendimentos.find((a) => a.id === detailId) ??
@@ -368,11 +515,7 @@ function Page() {
       atendimentos.find((item) => item.id === highlightId) ??
       (deepLinkAtendimento?.id === highlightId ? deepLinkAtendimento : null);
     if (!target) {
-      // Nunca concluir "não encontrado" antes de uma carga concluída com sucesso:
-      // a lista só começa a carregar depois que a sessão é reconhecida.
       if (isLoading || !isReady) return;
-      // Rede de segurança: o atendimento pode estar fora do recorte carregado
-      // (filtro de imobiliária, cache antigo). Buscar o registro na nuvem.
       if (unavailableDeepLink.current === highlightId) return;
       unavailableDeepLink.current = highlightId;
       void (async () => {
@@ -423,9 +566,6 @@ function Page() {
     track,
   ]);
 
-  // First-open timing is closed only by the attendance detail drawer via the
-  // backend RPC `mark_attendance_first_opened`, never from list rendering.
-
   const createNextStepMutation = useMutation({
     mutationFn: (input: AgendaEventInput) => upsertAgendaEvent({ data: { input } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: AGENDA_QUERY_KEY }),
@@ -452,14 +592,28 @@ function Page() {
   function restoreVisitFocus(event: Event, id: string) {
     event.preventDefault();
     const origin = visitOrigin.current;
-    const card = Array.from(document.querySelectorAll<HTMLElement>("[data-attendance-card]"))
-      .find((element) => element.dataset.attendanceCard === id && element.getClientRects().length);
-    if (origin instanceof HTMLElement && origin.isConnected && origin !== document.body &&
-        !origin.matches(":disabled") && origin.getClientRects().length) {
+    const card = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-attendance-card], [data-attendance-row]"),
+    ).find(
+      (element) =>
+        (element.dataset.attendanceCard === id || element.dataset.attendanceRow === id) &&
+        element.getClientRects().length,
+    );
+    if (
+      origin instanceof HTMLElement &&
+      origin.isConnected &&
+      origin !== document.body &&
+      !origin.matches(":disabled") &&
+      origin.getClientRects().length
+    ) {
       origin.focus({ preventScroll: true });
     } else {
-      const heading = document.getElementById("attendance-detail-title") ??
-        card ?? document.getElementById("atendimento-stage-title") ?? document.getElementById("attendance-page-title");
+      const heading =
+        document.getElementById("attendance-detail-title") ??
+        document.getElementById(`atendimento-open-${id}`) ??
+        card ??
+        document.getElementById("atendimento-stage-title") ??
+        document.getElementById("attendance-page-title");
       heading?.focus({ preventScroll: true });
     }
   }
@@ -476,8 +630,6 @@ function Page() {
       } else if (canSeeAttendanceHandoffMessage(session)) {
         setHandoffAtendimento(created);
       }
-      // "Próximo passo" com data vira automaticamente um evento na Agenda
-      // (que já sincroniza com o Google Agenda do responsável).
       void (async () => {
         try {
           const event = buildNextStepAgendaEvent(created, {
@@ -492,7 +644,6 @@ function Page() {
         }
       })();
 
-      // Dispara e-mail automático (server-side). Não bloqueia o cadastro.
       void (async () => {
         try {
           const res = await sendFirstAttendanceEmail({ data: { attendanceId: created.id } });
@@ -560,7 +711,11 @@ function Page() {
             status: "aguardando_retorno",
           },
         });
-        toast.success("Tarefa de retorno agendada.");
+        announceConfirmedTransition(
+          atendimento.id,
+          atendimento.pipelineStage,
+          "Próximo retorno atualizado.",
+        );
         return;
       }
       if (payload.kind === "registrar-historico") {
@@ -583,7 +738,7 @@ function Page() {
             motivoPerda: payload.motivoPerda,
           },
         });
-        toast.success("Atendimento marcado como perdido.");
+        announceConfirmedTransition(atendimento.id, "perdido", "Atendimento marcado como perdido.");
         return;
       }
     } catch (err) {
@@ -598,7 +753,8 @@ function Page() {
       requestVisit(id);
       return;
     }
-    const atendimento = atendimentos.find((item) => item.id === id) ??
+    const atendimento =
+      atendimentos.find((item) => item.id === id) ??
       (deepLinkAtendimento?.id === id ? deepLinkAtendimento : null);
     if (!atendimento) throw new Error("Atendimento não encontrado.");
     if (stage === "em_espera") {
@@ -606,7 +762,7 @@ function Page() {
         id,
         patch: { pipelineStage: "em_espera", status: "aguardando_retorno" },
       });
-      toast.success("Atendimento movido para a fila de espera.");
+      announceConfirmedTransition(id, "em_espera", "Atendimento movido para a fila de espera.");
       return;
     }
     const reopening =
@@ -624,9 +780,11 @@ function Page() {
           motivoPerda: null,
         },
       });
+      announceConfirmedTransition(id, stage);
       return;
     }
     await transitionStage(id, stage);
+    announceConfirmedTransition(id, stage);
   }
 
   async function saveEditedAtendimento(input: AtendimentoCreateInput) {
@@ -668,7 +826,11 @@ function Page() {
           proximoPasso: "aguardar_cliente",
         },
       });
-      toast.success("Proposta registrada no atendimento.");
+      announceConfirmedTransition(
+        atendimento.id,
+        "proposta",
+        "Proposta registrada no atendimento.",
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Erro ao registrar proposta.");
     }
@@ -684,7 +846,7 @@ function Page() {
           status: "fechado",
         },
       });
-      toast.success("Atendimento fechado.");
+      announceConfirmedTransition(atendimento.id, "fechamento", "Atendimento fechado.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Erro ao fechar atendimento.");
     }
@@ -700,115 +862,203 @@ function Page() {
       />
     );
   }
-  const activeFilteredCount = filteredAtendimentos.filter((atendimento) =>
-    ACTIVE_PIPELINE_STAGES.includes(atendimento.pipelineStage),
-  ).length;
 
-  const headerActions = (
-    <>
-      <button
-        type="button"
-        onClick={() => setFiltersOpen((v) => !v)}
-        aria-expanded={filtersOpen}
-        aria-label="Filtros"
-        title="Filtros"
-        className={cn(
-          "relative grid size-10 place-items-center rounded-full ring-1 transition",
-          filtersOpen || activeFilterCount > 0
-            ? "bg-white text-stone-900 ring-white"
-            : "bg-white/10 text-white ring-white/20 hover:bg-white/15",
-        )}
-      >
-        <SlidersHorizontal className="size-4" />
-        {activeFilterCount > 0 && (
-          <span className="absolute -right-1 -top-1 grid size-5 place-items-center rounded-full bg-orange-400 text-[10px] font-bold text-stone-900">
-            {activeFilterCount}
-          </span>
-        )}
-      </button>
-      {activeFilterCount > 0 && (
-        <button
-          type="button"
-          onClick={() => applyFilters(defaultAtendimentoFilters)}
-          aria-label="Limpar filtros"
-          title="Limpar filtros"
-          className="grid size-10 place-items-center rounded-full bg-white/10 text-white ring-1 ring-white/20 transition hover:bg-white/15"
-        >
-          <RotateCcw className="size-4" />
-        </button>
-      )}
-      {isAdmin && (
-        <button
-          type="button"
-          onClick={() => setHistoryOpen(true)}
-          aria-label="Histórico em PDF"
-          title="Histórico em PDF"
-          className="inline-flex h-10 items-center gap-2 rounded-full bg-white/10 px-3 text-sm font-semibold text-white ring-1 ring-white/20 transition hover:bg-white/15"
-        >
-          <FileDown className="size-4" />
-          <span className="hidden xl:inline">Histórico em PDF</span>
-        </button>
-      )}
-      {readOnly ? null : (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="group inline-flex h-10 items-center gap-1.5 rounded-full bg-orange-400 px-4 text-sm font-semibold text-stone-900 shadow-[0_10px_24px_-12px_rgba(251,146,60,0.75)] ring-1 ring-orange-300/40 transition hover:bg-orange-300 active:scale-[0.98]"
-        >
-          <Plus className="size-4 transition-transform group-hover:rotate-90" />
-          <span className="hidden sm:inline">Novo atendimento</span>
-          <span className="sm:hidden">Novo</span>
-        </button>
-      )}
-    </>
-  );
+  const agencyLabel =
+    agency === "todas" ? "Todas as imobiliárias" : agency === "cordial" ? "Cordial" : "Morar";
+  const scopeLabel = `${trackLabel(track)} · ${agencyLabel}${overdueOnly ? " · Somente atrasados" : ""}${clienteIdFilter ? " · Recorte por cliente" : ""}`;
+  const hasAnyActiveFilter = activeFilterCount > 0 || overdueOnly;
+
+  function clearAllFilters() {
+    applyFilters(defaultAtendimentoFilters);
+    if (overdueOnly) setOverdueOnly(false);
+  }
 
   return (
     <AttendanceReadOnlyContext.Provider value={readOnly}>
-      <div className="space-y-3">
-        {workspace.kind !== "etapa" ? (
-          <section className="relative overflow-hidden rounded-[1.4rem] bg-[linear-gradient(120deg,#174d61_0%,#1e647d_60%,#244a52_100%)] px-4 py-3 text-white shadow-[0_18px_40px_-26px_rgba(23,27,33,0.55)] ring-1 ring-white/12 md:px-5">
-            <span className="pointer-events-none absolute -right-10 -top-16 size-40 rounded-full bg-cyan-200/10 blur-3xl" />
-            <div className="relative flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/12 ring-1 ring-white/18">
-                  <Inbox className="size-[18px] text-orange-200" />
-                </span>
-                <h1 id="attendance-page-title" tabIndex={-1} className="truncate font-display text-lg font-semibold tracking-tight sm:text-xl">
+      <div className="attendance-workspace space-y-2.5">
+        <span role="status" aria-live="polite" className="sr-only">
+          {statusAnnouncement}
+        </span>
+
+        {/* Cabeçalho baixo e íntegro */}
+        <header className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+              <div className="flex items-center gap-2.5">
+                <span
+                  aria-hidden="true"
+                  className="h-7 w-1 shrink-0 rounded-full bg-[var(--att-primary)]"
+                />
+                <h1
+                  id="attendance-page-title"
+                  tabIndex={-1}
+                  className="font-display text-[22px] font-semibold leading-tight tracking-tight text-[var(--att-ink)] outline-none sm:text-[26px] lg:text-[28px]"
+                >
                   Atendimentos
                 </h1>
-                <div className="ml-auto flex shrink-0 items-center gap-2 lg:hidden">
-                  {headerActions}
-                </div>
               </div>
-              <div className="flex min-w-0 items-center gap-2">
-                <div className="min-w-0 flex-1 lg:flex-none">
-                  <PipelineTrackSelector
-                    value={track}
-                    onChange={setTrack}
-                    counts={trackCounts}
-                    compact
-                  />
+              {workspace.kind !== "etapa" ? (
+                <PortfolioCompositionPopover composition={composition} />
+              ) : null}
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {isAdmin && workspace.kind !== "etapa" ? (
+                <button
+                  type="button"
+                  onClick={() => setHistoryOpen(true)}
+                  aria-label="Histórico em PDF"
+                  title="Gerar histórico em PDF"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface-elevated)] px-3 text-xs font-semibold text-[var(--att-ink)] transition-colors duration-150 hover:border-[var(--att-primary)] hover:text-[var(--att-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--att-primary)]"
+                >
+                  <FileDown className="size-4 shrink-0" aria-hidden="true" />
+                  <span>Histórico em PDF</span>
+                </button>
+              ) : null}
+
+              {readOnly ? null : (
+                <button
+                  type="button"
+                  onClick={() => setOpen(true)}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[var(--att-copper)] px-4 text-xs font-semibold text-white shadow-xs transition-colors duration-150 hover:bg-[var(--att-copper-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--att-primary)] sm:text-sm"
+                >
+                  <Plus className="size-4 shrink-0" aria-hidden="true" />
+                  <span>Novo atendimento</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Barra de controles coerente (quebra em grupos antes de cortar título ou trilha) */}
+          {workspace.kind !== "etapa" ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--att-border)] pb-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <PipelineTrackSelector
+                  value={track}
+                  onChange={setTrack}
+                  counts={trackCounts}
+                  compact
+                />
+
+                {/* Ação discreta de Retornos atrasados (1 clique) */}
+                <button
+                  type="button"
+                  onClick={() => setOverdueOnly(!overdueOnly)}
+                  aria-pressed={overdueOnly}
+                  className={cn(
+                    "inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--att-primary)]",
+                    overdueOnly
+                      ? "border-[var(--att-danger)] bg-[var(--att-danger)] text-white"
+                      : baseOverdueCount > 0
+                        ? "border-[var(--att-danger-border)] bg-[var(--att-danger-bg)] text-[var(--att-danger)] hover:brightness-97"
+                        : "border-[var(--att-border)] bg-[var(--att-surface-elevated)] text-[var(--att-ink-secondary)] hover:border-[var(--att-border-strong)] hover:text-[var(--att-ink)]",
+                  )}
+                >
+                  <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span className="whitespace-nowrap">Retornos atrasados</span>
+                  <span
+                    className={cn(
+                      "rounded-md px-1.5 py-0.5 font-display text-[11px] font-semibold tabular-nums leading-none",
+                      overdueOnly
+                        ? "bg-white/20 text-white"
+                        : baseOverdueCount > 0
+                          ? "bg-[var(--att-danger)]/12 text-[var(--att-danger)]"
+                          : "bg-[var(--att-surface-subtle)] text-[var(--att-ink)]",
+                    )}
+                  >
+                    {baseOverdueCount}
+                  </span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFiltersOpen((v) => !v)}
+                  aria-expanded={filtersOpen}
+                  className={cn(
+                    "inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--att-primary)]",
+                    filtersOpen || activeFilterCount > 0
+                      ? "border-[var(--att-primary)] bg-[var(--att-primary-soft)] text-[var(--att-primary)]"
+                      : "border-[var(--att-border)] bg-[var(--att-surface-elevated)] text-[var(--att-ink)] hover:border-[var(--att-border-strong)]",
+                  )}
+                >
+                  <SlidersHorizontal className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>Filtros</span>
+                  {activeFilterCount > 0 ? (
+                    <span className="grid size-5 place-items-center rounded-full bg-[var(--att-primary)] font-display text-[11px] font-semibold tabular-nums text-white">
+                      {activeFilterCount}
+                    </span>
+                  ) : null}
+                </button>
+
+                {hasAnyActiveFilter ? (
+                  <button
+                    type="button"
+                    onClick={clearAllFilters}
+                    aria-label="Limpar filtros"
+                    className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface-elevated)] px-2.5 text-xs font-semibold text-[var(--att-ink-secondary)] transition-colors duration-150 hover:border-[var(--att-border-strong)] hover:text-[var(--att-ink)]"
+                  >
+                    <RotateCcw className="size-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">Limpar</span>
+                  </button>
+                ) : null}
+
+                {/* Alternador Funil / Lista */}
+                <div
+                  role="group"
+                  aria-label="Modo de visualização"
+                  className="inline-flex items-center gap-0.5 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface-subtle)] p-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={view === "kanban"}
+                    onClick={() => setView("kanban")}
+                    className={cn(
+                      "inline-flex min-h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--att-primary)]",
+                      view === "kanban"
+                        ? "bg-[var(--att-primary)] text-white shadow-xs dark:text-[#0f1720]"
+                        : "text-[var(--att-ink-secondary)] hover:text-[var(--att-ink)]",
+                    )}
+                  >
+                    <LayoutGrid className="size-3.5" aria-hidden="true" />
+                    Funil
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={view === "list"}
+                    onClick={() => setView("list")}
+                    className={cn(
+                      "inline-flex min-h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--att-primary)]",
+                      view === "list"
+                        ? "bg-[var(--att-primary)] text-white shadow-xs dark:text-[#0f1720]"
+                        : "text-[var(--att-ink-secondary)] hover:text-[var(--att-ink)]",
+                    )}
+                  >
+                    <List className="size-3.5" aria-hidden="true" />
+                    Lista
+                  </button>
                 </div>
-                <div className="hidden items-center gap-2 lg:flex">{headerActions}</div>
+
+                {/* Acesso ao Resumo sob demanda */}
+                <button
+                  type="button"
+                  aria-expanded={summaryOpen}
+                  onClick={() => setSummaryOpen((v) => !v)}
+                  className={cn(
+                    "inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--att-primary)]",
+                    summaryOpen
+                      ? "border-[var(--att-primary)] bg-[var(--att-primary-soft)] text-[var(--att-primary)]"
+                      : "border-[var(--att-border)] bg-[var(--att-surface-elevated)] text-[var(--att-ink)] hover:border-[var(--att-border-strong)]",
+                  )}
+                >
+                  <BarChart3 className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>Resumo</span>
+                </button>
               </div>
             </div>
-          </section>
-        ) : (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h1 className="text-lg font-semibold tracking-tight">Atendimentos</h1>
-            {readOnly ? null : (
-              <button
-                type="button"
-                onClick={() => setOpen(true)}
-                className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              >
-                <Plus className="size-4" />
-                Novo atendimento
-              </button>
-            )}
-          </div>
-        )}
+          ) : null}
+        </header>
 
         {isAdmin && (
           <AtendimentoHistoryReportDialog
@@ -832,8 +1082,54 @@ function Page() {
           brokerOptions={brokers}
         />
 
+        {/* Faixa de filtros ativos (incluindo Retornos atrasados e fonteProspeccao) */}
+        {hasAnyActiveFilter ? (
+          <div
+            aria-label="Filtros aplicados"
+            className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface)] px-3 py-2 text-xs"
+          >
+            <span className="font-semibold text-[var(--att-ink-secondary)]">Filtros ativos:</span>
+            {overdueOnly ? (
+              <span className="inline-flex items-center gap-1 rounded-lg border border-[var(--att-danger-border)] bg-[var(--att-danger-bg)] px-2 py-0.5 font-semibold text-[var(--att-danger)]">
+                Retornos atrasados ({filteredAtendimentos.length})
+                <button
+                  type="button"
+                  onClick={() => setOverdueOnly(false)}
+                  aria-label="Remover filtro Retornos atrasados"
+                  className="rounded p-0.5 hover:bg-black/5"
+                >
+                  <X className="size-3" aria-hidden="true" />
+                </button>
+              </span>
+            ) : null}
+            {activeFilterChips.map((chip) => (
+              <span
+                key={chip.key}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--att-primary)]/25 bg-[var(--att-primary-soft)] px-2 py-0.5 font-semibold text-[var(--att-primary)]"
+              >
+                {chip.label}
+                <button
+                  type="button"
+                  onClick={() => applyFilters({ ...filters, [chip.key]: "todos" })}
+                  aria-label={`Remover filtro ${chip.label}`}
+                  className="rounded p-0.5 hover:bg-black/5"
+                >
+                  <X className="size-3" aria-hidden="true" />
+                </button>
+              </span>
+            ))}
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="ml-auto font-semibold text-[var(--att-primary)] underline underline-offset-2 hover:text-[var(--att-primary-hover)]"
+            >
+              Limpar todos
+            </button>
+          </div>
+        ) : null}
+
         {agency !== "todas" && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-muted/60 px-4 py-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface)] px-3.5 py-2 text-xs text-[var(--att-ink)]">
             <span>
               Mostrando só <strong>{agency === "cordial" ? "Cordial" : "Morar"}</strong>
               {allAtendimentos.length - atendimentos.length > 0
@@ -842,11 +1138,12 @@ function Page() {
             </span>
             <button
               type="button"
-              className="font-semibold text-primary underline"
+              className="font-semibold text-[var(--att-primary)] underline underline-offset-2"
               onClick={() => {
                 setAgency("todas");
-                if (imobiliaria)
+                if (imobiliaria) {
                   navigate({ to: ".", search: (prev) => ({ ...prev, imobiliaria: undefined }) });
+                }
               }}
             >
               Mostrar todas
@@ -855,7 +1152,7 @@ function Page() {
         )}
 
         {searchOutsideScope.length > 0 && (
-          <div className="space-y-1 rounded-2xl border border-border bg-muted/60 px-4 py-2 text-xs">
+          <div className="space-y-1 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface)] px-3.5 py-2 text-xs text-[var(--att-ink)]">
             <p className="font-semibold">
               {searchOutsideScope.length} encontrado(s) fora desta aba ou filtro:
             </p>
@@ -864,7 +1161,7 @@ function Page() {
                 <li key={a.id}>
                   <button
                     type="button"
-                    className="text-left text-primary underline"
+                    className="text-left font-medium text-[var(--att-primary)] underline underline-offset-2"
                     onClick={() => {
                       setAgency("todas");
                       setFilters({ ...defaultAtendimentoFilters });
@@ -877,6 +1174,7 @@ function Page() {
                           corretorId: undefined,
                           periodo: undefined,
                           status: undefined,
+                          atrasados: undefined,
                           id: a.id,
                           etapa: undefined,
                           track: t === "ambos" ? prev.track : t,
@@ -898,13 +1196,35 @@ function Page() {
           </div>
         )}
 
+        {/* Erro de atualização mantendo dados já carregados */}
+        {isError && filteredAtendimentos.length > 0 && workspace.kind !== "etapa" ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--att-danger-border)] bg-[var(--att-danger-bg)] px-3.5 py-2.5 text-xs text-[var(--att-danger)]"
+          >
+            <span className="font-medium">
+              Não foi possível atualizar os atendimentos. Os dados já carregados foram mantidos.
+            </span>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="rounded-lg border border-[var(--att-danger-border)] bg-[var(--att-surface-elevated)] px-2.5 py-1 font-semibold text-[var(--att-danger)]"
+            >
+              Tentar novamente
+            </button>
+          </div>
+        ) : null}
+
+        {/* Navegação compacta por etapas + Resumo recolhível */}
         <AtendimentoSummaryCards
-          stats={stageStats}
+          composition={composition}
           selectedStage={selectedStage}
           onStageChange={setSelectedStage}
           onExpandStage={expandStage}
-          showInsights={workspace.kind !== "etapa"}
+          showInsights={summaryOpen && workspace.kind !== "etapa"}
           canViewFinancialInsights={canViewFinancialInsights}
+          overdueOnly={overdueOnly}
+          onToggleOverdueOnly={() => setOverdueOnly(!overdueOnly)}
         />
 
         {workspace.kind === "etapa" ? (
@@ -912,7 +1232,7 @@ function Page() {
             key={`${workspace.stage}:${track}:${agency}`}
             stage={workspace.stage}
             atendimentos={grouped.byStage[workspace.stage]}
-            context={`${trackLabel(track)} · ${agency === "todas" ? "Todas as imobiliárias" : agency === "cordial" ? "Cordial" : "Morar"}${clienteIdFilter ? " · Recorte por cliente" : ""} · Filtros globais aplicados`}
+            context={`${scopeLabel} · Filtros globais aplicados`}
             onBack={() =>
               void navigate({
                 to: ".",
@@ -929,6 +1249,10 @@ function Page() {
             backLabel={workspace.returnTo === "lista" ? "Voltar à lista" : "Voltar ao funil"}
             onOpen={(a) => setDetailId(a.id)}
             onStageChange={handleStageChange}
+            onQuickScheduleReturn={(a) => setQuickReturnTarget(a)}
+            activeDetailId={detailId}
+            confirmedBeamId={confirmedBeam?.id ?? null}
+            onConfirmedBeamEnd={() => setConfirmedBeam(null)}
             isLoading={isLoading}
             isFetching={isFetching}
             isError={isError}
@@ -944,45 +1268,7 @@ function Page() {
             onDensityChange={changeDensity}
           />
         ) : (
-          <section className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-1">
-              <div>
-                <h2 className="text-sm font-semibold tracking-tight">CRM comercial</h2>
-                <p className="text-[11px] text-foreground/50">
-                  {activeFilteredCount} ativo{activeFilteredCount === 1 ? "" : "s"}
-                  {filteredAtendimentos.length !== activeFilteredCount
-                    ? ` · ${filteredAtendimentos.length} no recorte atual`
-                    : " no recorte atual"}
-                </p>
-              </div>
-              <div className="flex items-center gap-1 rounded-full bg-white/55 p-1 shadow-sm">
-                <button
-                  type="button"
-                  onClick={() => setView("kanban")}
-                  className={cn(
-                    "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.12em] transition",
-                    view === "kanban"
-                      ? "bg-teal-700 text-white shadow"
-                      : "text-teal-800 hover:bg-teal-700/8",
-                  )}
-                >
-                  <LayoutGrid className="size-3" /> Funil
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setView("list")}
-                  className={cn(
-                    "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.12em] transition",
-                    view === "list"
-                      ? "bg-teal-700 text-white shadow"
-                      : "text-teal-800 hover:bg-teal-700/8",
-                  )}
-                >
-                  <List className="size-3" /> Lista
-                </button>
-              </div>
-            </div>
-
+          <section className="space-y-2.5">
             {isLoading ? (
               <EmptyState
                 title="Carregando atendimentos..."
@@ -998,7 +1284,7 @@ function Page() {
                   <button
                     type="button"
                     onClick={() => void refetch()}
-                    className="rounded-xl bg-teal-800 px-4 py-2.5 text-xs font-bold text-white"
+                    className="rounded-xl bg-[var(--att-primary)] px-4 py-2.5 text-xs font-semibold text-white"
                   >
                     Tentar novamente
                   </button>
@@ -1010,44 +1296,59 @@ function Page() {
                   atendimentos={filteredAtendimentos}
                   selectedStage={selectedStage}
                   onSelectedStageChange={setSelectedStage}
+                  onExpandStage={expandStage}
                   highlightId={highlightId}
+                  activeDetailId={detailId}
+                  confirmedBeamId={confirmedBeam?.id ?? null}
+                  onConfirmedBeamEnd={() => setConfirmedBeam(null)}
                   onOpenDetail={(a) => setDetailId(a.id)}
                   onStageChange={handleStageChange}
                   onAction={handleAction}
+                  onQuickScheduleReturn={(a) => setQuickReturnTarget(a)}
                   brokerOptions={brokers}
+                  scrollToStageToken={scrollToStageToken}
+                  railRef={kanbanRailRef}
                 />
               ) : (
-                <div className="grid gap-3 xl:grid-cols-2">
-                  {filteredAtendimentos.map((atendimento) => (
-                    <div
-                      key={atendimento.id}
-                      className={
-                        highlightId === atendimento.id
-                          ? "rounded-3xl ring-2 ring-orange-400 ring-offset-2 ring-offset-background transition"
-                          : undefined
-                      }
-                      onClick={(e) => {
-                        if ((e.target as HTMLElement).closest("button,select,textarea,input,a"))
-                          return;
-                        setDetailId(atendimento.id);
-                      }}
-                    >
-                      <AtendimentoCard
-                        atendimento={atendimento}
-                        onOpen={(item) => setDetailId(item.id)}
-                        onStageChange={handleStageChange}
-                        onAction={handleAction}
-                        brokerOptions={brokers}
-                      />
-                    </div>
-                  ))}
-                </div>
+                <AtendimentoListView
+                  atendimentos={filteredAtendimentos}
+                  scopeLabel={scopeLabel}
+                  density={density}
+                  onDensityChange={changeDensity}
+                  highlightId={highlightId}
+                  activeDetailId={detailId}
+                  confirmedBeamId={confirmedBeam?.id ?? null}
+                  onConfirmedBeamEnd={() => setConfirmedBeam(null)}
+                  onOpenDetail={(a) => setDetailId(a.id)}
+                  onStageChange={handleStageChange}
+                  onQuickScheduleReturn={(a) => setQuickReturnTarget(a)}
+                />
               )
             ) : hasAtendimentos ? (
               <EmptyState
-                title="Nenhum atendimento encontrado com os filtros atuais."
-                description="Ajuste a busca ou os filtros para ver outros registros."
+                title={
+                  overdueOnly
+                    ? "Nenhum retorno atrasado neste recorte."
+                    : "Nenhum atendimento encontrado com os filtros atuais."
+                }
+                description={
+                  overdueOnly
+                    ? "Todos os atendimentos visíveis estão com os prazos em dia ou sem atraso."
+                    : "Ajuste a busca ou os filtros para ver outros registros."
+                }
                 icon={<Inbox className="size-5" />}
+                action={
+                  hasAnyActiveFilter ? (
+                    <button
+                      type="button"
+                      onClick={clearAllFilters}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface-elevated)] px-4 text-xs font-semibold text-[var(--att-ink)]"
+                    >
+                      <RotateCcw className="size-3.5" aria-hidden="true" />
+                      Limpar filtros
+                    </button>
+                  ) : undefined
+                }
               />
             ) : (
               <EmptyState
@@ -1063,9 +1364,9 @@ function Page() {
                     <button
                       type="button"
                       onClick={() => setOpen(true)}
-                      className="inline-flex items-center gap-2 rounded-2xl bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-teal-700/25 transition hover:bg-teal-800 active:scale-[0.98]"
+                      className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[var(--att-copper)] px-4 text-xs font-semibold text-white transition-colors duration-150 hover:bg-[var(--att-copper-hover)]"
                     >
-                      <Plus className="size-3.5" />
+                      <Plus className="size-4" aria-hidden="true" />
                       Novo atendimento
                     </button>
                   )
@@ -1083,7 +1384,7 @@ function Page() {
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            restoreDetailFocus();
+            restoreDetailFocusAndScroll();
           }}
           onStageChange={handleStageChange}
           onAction={handleAction}
@@ -1099,17 +1400,35 @@ function Page() {
           canManageTerminalState={canManageTerminalState}
         />
 
+        {quickReturnTarget && !readOnly ? (
+          <AtendimentoActionsDialog
+            kind="criar-retorno"
+            atendimento={quickReturnTarget}
+            brokerOptions={brokers}
+            open
+            onOpenChange={(nextOpen) => {
+              if (!nextOpen) setQuickReturnTarget(null);
+            }}
+            onSubmit={(payload) => handleAction(payload, quickReturnTarget)}
+          />
+        ) : null}
+
         {visitId && (
           <AtendimentoVisitDialog
             key={`${session?.id}:${visitId}`}
             id={visitId}
             onClose={closeVisit}
             onCloseAutoFocus={(event) => restoreVisitFocus(event, visitId)}
-            onSaved={(updated) =>
+            onSaved={(updated) => {
               setDeepLinkAtendimento((current) =>
                 current?.id === updated.id ? { ...current, ...updated } : current,
-              )
-            }
+              );
+              announceConfirmedTransition(
+                updated.id,
+                "visita",
+                "Visita confirmada e vinculada ao atendimento.",
+              );
+            }}
           />
         )}
 

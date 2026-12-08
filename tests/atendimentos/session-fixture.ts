@@ -1,9 +1,12 @@
 import type { UserProfile } from "../../src/lib/mock/permissions";
 
 const requestedRole = new URLSearchParams(location.search).get("role");
-const perfil: UserProfile = ["corretor", "secretaria", "meta_reviewer"].includes(
-  requestedRole ?? "",
-)
+const perfil: UserProfile = [
+  "corretor",
+  "secretaria",
+  "meta_reviewer",
+  "atendimentos_viewer",
+].includes(requestedRole ?? "")
   ? (requestedRole as UserProfile)
   : "admin_owner";
 const user = {
@@ -11,7 +14,12 @@ const user = {
   nome: "Pessoa de teste",
   iniciais: "PT",
   perfil,
-  modules: perfil === "meta_reviewer" ? ["marketing", "integracoes"] : ["atendimentos", "agenda"],
+  modules:
+    perfil === "meta_reviewer"
+      ? ["marketing", "integracoes"]
+      : perfil === "atendimentos_viewer"
+        ? ["atendimentos"]
+        : ["atendimentos", "agenda"],
   permissions: [],
 };
 

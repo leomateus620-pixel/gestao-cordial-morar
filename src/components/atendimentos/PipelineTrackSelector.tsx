@@ -50,7 +50,7 @@ export function PipelineTrackSelector({
       <div
         role="tablist"
         aria-label="Trilha comercial"
-        className="grid grid-cols-2 gap-1 rounded-full bg-white/10 p-1 ring-1 ring-white/12"
+        className="inline-flex max-w-full shrink-0 items-center gap-0.5 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface-subtle)] p-0.5"
       >
         {OPTIONS.map((opt) => {
           const active = value === opt.id;
@@ -64,29 +64,36 @@ export function PipelineTrackSelector({
               onClick={() => onChange(opt.id)}
               aria-label={`${opt.label}: ${stats.total} ativos${stats.overdue ? `, ${stats.overdue} em atraso` : ""}`}
               className={cn(
-                "inline-flex min-h-8 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70",
+                "inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-[10px] px-2.5 text-xs font-semibold transition-colors duration-150 sm:px-3",
+                "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--att-primary)]",
                 active
-                  ? "bg-white text-stone-900 shadow-[0_6px_16px_-8px_rgba(0,0,0,0.5)]"
-                  : "text-white/75 hover:bg-white/10 hover:text-white",
+                  ? "bg-[var(--att-primary)] text-white shadow-xs dark:text-[#0f1720]"
+                  : "text-[var(--att-ink-secondary)] hover:bg-[var(--att-surface-elevated)] hover:text-[var(--att-ink)]",
               )}
             >
-              <opt.Icon className="size-3.5 shrink-0" />
-              {opt.label}
+              <opt.Icon className="size-3.5 shrink-0" aria-hidden="true" />
+              <span className="whitespace-nowrap">{opt.label}</span>
               <span
                 className={cn(
-                  "rounded-full px-1.5 font-mono text-[10px] font-semibold",
-                  active ? "bg-stone-900/8 text-stone-700" : "bg-white/12 text-white/80",
+                  "rounded-md px-1.5 py-0.5 font-display text-[11px] font-semibold tabular-nums leading-none",
+                  active
+                    ? "bg-white/20 text-white dark:bg-black/15 dark:text-[#0f1720]"
+                    : "bg-[var(--att-surface-elevated)] text-[var(--att-ink)]",
                 )}
               >
                 {stats.total}
               </span>
               {stats.overdue > 0 && (
                 <span
-                  className="rounded-full bg-orange-400 px-1.5 font-mono text-[10px] font-bold text-stone-900"
+                  className={cn(
+                    "rounded-md px-1 py-0.5 text-[10px] font-bold tabular-nums leading-none",
+                    active
+                      ? "bg-[#f4d7c0] text-[#5e2907]"
+                      : "bg-[var(--att-danger-bg)] text-[var(--att-danger)]",
+                  )}
                   title={`${stats.overdue} em atraso`}
                 >
-                  {stats.overdue}!
+                  {stats.overdue}
                 </span>
               )}
             </button>
@@ -134,7 +141,7 @@ export function PipelineTrackSelector({
                   </span>
                   <span
                     className={cn(
-                      "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider",
+                      "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider tabular-nums",
                       active ? opt.chip : "bg-slate-200 text-slate-600",
                     )}
                   >
@@ -144,7 +151,7 @@ export function PipelineTrackSelector({
                 <span className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-foreground/55">
                   <span>{opt.description}</span>
                   {stats.overdue > 0 ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-800">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-800 tabular-nums">
                       {stats.overdue} em atraso
                     </span>
                   ) : null}
