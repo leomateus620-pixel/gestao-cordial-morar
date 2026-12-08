@@ -3413,3 +3413,126 @@ html,
 @media (prefers-reduced-motion: reduce) { .inspection-workspace *, .inspection-workspace *::before { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 .inspection-footer { bottom: var(--inspection-keyboard-inset, 0px); }
 html[data-inspection-keyboard] .inspection-workspace > header { position: relative; }
+
+/* ─── CRM de Atendimentos (escopo restrito ao módulo e suas superfícies) ── */
+.attendance-workspace {
+  --att-bg: var(--system-background, #f5f1eb);
+  --att-surface: #fcfbf8;
+  --att-surface-elevated: #ffffff;
+  --att-surface-subtle: #f3eee6;
+  --att-border: #dfd6ca;
+  --att-border-strong: #c8bdb0;
+  --att-ink: #171b21;
+  --att-ink-secondary: #49525c;
+  --att-primary: #1e647d;
+  --att-primary-hover: #174d61;
+  --att-primary-soft: #e9f2f5;
+  --att-copper: #b95f20;
+  --att-copper-hover: #9f4f18;
+  --att-danger: #a61d24;
+  --att-danger-bg: #fef2f2;
+  --att-danger-border: #f5c2c7;
+  color: var(--att-ink);
+}
+
+.dark .attendance-workspace {
+  --att-bg: var(--background);
+  --att-surface: #1b222c;
+  --att-surface-elevated: #222b37;
+  --att-surface-subtle: #151b23;
+  --att-border: rgba(255, 255, 255, 0.12);
+  --att-border-strong: rgba(255, 255, 255, 0.22);
+  --att-ink: #f3f6f9;
+  --att-ink-secondary: #b4bec9;
+  --att-primary: #5fafc7;
+  --att-primary-hover: #7cc3d8;
+  --att-primary-soft: rgba(95, 175, 199, 0.16);
+  --att-copper: #d9782d;
+  --att-copper-hover: #e58a42;
+  --att-danger: #f87171;
+  --att-danger-bg: rgba(239, 68, 68, 0.14);
+  --att-danger-border: rgba(248, 113, 113, 0.35);
+}
+
+.attendance-kanban-rail {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(30, 100, 125, 0.35) rgba(23, 27, 33, 0.06);
+  touch-action: pan-x pan-y;
+}
+
+.attendance-kanban-rail::-webkit-scrollbar {
+  height: 8px;
+}
+
+.attendance-kanban-rail::-webkit-scrollbar-track {
+  background: rgba(23, 27, 33, 0.06);
+  border-radius: 9999px;
+}
+
+.attendance-kanban-rail::-webkit-scrollbar-thumb {
+  background: rgba(30, 100, 125, 0.35);
+  border-radius: 9999px;
+}
+
+.attendance-kanban-rail::-webkit-scrollbar-thumb:hover {
+  background: rgba(30, 100, 125, 0.55);
+}
+
+/* Single linear monochromatic beam at the bottom edge of a confirmed transition target. */
+@keyframes attendance-confirm-beam-sweep {
+  0% {
+    opacity: 0;
+    transform: translateX(-100%);
+  }
+  18% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+
+.attendance-confirm-beam {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 3px;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: 0 0 inherit inherit;
+}
+
+.attendance-confirm-beam::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--att-primary, #1e647d) 35%, transparent) 22%,
+    var(--att-primary, #1e647d) 50%,
+    color-mix(in srgb, var(--att-primary, #1e647d) 35%, transparent) 78%,
+    transparent 100%
+  );
+  animation: attendance-confirm-beam-sweep 680ms cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .attendance-workspace *,
+  .attendance-workspace *::before,
+  .attendance-workspace *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .attendance-confirm-beam::after {
+    animation: none !important;
+    transform: none;
+    background: var(--att-primary, #1e647d);
+    opacity: 0.85;
+  }
+}

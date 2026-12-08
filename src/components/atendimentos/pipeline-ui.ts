@@ -12,59 +12,66 @@ export const pipelineStageUi: Record<
 > = {
   primeiro_contato: {
     order: "01",
-    accent: "border-sky-600/55",
-    badge: "border-sky-700/20 bg-sky-700/10 text-sky-900",
-    column: "border-sky-700/18 bg-sky-50/55",
-    dot: "bg-sky-600",
+    accent: "border-l-[#1e647d]",
+    badge:
+      "border-[#1e647d]/25 bg-[#e9f2f5] text-[#144759] dark:border-[#5fafc7]/35 dark:bg-[#5fafc7]/15 dark:text-[#b8e2ee]",
+    column: "border-[var(--att-border)] bg-[var(--att-surface-subtle)]/80",
+    dot: "bg-[#1e647d]",
   },
   apresentando_solucao: {
     order: "02",
-    accent: "border-cyan-600/55",
-    badge: "border-cyan-700/20 bg-cyan-700/10 text-cyan-900",
-    column: "border-cyan-700/18 bg-cyan-50/55",
-    dot: "bg-cyan-600",
+    accent: "border-l-[#2b7fa3]",
+    badge:
+      "border-[#2b7fa3]/25 bg-[#eaf4f8] text-[#164e66] dark:border-[#5fafc7]/35 dark:bg-[#5fafc7]/15 dark:text-[#b8e2ee]",
+    column: "border-[var(--att-border)] bg-[var(--att-surface-subtle)]/80",
+    dot: "bg-[#2b7fa3]",
   },
   visita: {
     order: "03",
-    accent: "border-violet-600/55",
-    badge: "border-violet-700/20 bg-violet-700/10 text-violet-900",
-    column: "border-violet-700/18 bg-violet-50/50",
-    dot: "bg-violet-600",
+    accent: "border-l-[#6d5cae]",
+    badge:
+      "border-[#6d5cae]/25 bg-[#f2effa] text-[#453680] dark:border-[#a799e2]/35 dark:bg-[#6d5cae]/20 dark:text-[#d5cefa]",
+    column: "border-[var(--att-border)] bg-[var(--att-surface-subtle)]/80",
+    dot: "bg-[#6d5cae]",
   },
   proposta: {
     order: "04",
-    accent: "border-amber-600/60",
-    badge: "border-amber-700/25 bg-amber-600/12 text-amber-950",
-    column: "border-amber-700/20 bg-amber-50/55",
-    dot: "bg-amber-600",
+    accent: "border-l-[#c46c27]",
+    badge:
+      "border-[#c46c27]/30 bg-[#fbf1e8] text-[#7f3e0e] dark:border-[#e59b5c]/35 dark:bg-[#c46c27]/20 dark:text-[#f7caa3]",
+    column: "border-[var(--att-border)] bg-[var(--att-surface-subtle)]/80",
+    dot: "bg-[#c46c27]",
   },
   fechamento: {
     order: "05",
-    accent: "border-emerald-600/60",
-    badge: "border-emerald-700/25 bg-emerald-700/11 text-emerald-950",
-    column: "border-emerald-700/20 bg-emerald-50/55",
-    dot: "bg-emerald-600",
+    accent: "border-l-[#267d53]",
+    badge:
+      "border-[#267d53]/25 bg-[#eaf6ef] text-[#175538] dark:border-[#5cc490]/35 dark:bg-[#267d53]/20 dark:text-[#b5ebd0]",
+    column: "border-[var(--att-border)] bg-[var(--att-surface-subtle)]/80",
+    dot: "bg-[#267d53]",
   },
   perdido: {
     order: "06",
-    accent: "border-rose-600",
-    badge: "border-rose-700 bg-rose-600 text-white",
-    column: "border-rose-600/45 bg-rose-50",
-    dot: "bg-rose-600",
+    accent: "border-l-[#6c7580]",
+    badge:
+      "border-[#6c7580]/25 bg-[#efede9] text-[#3a424c] dark:border-white/20 dark:bg-white/10 dark:text-[#d0d7de]",
+    column: "border-[var(--att-border)] bg-[var(--att-surface-subtle)]/85",
+    dot: "bg-[#6c7580]",
   },
   em_espera: {
     order: "⏸",
-    accent: "border-amber-500/60",
-    badge: "border-amber-600/35 bg-amber-500/15 text-amber-900",
-    column: "border-amber-600/25 bg-amber-50/70",
-    dot: "bg-amber-500",
+    accent: "border-l-[#9a6b1f]",
+    badge:
+      "border-[#9a6b1f]/25 bg-[#f9f3e3] text-[#6b480e] dark:border-[#d6a437]/35 dark:bg-[#9a6b1f]/20 dark:text-[#f2d68a]",
+    column: "border-[var(--att-border)] bg-[var(--att-surface-subtle)]/85",
+    dot: "bg-[#9a6b1f]",
   },
   arquivado: {
-
     order: "—",
-    accent: "border-stone-500/55",
-    badge: "border-stone-700/20 bg-stone-700/10 text-stone-800",
-    column: "border-stone-700/18 bg-stone-50/55",
-    dot: "bg-stone-500",
+    accent: "border-l-[#7b818a]",
+    badge:
+      "border-[#7b818a]/25 bg-[#f0eeea] text-[#434a54] dark:border-white/20 dark:bg-white/10 dark:text-[#cbd2d9]",
+    column: "border-[var(--att-border)] bg-[var(--att-surface-subtle)]/85",
+    dot: "bg-[#7b818a]",
   },
 };

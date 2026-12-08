@@ -159,16 +159,22 @@ export type AtendimentoUltimaAcao = {
 };
 
 const attendanceEventLabels: Record<string, string> = {
+  criacao: "Atendimento criado",
   created: "Atendimento criado",
   create: "Atendimento criado",
   insert: "Atendimento criado",
   stage_change: "Etapa alterada",
   status_change: "Status alterado",
+  attendance_update: "Atendimento atualizado",
   note: "Nova anotação",
   note_added: "Nova anotação",
   assignment: "Corretor vinculado",
   assigned: "Corretor vinculado",
   broker_change: "Corretor alterado",
+  client_link: "Cliente vinculado",
+  property_link: "Imóvel vinculado",
+  next_return: "Próximo retorno",
+  next_action: "Próxima ação",
   first_open: "Aberto pelo corretor",
   opened: "Atendimento aberto",
   updated: "Atendimento atualizado",
