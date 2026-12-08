@@ -100,23 +100,24 @@ describe("complete Google creation contract", () => {
     },
   );
   it("preserves the provider's native status and format when confirming one campaign", async () => {
-    const send = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          results: [
-            {
-              campaign: {
-                id: "702",
-                name: "Campanha pausada",
-                status: "PAUSED",
-                primaryStatus: "PAUSED",
-                advertisingChannelType: "DISPLAY",
-                startDateTime: "2027-02-01 00:00:00",
+    const send = vi.fn().mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            results: [
+              {
+                campaign: {
+                  id: "702",
+                  name: "Campanha pausada",
+                  status: "PAUSED",
+                  primaryStatus: "PAUSED",
+                  advertisingChannelType: "DISPLAY",
+                  startDateTime: "2027-02-01 00:00:00",
+                },
               },
-            },
-          ],
-        }),
-      ),
+            ],
+          }),
+        ),
     );
     vi.stubGlobal("fetch", send);
     await expect(
