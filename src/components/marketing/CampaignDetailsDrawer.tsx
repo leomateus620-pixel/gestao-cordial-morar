@@ -20,7 +20,7 @@ import {
   Wallet,
   type LucideIcon,
 } from "lucide-react";
-import { CampaignHierarchyInsights } from "@/components/marketing/CampaignHierarchyInsights";
+import { MetaCampaignInventory } from "@/components/marketing/MetaCampaignInventory";
 import { CampaignStatusBadge } from "@/components/marketing/CampaignStatusBadge";
 import {
   Sheet,
@@ -65,7 +65,7 @@ export function CampaignDetailsDrawer({
           }
         }}
         side="right"
-        className="flex h-full w-full max-w-full flex-col overflow-y-auto overscroll-contain border-border bg-background p-0 sm:max-w-[46rem]"
+        className="marketing-inspector flex h-full w-full max-w-full flex-col overflow-y-auto overscroll-contain border-border bg-background p-0 lg:max-w-[min(76rem,90vw)]"
       >
         {campaign && (
           <CampaignDetailsContent
@@ -190,7 +190,11 @@ function CampaignDetailsContent({
         />
         {canViewFinancialInsights ? (
           <>
-            <DetailMetric icon={Wallet} label="Investimento" value={money(campaign.investment)} />
+            <DetailMetric
+              icon={Wallet}
+              label="Gasto no período"
+              value={money(campaign.investment)}
+            />
             <DetailMetric icon={Target} label="CPL" value={money(campaign.costPerLead)} />
           </>
         ) : (
@@ -273,7 +277,11 @@ function CampaignDetailsContent({
         )}
       </section>
       {campaign.platform === "meta" && metricsRange && (
-        <CampaignHierarchyInsights campaignId={campaign.id} range={metricsRange} />
+        <MetaCampaignInventory
+          key={`${campaign.id}:${metricsRange.since}:${metricsRange.until}`}
+          campaign={campaign}
+          range={metricsRange}
+        />
       )}
       <details className="mt-4 rounded-xl border bg-card p-4">
         <summary className="inline-flex min-h-9 cursor-pointer items-center rounded text-sm font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">

@@ -1,3 +1,4 @@
+import { attendanceDateRange } from "@/lib/atendimentos/period";
 import { createFileRoute, type SearchSchemaInput } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -111,6 +112,8 @@ export const Route = createFileRoute("/_app/atendimentos")({
       track?: unknown;
       corretorId?: unknown;
       periodo?: unknown;
+      inicio?: unknown;
+      fim?: unknown;
       imobiliaria?: unknown;
       status?: unknown;
       modo?: unknown;
@@ -118,17 +121,25 @@ export const Route = createFileRoute("/_app/atendimentos")({
       origem?: unknown;
       atrasados?: unknown;
     } & SearchSchemaInput,
-  ) => ({
-    ...parseAttendanceWorkspace(search),
-    id: typeof search.id === "string" ? search.id : undefined,
-    clienteId: typeof search.clienteId === "string" ? search.clienteId : undefined,
-    track: parseTrackParam(search.track),
-    corretorId: parseBrokerId(search.corretorId),
-    periodo: parseOperationalPeriod(search.periodo),
-    imobiliaria: parseAgency(search.imobiliaria),
-    status: parseAttendanceStatus(search.status),
-    atrasados: search.atrasados === "1" || search.atrasados === true ? ("1" as const) : undefined,
-  }),
+  ) => {
+    const custom =
+      search.periodo === "personalizado"
+        ? attendanceDateRange(search.inicio, search.fim)
+        : undefined;
+    return {
+      ...parseAttendanceWorkspace(search),
+      id: typeof search.id === "string" ? search.id : undefined,
+      clienteId: typeof search.clienteId === "string" ? search.clienteId : undefined,
+      track: parseTrackParam(search.track),
+      corretorId: parseBrokerId(search.corretorId),
+      periodo: custom ? ("personalizado" as const) : parseOperationalPeriod(search.periodo),
+      inicio: custom?.start,
+      fim: custom?.end,
+      imobiliaria: parseAgency(search.imobiliaria),
+      status: parseAttendanceStatus(search.status),
+      atrasados: search.atrasados === "1" || search.atrasados === true ? ("1" as const) : undefined,
+    };
+  },
   component: Page,
 });
 
@@ -145,6 +156,8 @@ function Page() {
     track,
     corretorId,
     periodo,
+    inicio,
+    fim,
     imobiliaria,
     status,
     modo,
@@ -204,6 +217,7 @@ function Page() {
     ...defaultAtendimentoFilters,
     corretor: corretorId ?? "todos",
     periodo: periodo ?? "todos",
+    periodoPersonalizado: attendanceDateRange(inicio, fim),
     status: status ?? "todos",
   }));
   const activeFilterCount = countActiveAtendimentoFilters(filters);
@@ -216,6 +230,8 @@ function Page() {
         ...prev,
         corretorId: next.corretor === "todos" ? undefined : next.corretor,
         periodo: next.periodo === "todos" ? undefined : next.periodo,
+        inicio: next.periodo === "personalizado" ? next.periodoPersonalizado?.start : undefined,
+        fim: next.periodo === "personalizado" ? next.periodoPersonalizado?.end : undefined,
         status: next.status === "todos" ? undefined : next.status,
       }),
       resetScroll: false,
@@ -357,9 +373,10 @@ function Page() {
       ...current,
       corretor: corretorId ?? "todos",
       periodo: periodo ?? "todos",
+      periodoPersonalizado: attendanceDateRange(inicio, fim),
       status: status ?? "todos",
     }));
-  }, [corretorId, periodo, status]);
+  }, [corretorId, periodo, inicio, fim, status]);
 
   // Base set after track, agency, global filters, search, and client cut (before overdueOnly toggle).
   const baseGrouped = useMemo(
@@ -1110,7 +1127,13 @@ function Page() {
                 {chip.label}
                 <button
                   type="button"
-                  onClick={() => applyFilters({ ...filters, [chip.key]: "todos" })}
+                  onClick={() =>
+                    applyFilters({
+                      ...filters,
+                      [chip.key]: "todos",
+                      ...(chip.key === "periodo" ? { periodoPersonalizado: undefined } : {}),
+                    })
+                  }
                   aria-label={`Remover filtro ${chip.label}`}
                   className="rounded p-0.5 hover:bg-black/5"
                 >
@@ -1173,6 +1196,8 @@ function Page() {
                           imobiliaria: undefined,
                           corretorId: undefined,
                           periodo: undefined,
+                          inicio: undefined,
+                          fim: undefined,
                           status: undefined,
                           atrasados: undefined,
                           id: a.id,

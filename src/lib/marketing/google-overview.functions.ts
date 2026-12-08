@@ -2,7 +2,11 @@ import { createServerFn } from "@tanstack/react-start";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { marketingAccess, requireMarketingAction } from "@/lib/ads/authorization.server";
+import {
+  canReadMarketingSpend,
+  marketingAccess,
+  requireMarketingAction,
+} from "@/lib/ads/authorization.server";
 import type { GoogleMarketingOverview, GoogleMarketingQuery } from "./google-overview.types";
 
 const date = z.iso.date();
@@ -196,6 +200,7 @@ export const getGoogleMarketingOverview = createServerFn({ method: "GET" })
     const access = await marketingAccess(context, "read_metrics");
     if (access.isReviewer) throw new Error("Sem permissão para consultar Google Ads.");
     if (data.agency) await requireMarketingAction(context, "read_metrics", data.agency);
+    const financial = await canReadMarketingSpend(context, access, data.agency);
     const metricSorts = [
       "cost_desc",
       "impressions_desc",
@@ -207,10 +212,7 @@ export const getGoogleMarketingOverview = createServerFn({ method: "GET" })
     ];
     if (metricSorts.includes(data.sort) && (!data.agency || !data.accountId))
       throw new Error("Selecione uma imobiliária e uma conta para ordenar por métricas.");
-    if (
-      ["cost_desc", "cpc_desc", "cost_per_conversion_desc"].includes(data.sort) &&
-      !access.financialVisible
-    )
+    if (["cost_desc", "cpc_desc", "cost_per_conversion_desc"].includes(data.sort) && !financial)
       throw new Error("Ordenação financeira não permitida para este perfil.");
     const db = context.supabase as unknown as SupabaseClient;
     const { data: result, error } = await db.rpc("google_marketing_overview", {
@@ -225,5 +227,5 @@ export const getGoogleMarketingOverview = createServerFn({ method: "GET" })
       p_sort: data.sort,
     });
     if (error) throw new Error("Não foi possível consultar os dados Google. Tente novamente.");
-    return googleOverviewDto(result, data, access.financialVisible);
+    return googleOverviewDto(result, data, financial);
   });

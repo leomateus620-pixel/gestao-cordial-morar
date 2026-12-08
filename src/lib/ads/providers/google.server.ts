@@ -356,3 +356,32 @@ export async function getGoogleAttributedLeads(
   }
   return total;
 }
+
+export async function readGoogleBillingLimit(accountId: string, token: string, timezone: string) {
+  const now = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: timezone,
+    dateStyle: "short",
+    timeStyle: "medium",
+    hourCycle: "h23",
+  }).format(new Date());
+  const rows = await search(
+    accountId,
+    "SELECT account_budget.approved_spending_limit_micros, account_budget.approved_start_date_time, " +
+      "account_budget.proposed_start_date_time, account_budget.approved_end_date_time, " +
+      "account_budget.approved_end_time_type FROM account_budget WHERE account_budget.status = 'APPROVED'",
+    token,
+  );
+  const valid = rows
+    .map((row) => row.accountBudget)
+    .filter((budget) => {
+      if (!budget) return false;
+      const start = budget.approvedStartDateTime || budget.proposedStartDateTime;
+      return (
+        start &&
+        start <= now &&
+        (budget.approvedEndTimeType === "FOREVER" || budget.approvedEndDateTime > now)
+      );
+    });
+  const value = valid.length === 1 ? valid[0].approvedSpendingLimitMicros : undefined;
+  return value == null ? null : microsDecimal(value);
+}

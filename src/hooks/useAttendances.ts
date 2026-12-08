@@ -1,3 +1,4 @@
+import { matchesAttendanceDateRange, type AttendanceDateRange } from "@/lib/atendimentos/period";
 import { useMemo, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "@/lib/auth-mock";
@@ -57,7 +58,8 @@ export type AtendimentoPeriodFilter =
   | "mes"
   | "ultimos_30"
   | "trimestre"
-  | "ano";
+  | "ano"
+  | "personalizado";
 
 export type AtendimentoFilters = {
   status: "todos" | AtendimentoStatus;
@@ -68,6 +70,7 @@ export type AtendimentoFilters = {
   corretor: "todos" | string;
   prioridade: "todos" | PrioridadeAtendimento;
   periodo: AtendimentoPeriodFilter;
+  periodoPersonalizado?: AttendanceDateRange;
 };
 
 export const defaultAtendimentoFilters: AtendimentoFilters = {
@@ -228,7 +231,13 @@ export function useAttendances(
           return false;
         if (filters.prioridade !== "todos" && item.prioridade !== filters.prioridade) return false;
         if (filters.corretor !== "todos" && item.corretorId !== filters.corretor) return false;
-        if (!matchesPeriod(item, filters.periodo)) return false;
+        if (filters.periodo === "personalizado") {
+          if (
+            !filters.periodoPersonalizado ||
+            !matchesAttendanceDateRange(item.criadoEm, filters.periodoPersonalizado)
+          )
+            return false;
+        } else if (!matchesPeriod(item, filters.periodo)) return false;
         return true;
       }),
     [trackAtendimentos, filters, query],
@@ -425,7 +434,10 @@ function getStats(atendimentos: Atendimento[]) {
   };
 }
 
-function matchesPeriod(item: Atendimento, period: AtendimentoPeriodFilter) {
+function matchesPeriod(
+  item: Atendimento,
+  period: Exclude<AtendimentoPeriodFilter, "personalizado">,
+) {
   if (period === "todos") return true;
   const created = new Date(item.criadoEm);
   if (Number.isNaN(created.getTime())) return false;

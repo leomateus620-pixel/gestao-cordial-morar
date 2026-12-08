@@ -1,3 +1,5 @@
+import { MetaTargetingFields, type MetaAssetScope } from "./MetaTargetingFields";
+import { MetaPublicationPicker } from "./MetaPublicationPicker";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -37,6 +39,9 @@ import {
   changeMetaAdBudget,
 } from "@/lib/ads/drafts.functions";
 import {
+  availableMetaPlacements,
+  metaDestinations,
+  metaPlacementLabels,
   metaAdDraftPayloadSchema,
   type MetaAdDraft,
   type MetaAdDraftInput,
@@ -141,6 +146,10 @@ export function MetaAdWorkspace({
     selectedConnection?.imobiliaria === "morar" &&
     metaWriteScopeMissing(selectedConnection.capabilities);
   const scopedAgency = draft?.imobiliaria ?? selectedConnection?.imobiliaria;
+  const assetScope: MetaAssetScope | undefined =
+    connectionId && (scopedAgency === "cordial" || scopedAgency === "morar")
+      ? { connectionId, imobiliaria: scopedAgency }
+      : undefined;
   const drafts = useQuery({
     queryKey: ["marketing", "ad-drafts", session?.id, session?.perfil, agency],
     queryFn: () => list({ data: { imobiliaria: agency === "todas" ? undefined : agency } }),
@@ -253,11 +262,13 @@ export function MetaAdWorkspace({
       setErrors(issues);
       const firstPath = parsed.error.issues[0]?.path.join(".") ?? "name";
       setStep(
-        firstPath.startsWith("creative")
+        firstPath.startsWith("creative") || firstPath.startsWith("publication")
           ? 3
           : firstPath.startsWith("budget")
             ? 2
-            : ["websiteUrl", "formId", "housingConfirmed"].includes(firstPath)
+            : ["websiteUrl", "formId", "housingConfirmed", "placements", "regions"].includes(
+                  firstPath,
+                )
               ? 1
               : 0,
       );
@@ -530,6 +541,9 @@ export function MetaAdWorkspace({
                         update({
                           pageId: undefined,
                           formId: undefined,
+                          publication: undefined,
+                          regions: undefined,
+                          placements: undefined,
                           creative: { callToAction: "LEARN_MORE" },
                         });
                       }}
@@ -591,27 +605,63 @@ export function MetaAdWorkspace({
                     <select
                       className={fieldClass}
                       value={payload.destination ?? "website"}
-                      onChange={(event) =>
-                        update({ destination: event.target.value as "website" | "lead_form" })
-                      }
+                      onChange={(event) => {
+                        const destination = event.target.value as keyof typeof metaDestinations;
+                        update({
+                          destination,
+                          placements: undefined,
+                          publication:
+                            destination === "post_engagement" ? payload.publication : undefined,
+                        });
+                      }}
                     >
-                      <option value="website">Site · Tráfego</option>
-                      <option value="lead_form" disabled={!assets.data?.forms.length}>
-                        Formulário instantâneo · Leads
-                      </option>
+                      {(
+                        Object.entries(metaDestinations) as Array<
+                          [
+                            keyof typeof metaDestinations,
+                            (typeof metaDestinations)[keyof typeof metaDestinations],
+                          ]
+                        >
+                      ).map(([key, item]) => (
+                        <option
+                          key={key}
+                          value={key}
+                          disabled={
+                            (key === "lead_form" && !assets.data?.forms.length) ||
+                            (key === "instagram_profile" && !assets.data?.instagram) ||
+                            (key === "whatsapp" && !assets.data?.whatsappAvailable)
+                          }
+                        >
+                          {item.label}
+                        </option>
+                      ))}
                     </select>
                   </Field>
-                  <Field label="Endereço HTTPS de destino" error={errors["websiteUrl"]}>
-                    <input
-                      type="url"
-                      className={fieldClass}
-                      name="websiteUrl"
-                      aria-invalid={Boolean(errors["websiteUrl"])}
-                      value={payload.websiteUrl ?? ""}
-                      placeholder="https://"
-                      onChange={(event) => update({ websiteUrl: event.target.value })}
-                    />
-                  </Field>
+                  {payload.destination === "instagram_profile" && assets.data?.instagram && (
+                    <p className="text-sm text-muted-foreground">
+                      Perfil confirmado · @{assets.data.instagram.username}
+                    </p>
+                  )}
+                  {assets.data && (!assets.data.instagram || !assets.data.whatsappAvailable) && (
+                    <p className="text-xs text-muted-foreground">
+                      A disponibilidade de Instagram e WhatsApp depende dos ativos verificados na
+                      Página vinculada.
+                    </p>
+                  )}
+                  {(!payload.destination ||
+                    ["website", "lead_form"].includes(payload.destination)) && (
+                    <Field label="Endereço HTTPS de destino" error={errors["websiteUrl"]}>
+                      <input
+                        type="url"
+                        className={fieldClass}
+                        name="websiteUrl"
+                        aria-invalid={Boolean(errors["websiteUrl"])}
+                        value={payload.websiteUrl ?? ""}
+                        placeholder="https://"
+                        onChange={(event) => update({ websiteUrl: event.target.value })}
+                      />
+                    </Field>
+                  )}
                   {payload.destination === "lead_form" && (
                     <Field label="Formulário autorizado e mapeado" error={errors["formId"]}>
                       <select
@@ -630,14 +680,13 @@ export function MetaAdWorkspace({
                       </select>
                     </Field>
                   )}
-                  <div className="border-y py-3 text-sm">
-                    <p>Público amplo · Brasil</p>
-                    <p className="mt-1">Posicionamento · Feed do Facebook</p>
-                    <p className="mt-2 text-xs text-foreground/70">
-                      Esta versão oferece essas combinações. Segmentações e formatos adicionais
-                      devem ser configurados no Gerenciador de Anúncios.
-                    </p>
-                  </div>
+                  <MetaTargetingFields
+                    key={connectionId}
+                    scope={assetScope}
+                    payload={payload}
+                    canInstagram={Boolean(assets.data?.instagram)}
+                    onChange={update}
+                  />
                   <label className="flex min-h-11 items-start gap-3 text-sm">
                     <input
                       type="checkbox"
@@ -740,89 +789,131 @@ export function MetaAdWorkspace({
               )}
               {step === 3 && (
                 <>
-                  <Field label="Imagem aprovada da conta" error={errors["creative.imageHash"]}>
+                  <Field label="Origem do criativo">
                     <select
                       className={fieldClass}
-                      name="creative.imageHash"
-                      aria-invalid={Boolean(errors["creative.imageHash"])}
-                      value={payload.creative?.imageHash ?? ""}
-                      onChange={(event) =>
-                        update({ creative: { ...payload.creative, imageHash: event.target.value } })
-                      }
-                    >
-                      <option value="">Escolher uma imagem</option>
-                      {assets.data?.images.map((image) => (
-                        <option key={image.hash} value={image.hash}>
-                          {image.name || image.hash}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold text-primary focus-within:ring-2 focus-within:ring-primary">
-                    <Upload className="size-4" />
-                    {imageUpload.isPending
-                      ? "Enviando imagem…"
-                      : "Enviar imagem aprovada · JPEG/PNG até 5 MB"}
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png"
-                      className="sr-only"
-                      disabled={!connectionId || imageUpload.isPending}
+                      value={payload.destination === "post_engagement" ? "post" : "new"}
                       onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        if (file) imageUpload.mutate(file);
-                        event.target.value = "";
+                        if (event.target.value === "post")
+                          update({ destination: "post_engagement", placements: undefined });
+                        else if (payload.destination === "post_engagement")
+                          update({
+                            destination: "website",
+                            publication: undefined,
+                            placements: undefined,
+                          });
                       }}
-                    />
-                  </label>
-                  {selectedImage?.url && (
-                    <img
-                      src={selectedImage.url}
-                      alt="Imagem selecionada para o anúncio"
-                      className="max-h-48 w-full rounded-xl object-contain"
-                    />
-                  )}
-                  <Field label="Título" error={errors["creative.title"]}>
-                    <input
-                      className={fieldClass}
-                      name="creative.title"
-                      aria-invalid={Boolean(errors["creative.title"])}
-                      value={payload.creative?.title ?? ""}
-                      maxLength={100}
-                      onChange={(event) =>
-                        update({ creative: { ...payload.creative, title: event.target.value } })
-                      }
-                    />
-                  </Field>
-                  <Field label="Texto do anúncio" error={errors["creative.message"]}>
-                    <textarea
-                      className={`${fieldClass} min-h-28`}
-                      name="creative.message"
-                      aria-invalid={Boolean(errors["creative.message"])}
-                      value={payload.creative?.message ?? ""}
-                      maxLength={2000}
-                      onChange={(event) =>
-                        update({ creative: { ...payload.creative, message: event.target.value } })
-                      }
-                    />
-                  </Field>
-                  <Field label="Chamada para ação">
-                    <select
-                      className={fieldClass}
-                      value={payload.creative?.callToAction ?? "LEARN_MORE"}
-                      onChange={(event) =>
-                        update({
-                          creative: {
-                            ...payload.creative,
-                            callToAction: event.target.value as "LEARN_MORE" | "CONTACT_US",
-                          },
-                        })
-                      }
                     >
-                      <option value="LEARN_MORE">Saiba mais</option>
-                      <option value="CONTACT_US">Fale conosco</option>
+                      <option value="new">Criar um novo criativo</option>
+                      <option value="post">Usar publicação existente · Engajamento</option>
                     </select>
                   </Field>
+                  {payload.destination === "post_engagement" ? (
+                    <>
+                      {errors.publication && (
+                        <p role="alert" className="text-sm text-destructive">
+                          {errors.publication}
+                        </p>
+                      )}
+                      <MetaPublicationPicker
+                        key={connectionId}
+                        scope={assetScope}
+                        canInstagram={Boolean(assets.data?.instagram)}
+                        selected={payload.publication}
+                        onSelect={(publication) => update({ publication, placements: undefined })}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <Field label="Imagem aprovada da conta" error={errors["creative.imageHash"]}>
+                        <select
+                          className={fieldClass}
+                          name="creative.imageHash"
+                          aria-invalid={Boolean(errors["creative.imageHash"])}
+                          value={payload.creative?.imageHash ?? ""}
+                          onChange={(event) =>
+                            update({
+                              creative: { ...payload.creative, imageHash: event.target.value },
+                            })
+                          }
+                        >
+                          <option value="">Escolher uma imagem</option>
+                          {assets.data?.images.map((image) => (
+                            <option key={image.hash} value={image.hash}>
+                              {image.name || image.hash}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                      <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold text-primary focus-within:ring-2 focus-within:ring-primary">
+                        <Upload className="size-4" />
+                        {imageUpload.isPending
+                          ? "Enviando imagem…"
+                          : "Enviar imagem aprovada · JPEG/PNG até 5 MB"}
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png"
+                          className="sr-only"
+                          disabled={!connectionId || imageUpload.isPending}
+                          onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            if (file) imageUpload.mutate(file);
+                            event.target.value = "";
+                          }}
+                        />
+                      </label>
+                      {selectedImage?.url && (
+                        <img
+                          src={selectedImage.url}
+                          alt="Imagem selecionada para o anúncio"
+                          className="max-h-48 w-full rounded-xl object-contain"
+                        />
+                      )}
+                      <Field label="Título" error={errors["creative.title"]}>
+                        <input
+                          className={fieldClass}
+                          name="creative.title"
+                          aria-invalid={Boolean(errors["creative.title"])}
+                          value={payload.creative?.title ?? ""}
+                          maxLength={100}
+                          onChange={(event) =>
+                            update({ creative: { ...payload.creative, title: event.target.value } })
+                          }
+                        />
+                      </Field>
+                      <Field label="Texto do anúncio" error={errors["creative.message"]}>
+                        <textarea
+                          className={`${fieldClass} min-h-28`}
+                          name="creative.message"
+                          aria-invalid={Boolean(errors["creative.message"])}
+                          value={payload.creative?.message ?? ""}
+                          maxLength={2000}
+                          onChange={(event) =>
+                            update({
+                              creative: { ...payload.creative, message: event.target.value },
+                            })
+                          }
+                        />
+                      </Field>
+                      <Field label="Chamada para ação">
+                        <select
+                          className={fieldClass}
+                          value={payload.creative?.callToAction ?? "LEARN_MORE"}
+                          onChange={(event) =>
+                            update({
+                              creative: {
+                                ...payload.creative,
+                                callToAction: event.target.value as "LEARN_MORE" | "CONTACT_US",
+                              },
+                            })
+                          }
+                        >
+                          <option value="LEARN_MORE">Saiba mais</option>
+                          <option value="CONTACT_US">Fale conosco</option>
+                        </select>
+                      </Field>
+                    </>
+                  )}
                 </>
               )}
               {step === 4 && (
@@ -839,7 +930,9 @@ export function MetaAdWorkspace({
                       value={
                         payload.destination === "lead_form"
                           ? `Formulário ${payload.formId ?? "não selecionado"}`
-                          : payload.websiteUrl
+                          : payload.destination
+                            ? metaDestinations[payload.destination].label
+                            : payload.websiteUrl
                       }
                     />
                     <Review
@@ -854,6 +947,33 @@ export function MetaAdWorkspace({
                       label="Calendário da conta"
                       value={`${accountDateTimeInput(payload.budget?.startTime, timeZone) || "Início pendente"} → ${accountDateTimeInput(payload.budget?.endTime, timeZone) || "Sem término"} · ${timeZone}`}
                     />
+                    <Review
+                      label="Localização"
+                      value={
+                        payload.regions?.length
+                          ? payload.regions.map((region) => region.name).join(", ")
+                          : "Brasil inteiro"
+                      }
+                    />
+                    <Review
+                      label="Posicionamentos"
+                      value={(
+                        payload.placements ?? [
+                          availableMetaPlacements(
+                            payload.destination ?? "website",
+                            payload.publication?.platform,
+                          )[0],
+                        ]
+                      )
+                        .map((key) => metaPlacementLabels[key])
+                        .join(", ")}
+                    />
+                    {payload.publication && (
+                      <Review
+                        label="Publicação original"
+                        value={`${payload.publication.platform} · ${payload.publication.id}`}
+                      />
+                    )}
                     <Review label="Criação" value="Campanha, conjunto e anúncio pausados" />
                     <Review
                       label="Revisão da Meta"
@@ -867,8 +987,12 @@ export function MetaAdWorkspace({
                       className="max-h-48 w-full object-contain"
                     />
                   )}
-                  <p className="font-semibold">{payload.creative?.title}</p>
-                  <p className="whitespace-pre-wrap text-sm">{payload.creative?.message}</p>
+                  {!payload.publication && (
+                    <>
+                      <p className="font-semibold">{payload.creative?.title}</p>
+                      <p className="whitespace-pre-wrap text-sm">{payload.creative?.message}</p>
+                    </>
+                  )}
                   {!locked && (
                     <label className="flex min-h-11 items-start gap-3 text-sm">
                       <input

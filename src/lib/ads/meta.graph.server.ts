@@ -21,7 +21,7 @@ export const externalId = (value: string): string => {
 };
 export const normalizeAccountId = (id: string) => externalId(id.replace(/^act_/, ""));
 const pathPattern =
-  /^\/(?:oauth\/access_token|debug_token|(?:me|act_\d{1,80}|\d{1,80})(?:\/(?:adaccounts|campaigns|adsets|ads|adcreatives|adimages|advideos|previews|promote_pages|insights|subscriptions|subscribed_apps|leadgen_forms|leads|test_leads))?)$/;
+  /^\/(?:oauth\/access_token|debug_token|search|(?:me|act_\d{1,80}|\d{1,80})(?:\/(?:adaccounts|campaigns|adsets|ads|published_posts|media|instagram_accounts|adcreatives|adimages|advideos|previews|promote_pages|insights|subscriptions|subscribed_apps|leadgen_forms|leads|test_leads))?)$/;
 function assertPath(path: string) {
   if (!pathPattern.test(path))
     throw new AdProviderError("invalid_link", "Caminho Graph não permitido.");

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { comparisonRanges, currentCompetence } from "@/services/marketing-insights";
 
 const marketingSearchObject = z.object({
-  area: z.enum(["overview", "campaigns", "leads", "reports"]).catch("overview"),
+  area: z.enum(["overview", "campaigns", "leads", "reports", "wallet"]).catch("overview"),
   agency: z.enum(["todas", "cordial", "morar"]).optional(),
   competence: z
     .string()

@@ -1,0 +1,124 @@
+.marketing-workspace {
+  --marketing-border: color-mix(in srgb, var(--border) 82%, var(--foreground));
+  --marketing-surface: var(--card);
+  font-variant-numeric: tabular-nums;
+}
+
+.marketing-masthead {
+  background: var(--marketing-surface);
+  border: 1px solid var(--marketing-border);
+  border-radius: 1.25rem;
+  box-shadow: 0 12px 36px -30px color-mix(in srgb, var(--foreground) 45%, transparent);
+}
+.marketing-title {
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+.marketing-segments {
+  background: color-mix(in srgb, var(--muted) 70%, var(--card));
+}
+.marketing-segments [aria-current="page"] {
+  box-shadow: 0 1px 3px #0002;
+}
+.marketing-wallet {
+  display: grid;
+  gap: 1.4rem;
+}
+.marketing-wallet-group > h2 {
+  font-size: 1.25rem;
+  font-weight: 650;
+  margin: 0 0 0.65rem;
+}
+.marketing-wallet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: 0.9rem;
+}
+.marketing-wallet-card {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+  background: var(--card);
+  color: var(--card-foreground);
+  border-radius: 1rem;
+  border: 1px solid var(--marketing-border);
+  padding: clamp(1rem, 2vw, 1.45rem);
+}
+.marketing-wallet-card header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.marketing-wallet-card h3 {
+  font-size: 1.08rem;
+  font-weight: 650;
+}
+.marketing-wallet-card p,
+.marketing-wallet-card dt {
+  font-size: 0.84rem;
+  color: var(--muted-foreground);
+}
+.marketing-wallet-icon {
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--primary) 13%, var(--card));
+  color: var(--primary);
+}
+.marketing-account-id {
+  margin-inline-start: auto;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+.marketing-wallet-card dl {
+  display: grid;
+  gap: 0.65rem;
+  padding-block: 0.9rem;
+  border-block: 1px solid var(--border);
+}
+.marketing-wallet-value {
+  margin-block-start: 0.2rem;
+  font-size: clamp(1.2rem, 2vw, 1.55rem);
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+  font-weight: 650;
+}
+.marketing-wallet-card footer {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.marketing-inspector {
+  font-variant-numeric: tabular-nums;
+}
+.marketing-inventory-layout {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+.marketing-inventory-rail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+@media (min-width: 1024px) {
+  .marketing-inventory-layout {
+    grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr);
+  }
+  .marketing-inventory-rail {
+    display: grid;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .marketing-segments *,
+  .marketing-inspector *,
+  .marketing-wallet * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

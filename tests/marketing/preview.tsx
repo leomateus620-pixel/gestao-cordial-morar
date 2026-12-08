@@ -92,7 +92,7 @@ function Preview() {
           isError={data.isError}
           isRefreshing={data.isRefreshing}
           canViewFinancialInsights={
-            !["secretaria", "bianca", "meta_reviewer"].includes(params.get("role") ?? "")
+            !["secretaria", "meta_reviewer"].includes(params.get("role") ?? "")
           }
         />
       )}
