@@ -4112,6 +4112,103 @@ export type Database = {
           },
         ]
       }
+      google_ad_commands: {
+        Row: {
+          actor_id: string
+          draft_id: string
+          draft_revision: number
+          error_code: string | null
+          evidence: Json | null
+          external_campaign_id: string | null
+          id: string
+          local_campaign_id: string | null
+          state: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id: string
+          draft_id: string
+          draft_revision: number
+          error_code?: string | null
+          evidence?: Json | null
+          external_campaign_id?: string | null
+          id?: string
+          local_campaign_id?: string | null
+          state: string
+          updated_at?: string
+        }
+        Update: {
+          actor_id?: string
+          draft_id?: string
+          draft_revision?: number
+          error_code?: string | null
+          evidence?: Json | null
+          external_campaign_id?: string | null
+          id?: string
+          local_campaign_id?: string | null
+          state?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "google_ad_commands_draft_id_fkey"
+            columns: ["draft_id"]
+            isOneToOne: false
+            referencedRelation: "google_ad_drafts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "google_ad_commands_local_campaign_id_fkey"
+            columns: ["local_campaign_id"]
+            isOneToOne: false
+            referencedRelation: "marketing_campaigns"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      google_ad_drafts: {
+        Row: {
+          account_id: string
+          connection_id: string
+          created_by: string
+          id: string
+          imobiliaria: string
+          payload: NonNullable<Json>
+          revision: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          connection_id: string
+          created_by: string
+          id?: string
+          imobiliaria: string
+          payload: NonNullable<Json>
+          revision?: number
+          updated_at?: string
+        }
+        Update: {
+          account_id?: string
+          connection_id?: string
+          created_by?: string
+          id?: string
+          imobiliaria?: string
+          payload?: NonNullable<Json>
+          revision?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "google_ad_drafts_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "ad_platform_connections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       google_calendar_connections: {
         Row: {
           access_token: string
@@ -14471,6 +14568,42 @@ export type Database = {
           status: Database["public"]["Enums"]["satisfaction_survey_status"]
           survey_id: string
         }[]
+      }
+      google_ad_begin_creation: {
+        Args: {
+          p_actor: string
+          p_command: string
+          p_id: string
+          p_revision: number
+        }
+        Returns: string
+      }
+      google_ad_save_draft: {
+        Args: {
+          p_account: string
+          p_actor: string
+          p_agency: string
+          p_connection: string
+          p_id: string
+          p_payload: Json
+          p_revision: number
+        }
+        Returns: {
+          account_id: string
+          connection_id: string
+          created_by: string
+          id: string
+          imobiliaria: string
+          payload: NonNullable<Json>
+          revision: number
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "google_ad_drafts"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       google_marketing_overview: {
         Args: {

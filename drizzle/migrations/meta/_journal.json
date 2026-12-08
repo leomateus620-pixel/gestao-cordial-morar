@@ -1051,6 +1051,13 @@
       "when": 1796757751212,
       "tag": "0149_google_ad_creation",
       "breakpoints": true
+    },
+    {
+      "idx": 150,
+      "version": "7",
+      "when": 1796759150522,
+      "tag": "0150_verify_google_ad_creation",
+      "breakpoints": true
     }
   ]
 }
