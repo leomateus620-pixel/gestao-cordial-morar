@@ -4,6 +4,7 @@ import { useSession } from "@/lib/auth-mock";
 import { isAdminUser } from "@/lib/access-control";
 import type { MarketingDashboardQuery } from "@/lib/marketing/query-state";
 import type { MarketingAgencyId } from "@/types/marketing";
+import { GoogleCreativeInventory } from "./GoogleCreativeInventory";
 import { GoogleMarketingView } from "./GoogleMarketingView";
 import { googleColumnPreferenceKey } from "./google-campaign-columns";
 import { GoogleMarketingSkeleton } from "./GoogleMarketingSkeleton";
@@ -96,6 +97,12 @@ export function GoogleMarketingSection({
         onPage={(page) => onChange({ page, googleCampaignId: "" })}
         onSort={(googleSort) => onChange({ googleSort, page: 1, googleCampaignId: "" })}
         canViewFinancialInsights={canViewFinancialInsights}
+        renderInventory={(id, currency) => (
+          <GoogleCreativeInventory id={id} range={range} currency={currency} />
+        )}
+        clearFilters={
+          filters.search || filters.status ? () => onChange({ search: "", status: "" }) : undefined
+        }
         preferenceKey={session?.id ? googleColumnPreferenceKey(session.id, agency) : undefined}
       />
     </>

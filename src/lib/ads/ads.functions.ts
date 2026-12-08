@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { getRequest, setCookie } from "@tanstack/react-start/server";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -419,7 +419,7 @@ export const importDiscoveredMetaCampaign = createServerFn({ method: "POST" })
       return fail(e, "meta");
     }
   });
-async function importCampaign(
+export const importCampaign = createServerOnlyFn(async function importCampaign(
   ctx: AdsContext,
   data: {
     platform: AdPlatform;
@@ -492,6 +492,17 @@ async function importCampaign(
     external_campaign_id: ext.id,
     external_account_id: normalizedAccount,
     source_url: canonicalCampaignUrl(data.platform, normalizedAccount, ext.id),
+    ...(data.platform === "google"
+      ? {
+          provider_state: {
+            nativeStatus: ext.nativeStatus,
+            deliveryStatus: ext.deliveryStatus,
+            channelType: ext.channelType,
+            channelSubtype: ext.channelSubtype,
+            checkedAt: new Date().toISOString(),
+          },
+        }
+      : {}),
     sync_status: "error",
     sync_error: "Sincronização ainda não agendada.",
   };
@@ -509,7 +520,7 @@ async function importCampaign(
         .single();
   if (result.error) throw new Error();
   return enqueueCampaign(ctx, result.data.id, ext.name, data.range);
-}
+});
 async function enqueueCampaign(
   ctx: AdsContext,
   id: string,

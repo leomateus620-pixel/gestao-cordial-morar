@@ -1,5 +1,4 @@
-/** Product limits: a deliberately narrow single-image Facebook feed format, not universal Meta limits. */
-export function validateMetaImage(bytes: Uint8Array): {
+export function inspectAdImage(bytes: Uint8Array): {
   mime: "image/png" | "image/jpeg";
   width: number;
   height: number;
@@ -38,6 +37,14 @@ export function validateMetaImage(bytes: Uint8Array): {
       offset += length;
     }
   } else throw new Error("Formato não suportado. Use JPEG ou PNG.");
+  if (width < 1 || height < 1 || width * height > 20_000_000)
+    throw new Error("A imagem é inválida ou excede 20 MP.");
+  return { mime, width, height };
+}
+
+/** Product limits for the existing Meta image workflow. */
+export function validateMetaImage(bytes: Uint8Array) {
+  const { mime, width, height } = inspectAdImage(bytes);
   if (
     width < 600 ||
     height < 600 ||

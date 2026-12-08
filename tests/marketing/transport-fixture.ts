@@ -772,6 +772,7 @@ export async function getMarketingActionPermissions() {
   const operations = [
     "read_ad_billing",
     "manage_all_manual",
+    "google_manage_campaigns",
     "create_draft",
     "read_ad_budget",
     "send_paused",
@@ -858,4 +859,109 @@ export async function metaDraftPublications() {
 
 export async function requestCordialCampaignPeriod() {
   return 0;
+}
+
+const googleDraftRecords: any[] = [];
+export async function listGoogleCreationAccounts() {
+  return [
+    {
+      connectionId: "60000000-0000-4000-8000-000000000001",
+      agency: "cordial",
+      accountId: "1234567890",
+      label: "Cordial · Conta de demonstração",
+      connected: true,
+    },
+  ];
+}
+export async function listGoogleDrafts() {
+  return googleDraftRecords;
+}
+export async function saveGoogleDraft({ data }: any) {
+  const prior = googleDraftRecords.find((item) => item.id === data.id);
+  const record = {
+    id: prior?.id ?? crypto.randomUUID(),
+    revision: (prior?.revision ?? 0) + 1,
+    account_id: data.accountId,
+    connection_id: data.connectionId,
+    imobiliaria: data.agency,
+    payload: data.draft,
+    command: null,
+  };
+  if (prior) googleDraftRecords.splice(googleDraftRecords.indexOf(prior), 1, record);
+  else googleDraftRecords.unshift(record);
+  return record;
+}
+export async function googleCampaignRegions() {
+  return [{ id: "21129", name: "Rio Grande do Sul, Brasil" }];
+}
+export async function googleDraftImages() {
+  return [
+    { id: "70001", label: "Fachada horizontal", width: 1200, height: 628, url: null },
+    { id: "70002", label: "Fachada quadrada", width: 800, height: 800, url: null },
+  ];
+}
+export async function googleDraftImageUrls() {
+  return [];
+}
+export async function uploadGoogleDraftImage({ data }: any) {
+  return {
+    asset: {
+      role: data.get("role"),
+      ref: `upload:${crypto.randomUUID()}.png`,
+      label: "Imagem da prévia",
+    },
+    url: null,
+  };
+}
+export async function validateGoogleDraft({ data }: any) {
+  return { revision: data.revision };
+}
+export async function createPausedGoogleCampaign({ data }: any) {
+  const record = googleDraftRecords.find((item) => item.id === data.id);
+  if (!record) throw new Error("Rascunho sintético ausente.");
+  const campaignId = fixtureCampaigns[2].id;
+  record.command = {
+    id: crypto.randomUUID(),
+    state: "linked",
+    local_campaign_id: campaignId,
+    external_campaign_id: "90003",
+  };
+  return { state: "linked", campaignId };
+}
+export async function reconcileGoogleCampaign({ data }: any) {
+  return {
+    state: "linked",
+    campaignId: googleDraftRecords.find((item) => item.id === data.id)?.command?.local_campaign_id,
+  };
+}
+export async function readGoogleCreativeInventory() {
+  return {
+    groups: [
+      {
+        id: "7001",
+        name: "Imóveis em Santa Rosa",
+        status: "PAUSED",
+        assets: [],
+        ads: [
+          {
+            id: "8001",
+            status: "PAUSED",
+            delivery: "NOT_ELIGIBLE",
+            policy: "APPROVED",
+            headlines: ["Imóveis em Santa Rosa", "Agende sua visita"],
+            descriptions: ["Veja as opções residenciais."],
+            landscape: [],
+            square: [],
+            impressions: "60",
+            clicks: "12",
+            conversions: "2",
+            spend: "14.20",
+          },
+        ],
+      },
+    ],
+    images: [],
+    brand: [],
+    financial: true,
+  };
 }

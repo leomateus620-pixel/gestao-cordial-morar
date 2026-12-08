@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { MapPin, Search, X } from "lucide-react";
+import { Film, Globe2, LayoutGrid, MapPin, Search, Smartphone, X } from "lucide-react";
+import { StudioCard, StudioChoice } from "./CampaignStudio";
 import { Button } from "@/components/ui/button";
 import type { MetaAdDraftInput } from "@/lib/ads/drafts.model";
 import { availableMetaPlacements, metaPlacementLabels } from "@/lib/ads/drafts.model";
@@ -36,31 +37,30 @@ export function MetaTargetingFields({
   );
   const selected = payload.placements ?? [options[0]];
   return (
-    <div className="grid gap-4 rounded-xl border bg-card/80 p-4">
-      <fieldset className="space-y-3">
-        <legend className="font-semibold">Localização no Brasil</legend>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="radio"
-            checked={!regional}
-            onChange={() => {
+    <div className="grid gap-3">
+      <StudioCard title="Localização no Brasil" icon={MapPin}>
+        <div className="studio-field-grid">
+          <StudioChoice
+            label="Brasil inteiro"
+            icon={Globe2}
+            selected={!regional}
+            onClick={() => {
               setRegional(false);
               onChange({ regions: undefined });
             }}
           />
-          Brasil inteiro
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="radio"
-            checked={regional}
-            onChange={() => {
-              setRegional(true);
-              onChange({ regions: [] });
+          <StudioChoice
+            label="Regiões e estados"
+            icon={MapPin}
+            selected={regional}
+            onClick={() => {
+              if (!regional) {
+                setRegional(true);
+                onChange({ regions: [] });
+              }
             }}
-          />{" "}
-          Regiões e estados
-        </label>
+          />
+        </div>
         {regional && (
           <>
             <div className="flex flex-wrap items-end gap-2">
@@ -142,30 +142,43 @@ export function MetaTargetingFields({
             )}
           </>
         )}
-      </fieldset>
-      <fieldset className="grid gap-1 sm:grid-cols-2">
-        <legend className="mb-2 font-semibold">Posicionamentos</legend>
-        {options.map((key) => (
-          <label key={key} className="flex min-h-10 items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={selected.includes(key)}
-              disabled={
-                (key.startsWith("instagram_") && !canInstagram) ||
-                (selected.length === 1 && selected.includes(key))
-              }
-              onChange={(event) =>
-                onChange({
-                  placements: event.target.checked
-                    ? [...selected, key]
-                    : selected.filter((item) => item !== key),
-                })
-              }
-            />
-            {metaPlacementLabels[key]}
-          </label>
-        ))}
-      </fieldset>
+      </StudioCard>
+      <StudioCard title="Posicionamentos" icon={LayoutGrid}>
+        {(["facebook", "instagram"] as const).map((platform) => {
+          const placements = options.filter((key) => key.startsWith(platform));
+          if (!placements.length) return null;
+          return (
+            <fieldset key={platform} className="studio-field-grid">
+              <legend className="mb-2 text-sm font-semibold">
+                {platform === "facebook" ? "Facebook" : "Instagram"}
+              </legend>
+              {placements.map((key) => {
+                const enabled = selected.includes(key);
+                const unavailable = platform === "instagram" && !canInstagram;
+                return (
+                  <StudioChoice
+                    key={key}
+                    label={metaPlacementLabels[key]}
+                    detail={unavailable ? "Requer perfil vinculado" : undefined}
+                    icon={
+                      key.endsWith("story") ? Smartphone : key.endsWith("reels") ? Film : LayoutGrid
+                    }
+                    selected={enabled}
+                    disabled={unavailable || (enabled && selected.length === 1)}
+                    onClick={() =>
+                      onChange({
+                        placements: enabled
+                          ? selected.filter((item) => item !== key)
+                          : [...selected, key],
+                      })
+                    }
+                  />
+                );
+              })}
+            </fieldset>
+          );
+        })}
+      </StudioCard>
     </div>
   );
 }

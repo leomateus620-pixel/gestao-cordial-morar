@@ -51,9 +51,11 @@ export function GoogleSelect({
 export function GoogleDataInfo({
   data,
   isRefreshing = false,
+  showScope = false,
 }: {
   data: GoogleMarketingOverview;
   isRefreshing?: boolean;
+  showScope?: boolean;
 }) {
   let collected = "Não disponível";
   if (data.lastCollectedAt && Number.isFinite(Date.parse(data.lastCollectedAt))) {
@@ -66,7 +68,21 @@ export function GoogleDataInfo({
     }
   }
   return (
-    <div className="gads-data-bar">
+    <div className={showScope ? "gads-data-bar gads-scope-bar" : "gads-data-bar"}>
+      {showScope && (
+        <div className="gads-scope-summary">
+          <strong>
+            {data.accountName ||
+              (data.scope.accountId ? `Conta ${data.scope.accountId}` : "Todas as contas")}
+          </strong>
+          <span>{data.total === 1 ? "1 campanha" : `${data.total} campanhas`}</span>
+          {data.activeCampaigns !== undefined && (
+            <span>
+              {data.activeCampaigns} {data.activeCampaigns === 1 ? "ativa" : "ativas"}
+            </span>
+          )}
+        </div>
+      )}
       <div className="gads-data-status">
         <span className="gads-coverage" data-coverage={data.coverage}>
           {data.coverage === "complete" ? (
@@ -130,9 +146,7 @@ export function GoogleDataInfo({
             </div>
           </dl>
           <p>
-            Datas sem coleta mantêm lacunas. Agrupamentos incompletos não são somados. O dia atual
-            está em andamento. A comparação com o período anterior e o status nativo Google ainda
-            não foram comprovados.
+            Os indicadores usam o período selecionado. O dia atual pode receber novas observações.
           </p>
         </PopoverContent>
       </Popover>

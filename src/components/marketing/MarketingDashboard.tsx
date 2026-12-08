@@ -23,6 +23,7 @@ import { CampaignCreateDrawer } from "@/components/marketing/CampaignCreateDrawe
 import { CampaignDetailsDrawer } from "@/components/marketing/CampaignDetailsDrawer";
 import { MarketingEmptyState } from "@/components/marketing/MarketingEmptyState";
 import { MarketingSkeleton } from "@/components/marketing/MarketingSkeleton";
+import { GoogleAdWorkspace } from "./GoogleAdWorkspace";
 import { GoogleMarketingSection } from "@/components/marketing/GoogleMarketingSection";
 import {
   CampaignTable,
@@ -191,6 +192,12 @@ export function MarketingDashboard({
       actions.can("create_draft", brand) &&
       actions.can("read_ad_budget", brand),
   );
+  const canCreateGoogle = (["cordial", "morar"] as const).some(
+    (brand) =>
+      (agency === "todas" || agency === brand) && actions.can("google_manage_campaigns", brand),
+  );
+  const [googleWizardOpen, setGoogleWizardOpen] = useState(false);
+  const googleWizardButton = useRef<HTMLButtonElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [contextToolbarTarget, setContextToolbarTarget] = useState<HTMLDivElement | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -498,6 +505,17 @@ export function MarketingDashboard({
                     {agency === "morar" ? "Criar campanha na Meta" : "Criar anúncio na Meta"}
                   </Button>
                 )}{" "}
+              {(tab === "overview" || tab === "campaigns") &&
+                canCreateGoogle &&
+                (filters.platform === "google" || (!filters.platform && tab === "campaigns")) && (
+                  <Button
+                    ref={googleWizardButton}
+                    className="h-11 rounded-xl sm:h-10"
+                    onClick={() => setGoogleWizardOpen(true)}
+                  >
+                    <Plus className="size-4" /> Criar campanha no Google Ads
+                  </Button>
+                )}
               <div className="absolute right-3 top-3 ml-auto flex shrink-0 items-center gap-1 sm:static">
                 {tab !== "wallet" && (
                   <Button
@@ -639,6 +657,26 @@ export function MarketingDashboard({
             </p>
           )}
         </header>
+        {googleWizardOpen && canCreateGoogle && (
+          <GoogleAdWorkspace
+            agency={agency}
+            accountId={filters.platform === "google" ? filters.accountId : undefined}
+            onClose={() => {
+              setGoogleWizardOpen(false);
+              requestAnimationFrame(() => googleWizardButton.current?.focus());
+            }}
+            onLinked={(id) =>
+              change({
+                platform: "google",
+                area: "campaigns",
+                googleCampaignId: id,
+                status: "",
+                search: "",
+                page: 1,
+              })
+            }
+          />
+        )}
         <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
           <SheetContent
             className="w-full max-w-sm overflow-y-auto bg-card"
