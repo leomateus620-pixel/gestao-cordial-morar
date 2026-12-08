@@ -6,12 +6,11 @@ import { AtendimentoConvertSaleCard } from "./AtendimentoConvertSaleCard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
-  ArrowRight,
+  AlertCircle,
   BriefcaseBusiness,
   Building2,
   CalendarCheck2,
   CalendarClock,
-  Clock3,
   Edit3,
   ExternalLink,
   FilePenLine,
@@ -20,14 +19,13 @@ import {
   MessageCircle,
   MessageSquare,
   MoreHorizontal,
+  PauseCircle,
   Phone,
+  PlayCircle,
   Send,
-  User,
   UserCheck,
   UserRoundCog,
   X,
-  PauseCircle,
-  PlayCircle,
   XCircle,
 } from "lucide-react";
 import {
@@ -61,16 +59,20 @@ import {
 } from "@/lib/attendances/attendances.functions";
 import { markAttendanceFirstOpened } from "@/lib/attendances/assignments.functions";
 import {
+  formatAttendanceNextCommitment,
+  formatEffectiveAttendanceStatus,
+  shouldShowVisitStatus,
+} from "@/lib/atendimentos/commitment";
+import {
   ACTIVE_PIPELINE_STAGES,
   WAITING_PIPELINE_STAGE,
+  attendanceEventLabel,
   atendimentoDormitoriosLabel,
   atendimentoFinalidadeLabel,
-  atendimentoImobiliariaLabel,
   atendimentoFonteProspeccaoLabel,
+  atendimentoImobiliariaLabel,
   atendimentoOrigemLabel,
   atendimentoPrioridadeLabel,
-  atendimentoProximoPassoLabel,
-  atendimentoStatusLabel,
   atendimentoTipoImovelLabel,
   pipelineStageLabel,
   type Atendimento,
@@ -83,7 +85,6 @@ import {
   formatDateTime,
   formatExactDateTime,
   getPipelineContext,
-  isAtendimentoOverdue,
   whatsappHref,
 } from "@/services/atendimentos";
 import { ATTENDANCES_QUERY_KEY, attendanceHistoryQueryKey } from "@/hooks/useAttendances";
@@ -158,14 +159,11 @@ export function AtendimentoDetailDrawer({
   }, [open]);
 
   // Canonical first-open trigger: fires only when the detail is actually
-  // opened AND real attendance data is available. The backend RPC is idempotent
-  // and only closes the timer when auth.uid() === assigned broker; admins,
-  // secretaries, and non-assigned users are safely no-ops.
+  // opened AND real attendance data is available.
   const firstOpenSentRef = useRef<string | null>(null);
   const attendanceIdForOpen = atendimento?.id ?? null;
   const userIdForOpen = session?.id;
   useEffect(() => {
-    // Consulta-only profiles never change the team's first-open metrics.
     if (readOnly || !open || !attendanceIdForOpen || !userIdForOpen) return;
     const firstOpenKey = `${userIdForOpen}:${attendanceIdForOpen}`;
     if (firstOpenSentRef.current === firstOpenKey) return;
@@ -179,14 +177,15 @@ export function AtendimentoDetailDrawer({
         qc.invalidateQueries({ queryKey: ["corretores-response-metrics"] });
       })
       .catch(() => {
-        // Keep the timer active if the mutation fails
         if (firstOpenSentRef.current === firstOpenKey) firstOpenSentRef.current = null;
       });
   }, [readOnly, open, attendanceIdForOpen, userIdForOpen, qc]);
 
   if (!atendimento) return null;
   const pipeline = getPipelineContext(atendimento);
-  const overdue = isAtendimentoOverdue(atendimento);
+  const commitment = formatAttendanceNextCommitment(atendimento);
+  const effectiveStatus = formatEffectiveAttendanceStatus(atendimento);
+  const showVisit = shouldShowVisitStatus(atendimento);
   const whatsapp = whatsappHref(atendimento.telefone);
   const converted = atendimento.convertidoEmCliente || Boolean(atendimento.clienteConvertidoId);
 
@@ -195,7 +194,6 @@ export function AtendimentoDetailDrawer({
     setStagePending(true);
     try {
       await onStageChange(atendimento!.id, stage);
-      if (stage !== "visita") toast.success(`Atendimento movido para ${pipelineStageLabel(stage)}.`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Erro ao mudar etapa.");
     } finally {
@@ -210,30 +208,41 @@ export function AtendimentoDetailDrawer({
           onCloseAutoFocus={onCloseAutoFocus}
           side="right"
           closeLabel="Fechar"
-          className="h-[100dvh] w-screen max-w-none overflow-hidden border-l border-stone-900/12 bg-[#f7f2ea] p-0 shadow-2xl data-[state=closed]:duration-200 data-[state=open]:duration-200 sm:w-[min(94vw,920px)] sm:max-w-[920px] [&>button]:hidden"
+          className="attendance-workspace h-[100dvh] w-screen max-w-none overflow-hidden border-l border-[var(--att-border)] bg-[var(--att-bg)] p-0 shadow-2xl data-[state=closed]:duration-200 data-[state=open]:duration-200 motion-reduce:data-[state=closed]:duration-0 motion-reduce:data-[state=open]:duration-0 sm:w-[min(94vw,880px)] sm:max-w-[880px] [&>button]:hidden"
         >
           <div className="flex h-full min-h-0 flex-col">
-            <SheetHeader className="relative z-20 shrink-0 border-b border-stone-900/10 bg-[#fffdf9]/96 px-4 py-3 text-left backdrop-blur-xl sm:px-6 sm:py-4">
+            {/* Cabeçalho fixo com nome, contato rápido e fechamento sempre alcançável */}
+            <SheetHeader className="relative z-20 shrink-0 border-b border-[var(--att-border)] bg-[var(--att-surface-elevated)] px-4 py-3 text-left sm:px-6 sm:py-4">
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-[9px] font-extrabold uppercase tracking-[0.18em] text-teal-800/70">
-                      CRM · Atendimento
-                    </p>
                     <span
                       className={cn(
-                        "rounded-full border px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.08em]",
+                        "inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-xs font-semibold",
                         pipelineStageUi[atendimento.pipelineStage].badge,
                       )}
                     >
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "size-1.5 rounded-full",
+                          pipelineStageUi[atendimento.pipelineStage].dot,
+                        )}
+                      />
                       {pipelineStageLabel(atendimento.pipelineStage)}
                     </span>
+                    <span className="text-xs font-medium text-[var(--att-ink-secondary)]">
+                      {effectiveStatus}
+                    </span>
                   </div>
-                  <SheetTitle id="attendance-detail-title" tabIndex={-1} className="mt-1 line-clamp-2 text-xl font-extrabold leading-6 tracking-[-0.02em] text-stone-950 sm:text-2xl sm:leading-7">
+                  <SheetTitle
+                    id="attendance-detail-title"
+                    tabIndex={-1}
+                    className="mt-1.5 line-clamp-2 font-display text-xl font-semibold leading-6 tracking-tight text-[var(--att-ink)] outline-none sm:text-2xl sm:leading-7 [overflow-wrap:anywhere]"
+                  >
                     {atendimento.clienteNome}
                   </SheetTitle>
-                  <SheetDescription className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-medium text-stone-600">
-                    <span>{atendimentoStatusLabel(atendimento.status)}</span>
+                  <SheetDescription className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-[var(--att-ink-secondary)]">
                     <span>{atendimentoFinalidadeLabel(atendimento.finalidade)}</span>
                     <span>{atendimento.corretorNome ?? "Corretor a definir"}</span>
                     <span>Criado em {formatDate(atendimento.criadoEm)}</span>
@@ -244,369 +253,369 @@ export function AtendimentoDetailDrawer({
                     <button
                       type="button"
                       onClick={() => onEdit(atendimento)}
-                      className="hidden min-h-10 items-center gap-1.5 rounded-xl border border-stone-900/12 bg-white px-3 text-xs font-bold text-stone-800 transition duration-200 hover:bg-stone-50 sm:inline-flex"
+                      className="hidden min-h-10 items-center gap-1.5 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface)] px-3 text-xs font-semibold text-[var(--att-ink)] transition-colors duration-150 hover:border-[var(--att-primary)] hover:text-[var(--att-primary)] sm:inline-flex"
                     >
-                      <Edit3 className="size-3.5" />
+                      <Edit3 className="size-3.5" aria-hidden="true" />
                       Editar atendimento
                     </button>
                   )}
                   <SheetClose asChild>
                     <button
                       type="button"
-                      className="grid size-10 place-items-center rounded-xl border border-stone-900/10 bg-stone-100 text-stone-600 transition duration-200 hover:bg-stone-200 hover:text-stone-950"
+                      className="grid size-10 place-items-center rounded-xl border border-[var(--att-border)] bg-[var(--att-surface)] text-[var(--att-ink)] transition-colors duration-150 hover:border-[var(--att-border-strong)] hover:bg-[var(--att-surface-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--att-primary)]"
                       aria-label="Fechar atendimento"
                     >
-                      <X className="size-4" />
+                      <X className="size-4" aria-hidden="true" />
                     </button>
                   </SheetClose>
                 </div>
+              </div>
+
+              {/* Barra de contato no topo */}
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--att-border)]/75 pt-2.5 text-xs">
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--att-surface)] px-2.5 py-1.5 font-semibold text-[var(--att-ink)]">
+                  <Phone className="size-3.5 text-[var(--att-ink-secondary)]" aria-hidden="true" />
+                  {atendimento.telefone || "Telefone não informado"}
+                </span>
+                {atendimento.email ? (
+                  <span className="inline-flex min-w-0 items-center gap-1.5 rounded-lg bg-[var(--att-surface)] px-2.5 py-1.5 font-medium text-[var(--att-ink-secondary)]">
+                    <Mail className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{atendimento.email}</span>
+                  </span>
+                ) : null}
+                <span className="text-[var(--att-ink-secondary)]">
+                  Preferência: {contactPreferenceLabel(atendimento.contatoPreferencial)}
+                </span>
+                {whatsapp ? (
+                  <a
+                    href={whatsapp}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Falar com ${atendimento.clienteNome} no WhatsApp`}
+                    className="ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-[#1f6e49] px-3.5 text-xs font-semibold text-white transition-colors duration-150 hover:bg-[#175538] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--att-primary)]"
+                  >
+                    <MessageCircle className="size-3.5" aria-hidden="true" />
+                    Falar no WhatsApp
+                    <ExternalLink className="size-3 opacity-80" aria-hidden="true" />
+                  </a>
+                ) : (
+                  <span className="ml-auto rounded-lg border border-[var(--att-border)] bg-[var(--att-surface-subtle)] px-2.5 py-1.5 text-xs font-medium text-[var(--att-ink-secondary)]">
+                    WhatsApp indisponível: telefone ausente ou inválido
+                  </span>
+                )}
               </div>
             </SheetHeader>
 
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-5">
               <div className="space-y-4">
-                <StageProgress
-                  atendimento={atendimento}
-                  pending={stagePending || readOnly}
-                  onPick={(stage) => {
-                    if (readOnly) return;
-                    if (
-                      stage === "fechamento" &&
-                      canManageTerminalState &&
-                      atendimento.pipelineStage !== "fechamento"
-                    ) {
-                      setConfirmAction("close");
-                      return;
-                    }
-                    void changeStage(stage);
-                  }}
-                />
-                <AtendimentoVisitStatus
-                  atendimento={atendimento}
-                  onSchedule={() => void onStageChange(atendimento.id, "visita")}
-                />
-
-                <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
-                  <div className="space-y-4">
-                    <SectionCard
-                      eyebrow="Resumo comercial"
-                      title="Próxima decisão"
-                      icon={BriefcaseBusiness}
-                    >
-                      <div
-                        className={cn(
-                          "rounded-2xl border p-3",
-                          overdue
-                            ? "border-rose-700/20 bg-rose-50"
-                            : "border-teal-800/12 bg-teal-950/[0.035]",
-                        )}
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <p
-                              className={cn(
-                                "text-[9px] font-extrabold uppercase tracking-[0.12em]",
-                                overdue ? "text-rose-700" : "text-teal-900/60",
-                              )}
-                            >
-                              {overdue ? "Retorno atrasado" : "Próxima ação"}
-                            </p>
-                            <p className="mt-1 text-sm font-extrabold text-stone-900">
-                              {atendimentoProximoPassoLabel(atendimento.proximoPasso)}
-                            </p>
-                          </div>
-                          <p className="text-right text-xs font-bold text-stone-700">
-                            {formatDateTime(atendimento.proximoRetorno)}
-                          </p>
-                        </div>
-                      </div>
-                      <dl className="mt-3 grid grid-cols-2 gap-2">
-                        <DataPoint label="Prioridade">
-                          {atendimentoPrioridadeLabel(atendimento.prioridade)}
-                        </DataPoint>
-                        <DataPoint label="Origem">
-                          {atendimentoOrigemLabel(atendimento.origem)}
-                        </DataPoint>
-                        <DataPoint label="Imobiliária">
-                          {atendimentoImobiliariaLabel(atendimento.imobiliaria)}
-                        </DataPoint>
-                        <DataPoint label="Fonte de prospecção">
-                          {atendimentoFonteProspeccaoLabel(atendimento.fonteProspeccao)}
-                        </DataPoint>
-                        <DataPoint label="Última transição">
-                          {pipeline.transitionAt
-                            ? formatDateTime(pipeline.transitionAt)
-                            : "Ainda não registrada"}
-                        </DataPoint>
-                      </dl>
-                      {pipeline.transitionActor ? (
-                        <p className="mt-2 px-1 text-[10px] font-medium text-stone-500">
-                          Movimento feito por {pipeline.transitionActor}
-                          {pipeline.transitionSource
-                            ? ` · origem ${sourceLabel(pipeline.transitionSource)}`
-                            : ""}
-                        </p>
-                      ) : null}
-                    </SectionCard>
-
-                    <SectionCard eyebrow="Cliente" title="Contato" icon={User}>
-                      <div className="grid gap-2 sm:grid-cols-2">
-                        <ContactLine icon={Phone} label="Telefone">
-                          {atendimento.telefone || "Não informado"}
-                        </ContactLine>
-                        <ContactLine icon={Mail} label="E-mail">
-                          <span className="break-all">{atendimento.email ?? "Não informado"}</span>
-                        </ContactLine>
-                      </div>
-                      {whatsapp ? (
-                        <a
-                          href={whatsapp}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Falar com ${atendimento.clienteNome} no WhatsApp`}
-                          className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-extrabold text-white shadow-[0_10px_24px_-14px_rgba(21,128,61,0.9)] transition duration-200 hover:bg-emerald-800 active:scale-[0.99]"
-                        >
-                          <MessageCircle className="size-4" />
-                          Falar no WhatsApp
-                          <ExternalLink className="size-3.5 opacity-70" />
-                        </a>
-                      ) : (
-                        <p className="mt-3 rounded-xl border border-stone-300 bg-stone-100 px-3 py-2.5 text-center text-xs font-semibold text-stone-500">
-                          WhatsApp indisponível: telefone inválido.
-                        </p>
-                      )}
-                      <p className="mt-2 text-[10px] text-stone-500">
-                        Preferência: {contactPreferenceLabel(atendimento.contatoPreferencial)}
-                      </p>
-                    </SectionCard>
-
-                    <SectionCard eyebrow="Demanda" title="Interesse comercial" icon={Building2}>
-                      <dl className="grid grid-cols-2 gap-2">
-                        <DataPoint label="Finalidade">
-                          {atendimentoFinalidadeLabel(atendimento.finalidade)}
-                        </DataPoint>
-                        <DataPoint label="Tipo">
-                          {atendimentoTipoImovelLabel(atendimento.tipoImovel)}
-                        </DataPoint>
-                        <DataPoint label="Dormitórios">
-                          {atendimentoDormitoriosLabel(atendimento.dormitorios)}
-                        </DataPoint>
-                        <DataPoint label="Bairro / região">
-                          {atendimento.bairroInteresse ?? "A definir"}
-                        </DataPoint>
-                        <DataPoint label="Orçamento" wide>
-                          {formatAtendimentoBudget(atendimento)}
-                        </DataPoint>
-                      </dl>
-
-                      {!readOnly && (
-                        <SavedAttendanceProperties id={atendimento.id} version={atendimento.atualizadoEm} />
-                      )}
-
-                      {atendimento.interesseDescricao ? (
-                        <div className="mt-3">
-                          <p className="text-[9px] font-extrabold uppercase tracking-[0.12em] text-stone-500">
-                            Descrição do interesse
-                          </p>
-                          <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-stone-700">
-                            {atendimento.interesseDescricao}
-                          </p>
-                        </div>
-                      ) : null}
-                      {atendimento.observacoes ? (
-                        <div className="mt-3 border-t border-stone-900/8 pt-3">
-                          <p className="text-[9px] font-extrabold uppercase tracking-[0.12em] text-stone-500">
-                            Observações internas
-                          </p>
-                          <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-stone-700">
-                            {atendimento.observacoes}
-                          </p>
-                        </div>
-                      ) : null}
-                    </SectionCard>
-                  </div>
-
-                  <div className="space-y-4 md:sticky md:top-0">
-                    {readOnly ? (
-                      <p className="rounded-2xl border border-stone-900/10 bg-stone-50 px-3 py-2.5 text-xs font-semibold text-stone-600">
-                        Somente consulta: este perfil não cadastra nem altera atendimentos.
-                      </p>
-                    ) : (
-                      <>
-                        <SectionCard
-                          eyebrow="Operação"
-                          title="Ações do atendimento"
-                          icon={MoreHorizontal}
-                        >
-                          <div className="grid grid-cols-2 gap-2">
-                            <ActionButton icon={Edit3} onClick={() => onEdit(atendimento)}>
-                              Editar atendimento
-                            </ActionButton>
-                            {canAssignBroker ? (
-                              <ActionButton
-                                icon={UserRoundCog}
-                                onClick={() => setActiveKind("vincular-corretor")}
-                              >
-                                Atribuir corretor
-                              </ActionButton>
-                            ) : null}
-                            <ActionButton
-                              icon={CalendarClock}
-                              onClick={() => setActiveKind("criar-retorno")}
-                            >
-                              Agendar retorno
-                            </ActionButton>
-                            <ActionButton
-                              icon={CalendarCheck2}
-                              onClick={() => void onStageChange(atendimento.id, "visita")}
-                            >
-                              Criar visita
-                            </ActionButton>
-                            <ActionButton
-                              icon={FilePenLine}
-                              onClick={() => void onRegisterProposal(atendimento)}
-                            >
-                              Registrar proposta
-                            </ActionButton>
-                            <ActionButton
-                              icon={UserCheck}
-                              disabled={converted}
-                              onClick={() => void onConvert(atendimento.id)}
-                            >
-                              {converted ? "Cliente vinculado" : "Vincular a cliente"}
-                            </ActionButton>
-                          </div>
-                          <div className="mt-3 border-t border-stone-900/8 pt-3">
-                            <p className="mb-2 text-[9px] font-extrabold uppercase tracking-[0.12em] text-amber-700">
-                              Fila de espera
-                            </p>
-                            {atendimento.pipelineStage === WAITING_PIPELINE_STAGE ? (
-                              <button
-                                type="button"
-                                disabled={stagePending}
-                                onClick={() => void changeStage("primeiro_contato")}
-                                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-teal-700/45 bg-teal-50 px-3 text-[11px] font-extrabold text-teal-900 transition duration-200 hover:border-teal-700 hover:bg-teal-100 active:scale-[0.99] disabled:opacity-60"
-                              >
-                                <PlayCircle className="size-4 shrink-0" />
-                                Retomar atendimento
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={stagePending}
-                                onClick={() => void changeStage(WAITING_PIPELINE_STAGE)}
-                                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-amber-600/45 bg-amber-50 px-3 text-[11px] font-extrabold text-amber-900 transition duration-200 hover:border-amber-600 hover:bg-amber-100 active:scale-[0.99] disabled:opacity-60"
-                              >
-                                <PauseCircle className="size-4 shrink-0" />
-                                Colocar em espera
-                              </button>
-                            )}
-                            <p className="mt-1.5 text-[10px] leading-4 text-stone-500">
-                              Atendimentos em espera saem do funil e ficam no card “Fila de espera”.
-                            </p>
-                          </div>
-
-                          {canManageTerminalState ? (
-                            <div className="mt-3 border-t border-stone-900/8 pt-3">
-                              <p className="mb-2 text-[9px] font-extrabold uppercase tracking-[0.12em] text-rose-700/80">
-                                Marcar como perdido
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() => setActiveKind("motivo-perda")}
-                                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-rose-600/45 bg-rose-50 px-3 text-[11px] font-extrabold text-rose-800 transition duration-200 hover:border-rose-600 hover:bg-rose-100 hover:text-rose-900 active:scale-[0.99]"
-                              >
-                                <XCircle className="size-4 shrink-0" />
-                                Perdido
-                              </button>
-                              <p className="mt-1.5 text-[10px] leading-4 text-stone-500">
-                                Para encerrar como ganho, use a etapa “Fechamento” em Progresso do
-                                atendimento.
-                              </p>
-                            </div>
-                          ) : null}
-                        </SectionCard>
-
-                        <SectionCard eyebrow="Registro" title="Nova nota" icon={MessageSquare}>
-                          <textarea
-                            value={note}
-                            onChange={(event) => setNote(event.target.value)}
-                            rows={3}
-                            placeholder="Registre uma observação, follow-up ou contexto..."
-                            className="min-h-24 w-full resize-y rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm leading-5 text-stone-900 outline-none transition focus:border-teal-700 focus:ring-2 focus:ring-teal-700/15"
-                          />
-                          <button
-                            type="button"
-                            disabled={!note.trim() || noteMutation.isPending}
-                            onClick={() => noteMutation.mutate(note.trim())}
-                            className="mt-2 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-teal-800 px-3 text-xs font-extrabold text-white transition duration-200 hover:bg-teal-900 disabled:opacity-45"
-                          >
-                            <Send className="size-3.5" />
-                            {noteMutation.isPending ? "Registrando..." : "Adicionar ao histórico"}
-                          </button>
-                        </SectionCard>
-
-                        <AtendimentoConvertSaleCard atendimento={atendimento} />
-                      </>
+                {/* 1. Próxima decisão logo abaixo do topo */}
+                <SectionCard eyebrow="Compromisso" title="Próxima decisão" icon={BriefcaseBusiness}>
+                  <div
+                    className={cn(
+                      "flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3",
+                      commitment.urgency === "overdue"
+                        ? "border-[var(--att-danger-border)] bg-[var(--att-danger-bg)] text-[var(--att-danger)]"
+                        : commitment.urgency === "today"
+                          ? "border-[var(--att-primary)]/25 bg-[var(--att-primary-soft)] text-[var(--att-primary)]"
+                          : "border-[var(--att-border)] bg-[var(--att-surface)] text-[var(--att-ink)]",
                     )}
-
-                    {atendimento.historicoInicial?.trim() ? (
-                      <section
-                        aria-labelledby="initial-history-title"
-                        className="rounded-2xl border border-stone-900/10 bg-white px-3 py-3"
-                      >
-                        <p className="text-[9px] font-extrabold uppercase tracking-[0.15em] text-teal-800/60">
-                          Histórico inicial
+                  >
+                    <div className="flex min-w-0 items-start gap-2.5">
+                      {commitment.urgency === "overdue" ? (
+                        <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <CalendarClock
+                          className="mt-0.5 size-4 shrink-0 opacity-80"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold uppercase tracking-wider opacity-85">
+                          {commitment.urgency === "overdue"
+                            ? "Retorno atrasado"
+                            : commitment.urgency === "today"
+                              ? "Retorno hoje"
+                              : "Próxima ação"}
                         </p>
-                        <h3
-                          id="initial-history-title"
-                          className="mt-0.5 text-sm font-extrabold text-stone-900"
-                        >
-                          Conversa do primeiro contato
-                        </h3>
-                        <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-5 text-stone-700">
-                          {atendimento.historicoInicial}
+                        <p className="mt-0.5 text-sm font-semibold tabular-nums">
+                          {commitment.primaryText}
                         </p>
-                      </section>
-                    ) : null}
-
-                    <section aria-labelledby="history-title">
-                      <div className="mb-2 flex items-center justify-between gap-2 px-1">
-                        <div>
-                          <p className="text-[9px] font-extrabold uppercase tracking-[0.15em] text-teal-800/60">
-                            Auditoria
-                          </p>
-                          <h3
-                            id="history-title"
-                            className="mt-0.5 flex items-center gap-2 text-sm font-extrabold text-stone-900"
-                          >
-                            <History className="size-4" />
-                            Histórico estruturado
-                          </h3>
-                        </div>
-                        <span className="rounded-full border border-stone-900/10 bg-white px-2 py-1 text-[10px] font-extrabold text-stone-600">
-                          {historyQuery.data?.length ?? 0}
-                        </span>
                       </div>
-                      <HistoryTimeline
-                        events={historyQuery.data ?? []}
-                        isLoading={historyQuery.isLoading}
-                        isError={historyQuery.isError}
-                      />
-                    </section>
+                    </div>
+                    {!readOnly ? (
+                      <button
+                        type="button"
+                        onClick={() => setActiveKind("criar-retorno")}
+                        className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface-elevated)] px-3 text-xs font-semibold text-[var(--att-ink)] transition-colors duration-150 hover:border-[var(--att-primary)] hover:text-[var(--att-primary)]"
+                      >
+                        <CalendarClock className="size-3.5" aria-hidden="true" />
+                        {commitment.needsAction ? "Definir retorno" : "Reagendar retorno"}
+                      </button>
+                    ) : null}
                   </div>
-                </div>
+
+                  {showVisit ? (
+                    <div className="mt-3">
+                      <AtendimentoVisitStatus
+                        atendimento={atendimento}
+                        onSchedule={() => void onStageChange(atendimento.id, "visita")}
+                      />
+                    </div>
+                  ) : null}
+
+                  <StageProgress
+                    atendimento={atendimento}
+                    pending={stagePending || readOnly}
+                    onPick={(stage) => {
+                      if (readOnly) return;
+                      if (
+                        stage === "fechamento" &&
+                        canManageTerminalState &&
+                        atendimento.pipelineStage !== "fechamento"
+                      ) {
+                        setConfirmAction("close");
+                        return;
+                      }
+                      void changeStage(stage);
+                    }}
+                  />
+
+                  <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    <DataPoint label="Prioridade">
+                      {atendimentoPrioridadeLabel(atendimento.prioridade)}
+                    </DataPoint>
+                    <DataPoint label="Origem">
+                      {atendimentoOrigemLabel(atendimento.origem)}
+                    </DataPoint>
+                    <DataPoint label="Imobiliária">
+                      {atendimentoImobiliariaLabel(atendimento.imobiliaria)}
+                    </DataPoint>
+                    <DataPoint label="Fonte de prospecção">
+                      {atendimentoFonteProspeccaoLabel(atendimento.fonteProspeccao)}
+                    </DataPoint>
+                    <DataPoint label="Última transição" wide>
+                      {pipeline.transitionAt
+                        ? formatDateTime(pipeline.transitionAt)
+                        : "Ainda não registrada"}
+                      {pipeline.transitionActor ? ` · ${pipeline.transitionActor}` : ""}
+                      {pipeline.transitionSource
+                        ? ` (${sourceLabel(pipeline.transitionSource)})`
+                        : ""}
+                    </DataPoint>
+                  </dl>
+                </SectionCard>
+
+                {/* 2. Ações operacionais (respeitando perfil readOnly) */}
+                {readOnly ? (
+                  <p className="rounded-xl border border-[var(--att-border)] bg-[var(--att-surface)] px-3.5 py-2.5 text-xs font-semibold text-[var(--att-ink-secondary)]">
+                    Somente consulta: este perfil não cadastra nem altera atendimentos.
+                  </p>
+                ) : (
+                  <SectionCard
+                    eyebrow="Operação"
+                    title="Ações do atendimento"
+                    icon={MoreHorizontal}
+                  >
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      <ActionButton icon={Edit3} onClick={() => onEdit(atendimento)}>
+                        Editar atendimento
+                      </ActionButton>
+                      {canAssignBroker ? (
+                        <ActionButton
+                          icon={UserRoundCog}
+                          onClick={() => setActiveKind("vincular-corretor")}
+                        >
+                          Atribuir corretor
+                        </ActionButton>
+                      ) : null}
+                      <ActionButton
+                        icon={CalendarClock}
+                        onClick={() => setActiveKind("criar-retorno")}
+                      >
+                        Agendar retorno
+                      </ActionButton>
+                      <ActionButton
+                        icon={CalendarCheck2}
+                        onClick={() => void onStageChange(atendimento.id, "visita")}
+                      >
+                        Criar visita
+                      </ActionButton>
+                      <ActionButton
+                        icon={FilePenLine}
+                        onClick={() => void onRegisterProposal(atendimento)}
+                      >
+                        Registrar proposta
+                      </ActionButton>
+                      <ActionButton
+                        icon={UserCheck}
+                        disabled={converted}
+                        onClick={() => void onConvert(atendimento.id)}
+                      >
+                        {converted ? "Cliente vinculado" : "Vincular a cliente"}
+                      </ActionButton>
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap gap-2 border-t border-[var(--att-border)]/75 pt-3">
+                      {atendimento.pipelineStage === WAITING_PIPELINE_STAGE ? (
+                        <button
+                          type="button"
+                          disabled={stagePending}
+                          onClick={() => void changeStage("primeiro_contato")}
+                          className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[var(--att-primary)]/40 bg-[var(--att-primary-soft)] px-3.5 text-xs font-semibold text-[var(--att-primary)] transition-colors duration-150 hover:brightness-98 disabled:opacity-60"
+                        >
+                          <PlayCircle className="size-4 shrink-0" aria-hidden="true" />
+                          Retomar atendimento
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={stagePending}
+                          onClick={() => void changeStage(WAITING_PIPELINE_STAGE)}
+                          className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface)] px-3.5 text-xs font-semibold text-[var(--att-ink)] transition-colors duration-150 hover:border-[var(--att-border-strong)] disabled:opacity-60"
+                        >
+                          <PauseCircle className="size-4 shrink-0" aria-hidden="true" />
+                          Colocar em espera
+                        </button>
+                      )}
+
+                      {canManageTerminalState ? (
+                        <button
+                          type="button"
+                          onClick={() => setActiveKind("motivo-perda")}
+                          className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[var(--att-danger-border)] bg-[var(--att-danger-bg)] px-3.5 text-xs font-semibold text-[var(--att-danger)] transition-colors duration-150 hover:brightness-98"
+                        >
+                          <XCircle className="size-4 shrink-0" aria-hidden="true" />
+                          Marcar como perdido
+                        </button>
+                      ) : null}
+                    </div>
+                  </SectionCard>
+                )}
+
+                {/* 3. Interesse comercial + Imóveis vinculados */}
+                <SectionCard eyebrow="Demanda" title="Interesse comercial" icon={Building2}>
+                  <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    <DataPoint label="Finalidade">
+                      {atendimentoFinalidadeLabel(atendimento.finalidade)}
+                    </DataPoint>
+                    <DataPoint label="Tipo">
+                      {atendimentoTipoImovelLabel(atendimento.tipoImovel)}
+                    </DataPoint>
+                    <DataPoint label="Dormitórios">
+                      {atendimentoDormitoriosLabel(atendimento.dormitorios)}
+                    </DataPoint>
+                    <DataPoint label="Bairro / região">
+                      {atendimento.bairroInteresse ?? "A definir"}
+                    </DataPoint>
+                    <DataPoint label="Orçamento" wide>
+                      {formatAtendimentoBudget(atendimento)}
+                    </DataPoint>
+                  </dl>
+
+                  {!readOnly && (
+                    <SavedAttendanceProperties
+                      id={atendimento.id}
+                      version={atendimento.atualizadoEm}
+                    />
+                  )}
+
+                  {atendimento.interesseDescricao ? (
+                    <div className="mt-3">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-[var(--att-ink-secondary)]">
+                        Descrição do interesse
+                      </p>
+                      <p className="mt-1 whitespace-pre-wrap text-sm leading-5 text-[var(--att-ink)]">
+                        {atendimento.interesseDescricao}
+                      </p>
+                    </div>
+                  ) : null}
+                  {atendimento.observacoes ? (
+                    <div className="mt-3 border-t border-[var(--att-border)]/75 pt-3">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-[var(--att-ink-secondary)]">
+                        Observações internas
+                      </p>
+                      <p className="mt-1 whitespace-pre-wrap text-sm leading-5 text-[var(--att-ink)]">
+                        {atendimento.observacoes}
+                      </p>
+                    </div>
+                  ) : null}
+                </SectionCard>
+
+                {!readOnly ? <AtendimentoConvertSaleCard atendimento={atendimento} /> : null}
+
+                {/* 4. Nova nota + Histórico inicial + Linha do tempo compartilhada */}
+                {!readOnly ? (
+                  <SectionCard eyebrow="Registro" title="Nova nota" icon={MessageSquare}>
+                    <textarea
+                      value={note}
+                      onChange={(event) => setNote(event.target.value)}
+                      rows={3}
+                      aria-label="Texto da nova nota no histórico"
+                      placeholder="Registre uma observação, follow-up ou contexto..."
+                      className="min-h-20 w-full resize-y rounded-xl border border-[var(--att-border)] bg-[var(--att-surface)] px-3 py-2 text-sm leading-5 text-[var(--att-ink)] outline-none transition focus:border-[var(--att-primary)] focus:ring-2 focus:ring-[var(--att-primary)]/20"
+                    />
+                    <button
+                      type="button"
+                      disabled={!note.trim() || noteMutation.isPending}
+                      onClick={() => noteMutation.mutate(note.trim())}
+                      className="mt-2 inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[var(--att-primary)] px-4 text-xs font-semibold text-white transition-colors duration-150 hover:bg-[var(--att-primary-hover)] disabled:opacity-45"
+                    >
+                      <Send className="size-3.5" aria-hidden="true" />
+                      {noteMutation.isPending ? "Registrando..." : "Adicionar ao histórico"}
+                    </button>
+                  </SectionCard>
+                ) : null}
+
+                {atendimento.historicoInicial?.trim() ? (
+                  <section
+                    aria-labelledby="initial-history-title"
+                    className="rounded-2xl border border-[var(--att-border)] bg-[var(--att-surface-elevated)] p-4"
+                  >
+                    <p className="text-xs font-semibold uppercase tracking-wider text-[var(--att-primary)]">
+                      Histórico inicial
+                    </p>
+                    <h3
+                      id="initial-history-title"
+                      className="mt-0.5 text-sm font-semibold text-[var(--att-ink)]"
+                    >
+                      Conversa do primeiro contato
+                    </h3>
+                    <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-5 text-[var(--att-ink)]">
+                      {atendimento.historicoInicial}
+                    </p>
+                  </section>
+                ) : null}
+
+                <section aria-labelledby="history-title">
+                  <div className="mb-2.5 flex items-center justify-between gap-2 px-0.5">
+                    <h3
+                      id="history-title"
+                      className="flex items-center gap-2 text-sm font-semibold text-[var(--att-ink)]"
+                    >
+                      <History className="size-4 text-[var(--att-primary)]" aria-hidden="true" />
+                      Histórico estruturado
+                    </h3>
+                    <span className="rounded-lg border border-[var(--att-border)] bg-[var(--att-surface-elevated)] px-2 py-0.5 font-display text-xs font-semibold tabular-nums text-[var(--att-ink-secondary)]">
+                      {historyQuery.data?.length ?? 0}
+                    </span>
+                  </div>
+                  <HistoryTimeline
+                    events={historyQuery.data ?? []}
+                    isLoading={historyQuery.isLoading}
+                    isError={historyQuery.isError}
+                  />
+                </section>
               </div>
             </div>
 
             {readOnly ? null : (
-              <div className="shrink-0 border-t border-stone-900/10 bg-[#fffdf9]/96 px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur-xl sm:hidden">
+              <div className="shrink-0 border-t border-[var(--att-border)] bg-[var(--att-surface-elevated)] px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:hidden">
                 <button
                   type="button"
                   onClick={() => onEdit(atendimento)}
-                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-teal-800 px-4 text-sm font-extrabold text-white"
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--att-primary)] px-4 text-sm font-semibold text-white"
                 >
-                  <Edit3 className="size-4" />
+                  <Edit3 className="size-4" aria-hidden="true" />
                   Editar atendimento
                 </button>
               </div>
@@ -632,19 +641,19 @@ export function AtendimentoDetailDrawer({
           if (!nextOpen) setConfirmAction(null);
         }}
       >
-        <AlertDialogContent className="w-[calc(100%-2rem)] max-w-md rounded-3xl border border-stone-900/10 bg-[#fffdf9] shadow-2xl">
+        <AlertDialogContent className="w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[var(--att-border)] bg-[var(--att-surface-elevated)] shadow-2xl">
           <AlertDialogHeader>
-            <AlertDialogTitle className="text-lg font-extrabold text-stone-950">
+            <AlertDialogTitle className="font-display text-lg font-semibold text-[var(--att-ink)]">
               Fechar atendimento?
             </AlertDialogTitle>
-            <AlertDialogDescription className="text-sm leading-6 text-stone-600">
+            <AlertDialogDescription className="text-sm leading-6 text-[var(--att-ink-secondary)]">
               O atendimento será movido para Fechamento e marcado como fechado.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="rounded-xl">Cancelar</AlertDialogCancel>
             <AlertDialogAction
-              className="rounded-xl bg-stone-900 text-white hover:bg-stone-800"
+              className="rounded-xl bg-[var(--att-primary)] text-white hover:bg-[var(--att-primary-hover)]"
               onClick={() => {
                 void onCloseAttendance(atendimento);
                 setConfirmAction(null);
@@ -680,19 +689,9 @@ function StageProgress({
   }, [atendimento.id, atendimento.pipelineStage]);
 
   return (
-    <section className="rounded-[1.4rem] border border-stone-900/10 bg-[#fffdf9] p-3 shadow-[0_12px_30px_-28px_rgba(31,41,55,0.8)]">
-      <div className="flex items-center justify-between gap-3 px-1">
-        <div>
-          <p className="text-[9px] font-extrabold uppercase tracking-[0.15em] text-teal-800/60">
-            Continuidade
-          </p>
-          <h2 className="mt-0.5 text-sm font-extrabold text-stone-900">Progresso do atendimento</h2>
-        </div>
-        <p className="text-right text-[10px] font-semibold text-stone-500">
-          Use os botões ou o seletor do card
-        </p>
-      </div>
-      <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto pb-1">
+    <div className="mt-3 border-t border-[var(--att-border)]/75 pt-3">
+      <p className="mb-2 text-xs font-semibold text-[var(--att-ink-secondary)]">Etapa no funil</p>
+      <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
         {ACTIVE_PIPELINE_STAGES.map((stage, index) => {
           const active = stage === atendimento.pipelineStage;
           const completed = currentIndex >= 0 && index < currentIndex;
@@ -705,26 +704,26 @@ function StageProgress({
               disabled={pending}
               onClick={() => onPick(stage)}
               className={cn(
-                "relative min-h-12 min-w-32 flex-1 rounded-xl border px-3 text-left transition duration-200 disabled:opacity-60",
+                "relative min-h-11 min-w-28 flex-1 rounded-xl border px-2.5 py-1.5 text-left transition-colors duration-150 disabled:opacity-60",
                 active
                   ? ui.badge
                   : completed
-                    ? "border-emerald-700/18 bg-emerald-50/70 text-emerald-900"
-                    : "border-stone-900/10 bg-stone-50 text-stone-600 hover:bg-white",
+                    ? "border-[#267d53]/25 bg-[#eaf6ef] text-[#175538] dark:border-[#5cc490]/30 dark:bg-[#267d53]/15 dark:text-[#b5ebd0]"
+                    : "border-[var(--att-border)] bg-[var(--att-surface)] text-[var(--att-ink-secondary)] hover:border-[var(--att-border-strong)] hover:text-[var(--att-ink)]",
               )}
               aria-current={active ? "step" : undefined}
             >
-              <span className="block text-[8px] font-extrabold uppercase tracking-[0.12em] opacity-60">
+              <span className="block text-[10px] font-semibold uppercase tracking-wider opacity-75">
                 {completed ? "Concluída" : active ? "Atual" : `Etapa ${ui.order}`}
               </span>
-              <span className="mt-0.5 block truncate text-[10px] font-extrabold">
+              <span className="mt-0.5 block truncate text-xs font-semibold">
                 {pipelineStageLabel(stage)}
               </span>
             </button>
           );
         })}
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -740,16 +739,16 @@ function SectionCard({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-[1.4rem] border border-stone-900/10 bg-[#fffdf9] p-4 shadow-[0_12px_30px_-28px_rgba(31,41,55,0.75)]">
+    <section className="rounded-2xl border border-[var(--att-border)] bg-[var(--att-surface-elevated)] p-4">
       <div className="mb-3 flex items-center gap-2.5">
-        <span className="grid size-8 place-items-center rounded-xl bg-teal-900/8 text-teal-900">
-          <Icon className="size-4" />
+        <span className="grid size-8 place-items-center rounded-lg bg-[var(--att-primary-soft)] text-[var(--att-primary)]">
+          <Icon className="size-4" aria-hidden="true" />
         </span>
         <div>
-          <p className="text-[8px] font-extrabold uppercase tracking-[0.15em] text-teal-800/60">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--att-ink-secondary)]">
             {eyebrow}
           </p>
-          <h3 className="mt-0.5 text-sm font-extrabold text-stone-900">{title}</h3>
+          <h3 className="text-sm font-semibold text-[var(--att-ink)]">{title}</h3>
         </div>
       </div>
       {children}
@@ -769,34 +768,16 @@ function DataPoint({
   return (
     <div
       className={cn(
-        "min-w-0 rounded-xl border border-stone-900/8 bg-stone-50/75 px-3 py-2.5",
+        "min-w-0 rounded-xl border border-[var(--att-border)]/80 bg-[var(--att-surface)] px-3 py-2",
         wide && "col-span-2",
       )}
     >
-      <dt className="text-[8px] font-extrabold uppercase tracking-[0.12em] text-stone-500">
+      <dt className="text-[11px] font-semibold uppercase tracking-wider text-[var(--att-ink-secondary)]">
         {label}
       </dt>
-      <dd className="mt-1 break-words text-xs font-bold leading-4.5 text-stone-800">{children}</dd>
-    </div>
-  );
-}
-
-function ContactLine({
-  icon: Icon,
-  label,
-  children,
-}: {
-  icon: typeof Phone;
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="min-w-0 rounded-xl border border-stone-900/8 bg-stone-50/75 px-3 py-2.5">
-      <p className="flex items-center gap-1.5 text-[8px] font-extrabold uppercase tracking-[0.12em] text-stone-500">
-        <Icon className="size-3.5" />
-        {label}
-      </p>
-      <p className="mt-1 break-words text-xs font-bold leading-4.5 text-stone-800">{children}</p>
+      <dd className="mt-0.5 break-words text-xs font-semibold leading-4.5 text-[var(--att-ink)]">
+        {children}
+      </dd>
     </div>
   );
 }
@@ -817,9 +798,9 @@ function ActionButton({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className="flex min-h-12 items-center gap-2 rounded-xl border border-stone-900/10 bg-stone-50 px-3 text-left text-[11px] font-extrabold leading-4 text-stone-800 transition duration-200 hover:border-teal-800/20 hover:bg-teal-50 hover:text-teal-950 active:scale-[0.99] disabled:opacity-45"
+      className="flex min-h-11 items-center gap-2 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface)] px-3 text-left text-xs font-semibold leading-4 text-[var(--att-ink)] transition-colors duration-150 hover:border-[var(--att-primary)] hover:bg-[var(--att-primary-soft)] hover:text-[var(--att-primary)] disabled:opacity-45"
     >
-      <Icon className="size-4 shrink-0 text-teal-800" />
+      <Icon className="size-4 shrink-0 text-[var(--att-primary)]" aria-hidden="true" />
       {children}
     </button>
   );
@@ -837,46 +818,46 @@ function HistoryTimeline({
   const items = useMemo(() => events, [events]);
   if (isLoading) {
     return (
-      <div className="rounded-2xl border border-stone-900/10 bg-white/70 p-6 text-center text-xs font-semibold text-stone-500">
+      <div className="rounded-xl border border-[var(--att-border)] bg-[var(--att-surface-elevated)] p-5 text-center text-xs font-semibold text-[var(--att-ink-secondary)]">
         Carregando histórico...
       </div>
     );
   }
   if (isError) {
     return (
-      <div className="rounded-2xl border border-rose-700/16 bg-rose-50 p-6 text-center text-xs font-semibold text-rose-800">
+      <div className="rounded-xl border border-[var(--att-danger-border)] bg-[var(--att-danger-bg)] p-5 text-center text-xs font-semibold text-[var(--att-danger)]">
         Não foi possível carregar o histórico.
       </div>
     );
   }
   if (!items.length) {
     return (
-      <div className="rounded-2xl border border-dashed border-stone-400/40 bg-white/55 p-6 text-center text-xs font-semibold text-stone-500">
+      <div className="rounded-xl border border-dashed border-[var(--att-border-strong)] bg-[var(--att-surface)] p-5 text-center text-xs font-semibold text-[var(--att-ink-secondary)]">
         Nenhum evento registrado ainda.
       </div>
     );
   }
   return (
-    <ol className="relative space-y-2 border-l border-teal-800/18 pl-4">
+    <ol className="relative space-y-2 border-l border-[var(--att-primary)]/25 pl-4">
       {items.map((event) => (
         <li key={event.id} className="relative">
-          <span className="absolute -left-[19px] top-4 size-2.5 rounded-full bg-teal-800 ring-4 ring-[#f7f2ea]" />
-          <article className="rounded-2xl border border-stone-900/10 bg-[#fffdf9] p-3 shadow-[0_10px_24px_-24px_rgba(31,41,55,0.85)]">
+          <span className="absolute -left-[21px] top-4 size-2.5 rounded-full bg-[var(--att-primary)] ring-4 ring-[var(--att-bg)]" />
+          <article className="rounded-xl border border-[var(--att-border)] bg-[var(--att-surface-elevated)] p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="rounded-full border border-teal-800/15 bg-teal-800/8 px-2 py-0.5 text-[8px] font-extrabold uppercase tracking-[0.12em] text-teal-900">
-                {eventTypeLabel(event.eventType)}
+              <span className="rounded-md border border-[var(--att-primary)]/20 bg-[var(--att-primary-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--att-primary)]">
+                {attendanceEventLabel(event.eventType)}
               </span>
               <time
                 dateTime={event.createdAt}
-                className="font-mono text-[9px] font-semibold text-stone-500"
+                className="font-mono text-xs font-medium tabular-nums text-[var(--att-ink-secondary)]"
               >
                 {formatExactDateTime(event.createdAt)}
               </time>
             </div>
-            <p className="mt-2 whitespace-pre-wrap text-xs font-semibold leading-5 text-stone-800">
+            <p className="mt-1.5 whitespace-pre-wrap text-sm leading-5 text-[var(--att-ink)]">
               {describeAttendanceHistoryEvent(event)}
             </p>
-            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[9px] font-medium text-stone-500">
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--att-ink-secondary)]">
               <span>
                 {event.actorName ? `por ${event.actorName}` : "responsável não identificado"}
               </span>
@@ -888,22 +869,6 @@ function HistoryTimeline({
       ))}
     </ol>
   );
-}
-
-function eventTypeLabel(type: string): string {
-  const map: Record<string, string> = {
-    criacao: "Criação",
-    stage_change: "Etapa",
-    status_change: "Status",
-    attendance_update: "Atualização",
-    broker_change: "Corretor",
-    client_link: "Cliente vinculado",
-    property_link: "Imóvel",
-    next_return: "Retorno",
-    next_action: "Próxima ação",
-    note: "Nota",
-  };
-  return map[type] ?? type.replaceAll("_", " ");
 }
 
 function sourceLabel(source: string) {

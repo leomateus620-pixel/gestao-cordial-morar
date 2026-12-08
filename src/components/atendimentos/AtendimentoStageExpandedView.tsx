@@ -23,6 +23,9 @@ import {
 import { cn } from "@/lib/utils";
 import { pipelineStageLabel, type Atendimento, type PipelineStage } from "@/types/atendimento";
 
+const INITIAL_STAGE_PAGE = 40;
+const STAGE_PAGE_STEP = 60;
+
 type Props = {
   stage: PipelineStage;
   atendimentos: Atendimento[];
@@ -31,6 +34,10 @@ type Props = {
   backLabel?: string;
   onOpen: (atendimento: Atendimento) => void;
   onStageChange: (id: string, stage: PipelineStage) => Promise<void> | void;
+  onQuickScheduleReturn?: (atendimento: Atendimento) => void;
+  activeDetailId?: string | null;
+  confirmedBeamId?: string | null;
+  onConfirmedBeamEnd?: () => void;
   density: AtendimentoCardDensity;
   onDensityChange: (density: AtendimentoCardDensity) => void;
   isLoading?: boolean;
@@ -48,6 +55,10 @@ export function AtendimentoStageExpandedView({
   backLabel = "Voltar ao funil",
   onOpen,
   onStageChange,
+  onQuickScheduleReturn,
+  activeDetailId,
+  confirmedBeamId,
+  onConfirmedBeamEnd,
   density,
   onDensityChange,
   isLoading = false,
@@ -58,6 +69,7 @@ export function AtendimentoStageExpandedView({
 }: Props) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<StageAttendanceSort>("retorno");
+  const [limit, setLimit] = useState(INITIAL_STAGE_PAGE);
   const visible = useMemo(
     () => selectStageAttendances(atendimentos, query, sort),
     [atendimentos, query, sort],
@@ -68,26 +80,39 @@ export function AtendimentoStageExpandedView({
     ? `${visible.length} de ${total} atendimentos`
     : `${total} atendimento${total === 1 ? "" : "s"}`;
 
+  const shownCount = useMemo(() => {
+    if (visible.length <= limit) return visible.length;
+    if (!activeDetailId) return limit;
+    const idx = visible.findIndex((item) => item.id === activeDetailId);
+    return idx >= limit ? Math.min(visible.length, idx + 12) : limit;
+  }, [visible, limit, activeDetailId]);
+
+  const rendered = visible.slice(0, shownCount);
+
   return (
-    <section aria-labelledby="atendimento-stage-title" className="min-w-0 space-y-4">
-      <header className="flex flex-col gap-4 rounded-2xl border border-border bg-card px-4 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+    <section aria-labelledby="atendimento-stage-title" className="min-w-0 space-y-3">
+      <header className="flex flex-col gap-3 rounded-2xl border border-[var(--att-border)] bg-[var(--att-surface-elevated)] px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div className="flex min-w-0 items-start gap-3">
           <span
             aria-hidden="true"
-            className={cn("mt-1.5 h-10 w-1 shrink-0 rounded-full", pipelineStageUi[stage].dot)}
+            className={cn("mt-1 h-9 w-1 shrink-0 rounded-full", pipelineStageUi[stage].dot)}
           />
           <div className="min-w-0">
-            <p className="text-xs font-medium text-muted-foreground [overflow-wrap:anywhere]">
+            <p className="text-xs font-medium text-[var(--att-ink-secondary)] [overflow-wrap:anywhere]">
               {context}
             </p>
             <h2
               id="atendimento-stage-title"
               tabIndex={-1}
-              className="mt-1 rounded-sm text-2xl font-semibold leading-tight tracking-tight text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-[28px] [overflow-wrap:anywhere]"
+              className="mt-0.5 rounded-sm font-display text-2xl font-semibold leading-tight tracking-tight text-[var(--att-ink)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--att-primary)] sm:text-[26px] [overflow-wrap:anywhere]"
             >
               {pipelineStageLabel(stage)}
             </h2>
-            <p role="status" aria-live="polite" className="mt-1.5 text-sm text-muted-foreground">
+            <p
+              role="status"
+              aria-live="polite"
+              className="mt-1 text-sm tabular-nums text-[var(--att-ink-secondary)]"
+            >
               {isLoading ? "Carregando atendimentos…" : countText}
             </p>
           </div>
@@ -96,25 +121,25 @@ export function AtendimentoStageExpandedView({
           type="button"
           variant="outline"
           onClick={onBack}
-          className="h-10 self-start rounded-xl border-border bg-background/60 hover:bg-primary/10 hover:text-primary sm:self-center"
+          className="h-10 self-start rounded-xl border-[var(--att-border)] bg-[var(--att-surface)] text-[var(--att-ink)] hover:border-[var(--att-primary)] hover:bg-[var(--att-primary-soft)] hover:text-[var(--att-primary)] sm:self-center"
         >
           <ArrowLeft aria-hidden="true" />
           {backLabel}
         </Button>
       </header>
 
-      <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-3 xl:flex-row xl:items-end">
+      <div className="flex flex-col gap-3 rounded-2xl border border-[var(--att-border)] bg-[var(--att-surface-elevated)] p-3 xl:flex-row xl:items-end">
         <div className="min-w-0 flex-1">
           <label
             htmlFor="attendance-stage-search"
-            className="mb-1.5 block text-xs font-medium text-muted-foreground"
+            className="mb-1.5 block text-xs font-semibold text-[var(--att-ink-secondary)]"
           >
             Buscar nesta etapa
           </label>
           <div className="relative">
             <Search
               aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"
+              className="pointer-events-none absolute left-3 top-3 size-4 text-[var(--att-ink-secondary)]"
             />
             <Input
               id="attendance-stage-search"
@@ -122,7 +147,7 @@ export function AtendimentoStageExpandedView({
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Nome, telefone, interesse…"
-              className="h-10 rounded-xl bg-background/40 pl-9 pr-10 [&::-webkit-search-cancel-button]:appearance-none"
+              className="h-10 rounded-xl border-[var(--att-border)] bg-[var(--att-surface)] pl-9 pr-10 text-[var(--att-ink)] [&::-webkit-search-cancel-button]:appearance-none"
             />
             {query ? (
               <Button
@@ -142,19 +167,19 @@ export function AtendimentoStageExpandedView({
           <div className="min-w-0">
             <label
               htmlFor="attendance-stage-sort"
-              className="mb-1.5 block text-xs font-medium text-muted-foreground"
+              className="mb-1.5 block text-xs font-semibold text-[var(--att-ink-secondary)]"
             >
               Ordenação
             </label>
             <Select value={sort} onValueChange={(value) => setSort(value as StageAttendanceSort)}>
               <SelectTrigger
                 id="attendance-stage-sort"
-                className="h-10 rounded-xl bg-background/40"
+                className="h-10 rounded-xl border-[var(--att-border)] bg-[var(--att-surface)] text-[var(--att-ink)]"
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <ArrowUpDown
                     aria-hidden="true"
-                    className="size-4 shrink-0 text-muted-foreground"
+                    className="size-4 shrink-0 text-[var(--att-ink-secondary)]"
                   />
                   <SelectValue />
                 </div>
@@ -170,9 +195,9 @@ export function AtendimentoStageExpandedView({
           <div className="min-w-0">
             <label
               htmlFor="attendance-stage-density"
-              className="mb-1.5 block text-xs font-medium text-muted-foreground"
+              className="mb-1.5 block text-xs font-semibold text-[var(--att-ink-secondary)]"
             >
-              Visualização
+              Densidade
             </label>
             <Select
               value={density}
@@ -180,12 +205,12 @@ export function AtendimentoStageExpandedView({
             >
               <SelectTrigger
                 id="attendance-stage-density"
-                className="h-10 rounded-xl bg-background/40"
+                className="h-10 rounded-xl border-[var(--att-border)] bg-[var(--att-surface)] text-[var(--att-ink)]"
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <LayoutGrid
                     aria-hidden="true"
-                    className="size-4 shrink-0 text-muted-foreground"
+                    className="size-4 shrink-0 text-[var(--att-ink-secondary)]"
                   />
                   <SelectValue />
                 </div>
@@ -200,7 +225,10 @@ export function AtendimentoStageExpandedView({
       </div>
 
       {isFetching && !isLoading ? (
-        <p role="status" className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
+        <p
+          role="status"
+          className="flex items-center gap-2 px-1 text-xs text-[var(--att-ink-secondary)]"
+        >
           <Loader2
             aria-hidden="true"
             className="size-3.5 animate-spin motion-reduce:animate-none"
@@ -211,9 +239,9 @@ export function AtendimentoStageExpandedView({
       {isError ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--att-danger-border)] bg-[var(--att-danger-bg)] p-4 text-[var(--att-danger)]"
         >
-          <p className="text-sm text-foreground">
+          <p className="text-sm font-medium">
             Não foi possível atualizar os atendimentos.
             {total > 0 ? " Os dados disponíveis foram mantidos." : " Tente carregar novamente."}
           </p>
@@ -230,28 +258,59 @@ export function AtendimentoStageExpandedView({
           className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))]"
         >
           {Array.from({ length: 6 }, (_, index) => (
-            <Skeleton key={index} className="h-72 rounded-2xl motion-reduce:animate-none" />
+            <Skeleton key={index} className="h-56 rounded-2xl motion-reduce:animate-none" />
           ))}
         </div>
-      ) : visible.length > 0 ? (
-        <div
-          className={cn(
-            "grid items-stretch gap-3 sm:gap-4",
-            density === "compacta"
-              ? "[grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))]"
-              : "[grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))]",
-          )}
-        >
-          {visible.map((atendimento) => (
-            <AtendimentoCompactCard
-              key={atendimento.id}
-              atendimento={atendimento}
-              density={density}
-              onOpen={onOpen}
-              onStageChange={onStageChange}
-            />
-          ))}
-        </div>
+      ) : rendered.length > 0 ? (
+        <>
+          <div
+            className={cn(
+              "grid items-stretch gap-3",
+              density === "compacta"
+                ? "[grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))]"
+                : "[grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))]",
+            )}
+          >
+            {rendered.map((atendimento) => (
+              <AtendimentoCompactCard
+                key={atendimento.id}
+                atendimento={atendimento}
+                density={density}
+                onOpen={onOpen}
+                onStageChange={onStageChange}
+                onQuickScheduleReturn={onQuickScheduleReturn}
+                isOriginActive={activeDetailId === atendimento.id}
+                showConfirmBeam={confirmedBeamId === atendimento.id}
+                onConfirmBeamEnd={onConfirmedBeamEnd}
+              />
+            ))}
+          </div>
+          {shownCount < visible.length ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface-elevated)] px-4 py-2.5 text-xs text-[var(--att-ink-secondary)]">
+              <span className="tabular-nums">
+                Mostrando {shownCount} de {visible.length} atendimentos nesta etapa
+              </span>
+              <div className="inline-flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setLimit((c) => c + STAGE_PAGE_STEP)}
+                  className="font-semibold text-[var(--att-primary)] underline underline-offset-2 hover:text-[var(--att-primary-hover)]"
+                >
+                  Mostrar +{Math.min(STAGE_PAGE_STEP, visible.length - shownCount)}
+                </button>
+                {visible.length - shownCount > STAGE_PAGE_STEP ? (
+                  <button
+                    type="button"
+                    onClick={() => setLimit(visible.length)}
+                    className="font-medium text-[var(--att-ink-secondary)] underline underline-offset-2 hover:text-[var(--att-ink)]"
+                  >
+                    Mostrar todos
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+        </>
       ) : !isError ? (
         <EmptyState
           title={
