@@ -38,7 +38,7 @@ const MAX_PAGE_BYTES = 5_000_000;
 const MAX_ROWS = 10_000;
 const MAX_PAGES = 100;
 
-async function readBounded(res: Response): Promise<string> {
+export async function readBounded(res: Response): Promise<string> {
   if (!res.body) return "";
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -68,10 +68,14 @@ async function readBounded(res: Response): Promise<string> {
 
 // Catalog queries are constructed on the server; Search pages are bounded and
 // an incomplete response never reaches ad_sync_commit.
-async function search(account: string, query: string, token: string): Promise<Row[]> {
+export async function searchGoogleRows<T = Row>(
+  account: string,
+  query: string,
+  token: string,
+): Promise<T[]> {
   const customerId = googleCustomerId(account);
   const version = googleAdsApiVersion();
-  const rows: Row[] = [];
+  const rows: T[] = [];
   let pageToken: string | undefined;
   const seenTokens = new Set<string>();
   for (let page = 0; page < MAX_PAGES; page++) {
@@ -125,7 +129,7 @@ async function search(account: string, query: string, token: string): Promise<Ro
         );
       throw new AdProviderError("provider_error", "Falha do Google Ads.", diagnostics);
     }
-    let body: { results?: Row[]; nextPageToken?: string };
+    let body: { results?: T[]; nextPageToken?: string };
     try {
       body = JSON.parse(text);
     } catch {
@@ -183,29 +187,48 @@ function mapStatus(s?: string): ExternalCampaign["status"] {
   return "Não identificado";
 }
 
+const googleCampaignFields =
+  "campaign.id, campaign.name, campaign.status, campaign.primary_status, campaign.advertising_channel_type, campaign.advertising_channel_sub_type, campaign.start_date_time, campaign.end_date_time";
+
+function googleCampaign(accountId: string, c: Row["campaign"] | undefined): ExternalCampaign {
+  if (!c?.id || !c.name || !c.status)
+    throw new AdProviderError("partial_data", "Campanha Google incompleta.");
+  return {
+    id: campaignId(String(c.id)),
+    name: c.name,
+    accountId: googleCustomerId(accountId),
+    status: mapStatus(c.status),
+    objective: c.advertisingChannelType,
+    nativeStatus: c.status,
+    deliveryStatus: c.primaryStatus,
+    channelType: c.advertisingChannelType,
+    channelSubtype: c.advertisingChannelSubType,
+    startDate: c.startDateTime?.slice(0, 10),
+    endDate: c.endDateTime?.slice(0, 10),
+  };
+}
+
 export const googleProvider: AdProvider = {
   platform: "google",
   async getCampaign(accountId, id, token) {
     if (!accountId) throw new AdProviderError("invalid_link", "Conta Google Ads ausente");
-    const rows = await search(
+    const rows = await searchGoogleRows(
       accountId,
-      `SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type FROM campaign WHERE campaign.id = ${campaignId(id)}`,
+      `SELECT ${googleCampaignFields} FROM campaign WHERE campaign.id = ${campaignId(id)}`,
       token,
     );
     const c = rows[0]?.campaign;
     if (!c) throw new AdProviderError("campaign_not_found", "Campanha não encontrada");
-    return {
-      id: String(c.id),
-      name: c.name,
-      status: mapStatus(c.status),
-      objective: c.advertisingChannelType,
-    };
+    const result = googleCampaign(accountId, c);
+    if (result.id !== id)
+      throw new AdProviderError("no_permission", "Campanha Google fora do vínculo.");
+    return result;
   },
   async getInsights(accountId, id, range, token) {
     if (!accountId) throw new AdProviderError("invalid_link", "Conta Google Ads ausente");
     if (!validDate(range.since) || !validDate(range.until) || range.since > range.until)
       throw new AdProviderError("invalid_parameter", "Período Google inválido.");
-    const rows = await search(
+    const rows = await searchGoogleRows(
       accountId,
       `SELECT segments.date, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign WHERE campaign.id = ${campaignId(id)} AND segments.date BETWEEN '${range.since}' AND '${range.until}'`,
       token,
@@ -234,7 +257,7 @@ export const googleProvider: AdProvider = {
 };
 
 export async function getGoogleAccount(accountId: string, token: string) {
-  const rows = await search(
+  const rows = await searchGoogleRows(
     accountId,
     "SELECT customer.id, customer.descriptive_name, customer.currency_code, customer.time_zone, customer.manager, customer.test_account FROM customer LIMIT 1",
     token,
@@ -308,27 +331,12 @@ export async function discoverGoogleCampaigns(
   accountId: string,
   token: string,
 ): Promise<ExternalCampaign[]> {
-  const rows = await search(
+  const rows = await searchGoogleRows(
     accountId,
-    "SELECT campaign.id, campaign.name, campaign.status, campaign.primary_status, campaign.advertising_channel_type, campaign.advertising_channel_sub_type, campaign.start_date_time, campaign.end_date_time FROM campaign WHERE campaign.status IN ('ENABLED', 'PAUSED', 'REMOVED')",
+    `SELECT ${googleCampaignFields} FROM campaign WHERE campaign.status IN ('ENABLED', 'PAUSED', 'REMOVED')`,
     token,
   );
-  return rows.map(({ campaign: c }) => {
-    if (!c?.id || !c.name || !c.status)
-      throw new AdProviderError("partial_data", "Campanha Google incompleta.");
-    return {
-      id: campaignId(String(c.id)),
-      name: c.name,
-      accountId: googleCustomerId(accountId),
-      status: mapStatus(c.status),
-      nativeStatus: c.status,
-      deliveryStatus: c.primaryStatus,
-      channelType: c.advertisingChannelType,
-      channelSubtype: c.advertisingChannelSubType,
-      startDate: c.startDateTime?.slice(0, 10),
-      endDate: c.endDateTime?.slice(0, 10),
-    };
-  });
+  return rows.map(({ campaign }) => googleCampaign(accountId, campaign));
 }
 
 const leadCategories =
@@ -342,7 +350,7 @@ export async function getGoogleAttributedLeads(
 ) {
   if (!validDate(range.since) || !validDate(range.until) || range.since > range.until)
     throw new AdProviderError("invalid_parameter", "Período Google inválido.");
-  const rows = await search(
+  const rows = await searchGoogleRows(
     accountId,
     `SELECT segments.date, segments.conversion_action_category, metrics.conversions FROM campaign WHERE campaign.id = ${campaignId(id)} AND segments.date BETWEEN '${range.since}' AND '${range.until}' AND segments.conversion_action_category IN (${leadCategories})`,
     token,
@@ -364,7 +372,7 @@ export async function readGoogleBillingLimit(accountId: string, token: string, t
     timeStyle: "medium",
     hourCycle: "h23",
   }).format(new Date());
-  const rows = await search(
+  const rows = await searchGoogleRows(
     accountId,
     "SELECT account_budget.approved_spending_limit_micros, account_budget.approved_start_date_time, " +
       "account_budget.proposed_start_date_time, account_budget.approved_end_date_time, " +

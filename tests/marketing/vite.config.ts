@@ -20,6 +20,7 @@ export default defineConfig({
       { find: /^(.*\/)?entity-report\.functions$/, replacement: fixture },
       { find: /^(.*\/)?webhook-status\.functions$/, replacement: fixture },
       { find: /^(.*\/)?drafts\.functions$/, replacement: fixture },
+      { find: /^(.*\/)?google-drafts\.functions$/, replacement: fixture },
       { find: /^(.*\/)?billing\.functions$/, replacement: fixture },
       { find: /^(.*\/)?campaign-inventory\.functions$/, replacement: fixture },
       { find: /^(.*\/)?publishing-assets\.functions$/, replacement: fixture },

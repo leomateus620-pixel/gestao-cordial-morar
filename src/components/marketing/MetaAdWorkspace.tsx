@@ -1,3 +1,23 @@
+import {
+  Building2,
+  CalendarDays,
+  ClipboardCheck,
+  Globe2,
+  ImageIcon,
+  Instagram,
+  Layers3,
+  MapPin,
+  MessageCircle,
+  Target,
+  Wallet,
+} from "lucide-react";
+import {
+  StudioCard,
+  StudioChoice,
+  StudioReviewCard,
+  StudioSteps,
+  studioField,
+} from "./CampaignStudio";
 import { MetaTargetingFields, type MetaAssetScope } from "./MetaTargetingFields";
 import { MetaPublicationPicker } from "./MetaPublicationPicker";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -49,11 +69,11 @@ import {
 import { accountDateTime, accountDateTimeInput, brlAmountMinor } from "@/lib/marketing/draft-input";
 
 const steps = [
-  "Conta e identidade",
-  "Público e destino",
-  "Orçamento e calendário",
-  "Criativo e conteúdo",
-  "Revisão e envio",
+  { label: "Conta e identidade", icon: Building2 },
+  { label: "Público e destino", icon: Target },
+  { label: "Orçamento e calendário", icon: CalendarDays },
+  { label: "Criativo e conteúdo", icon: ImageIcon },
+  { label: "Revisão e envio", icon: ClipboardCheck },
 ];
 const statusLabels: Record<string, string> = {
   rascunho: "Rascunho",
@@ -64,8 +84,7 @@ const statusLabels: Record<string, string> = {
   incerto: "Resultado incerto",
   falhou: "Falha",
 };
-const fieldClass =
-  "mt-1.5 min-h-11 w-full rounded-xl border border-foreground/55 bg-background px-3 py-2 text-sm font-normal";
+const fieldClass = studioField + " mt-1.5 text-sm font-normal";
 export function MetaAdWorkspace({
   agency,
   connections,
@@ -358,9 +377,10 @@ export function MetaAdWorkspace({
         },
       });
     },
-    onSuccess: () => {
+    onSuccess: (image) => {
+      update({ creative: { ...payload.creative, imageHash: image.hash } });
       void assets.refetch();
-      toast.success("Imagem enviada. Selecione-a na lista após o processamento.");
+      toast.success("Imagem enviada e selecionada.");
     },
     onError: () =>
       toast.error(
@@ -455,7 +475,8 @@ export function MetaAdWorkspace({
       >
         <SheetContent
           side="right"
-          className="flex h-full w-full max-w-full flex-col overflow-hidden bg-background p-0 sm:max-w-[48rem]"
+          data-provider="meta"
+          className="campaign-studio flex h-full w-full max-w-full flex-col overflow-hidden p-0 sm:max-w-[min(1050px,96vw)]"
           closeLabel="Fechar assistente"
           onCloseAutoFocus={(event) => {
             event.preventDefault();
@@ -467,9 +488,9 @@ export function MetaAdWorkspace({
         >
           <div
             ref={editorRef}
-            className="flex h-full min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-4 pb-8 sm:p-6"
+            className="flex h-full min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
           >
-            <SheetHeader className="pr-8 text-left">
+            <SheetHeader className="studio-header text-left">
               <SheetTitle className="font-display text-2xl">
                 {agency === "morar" ? "Criar campanha na Meta" : "Criar anúncio na Meta"}
               </SheetTitle>
@@ -486,599 +507,662 @@ export function MetaAdWorkspace({
               </SheetDescription>
             </SheetHeader>
             {missingWriteScope && (
-              <p role="status" className="mt-3 text-sm text-foreground/75">
+              <p role="status" className="mx-5 mt-3 text-sm text-foreground/75">
                 Para enviar campanhas, habilite a permissão ads_management na conexão Meta Ads da
                 Morar e execute o diagnóstico em Integrações. Você já pode salvar rascunhos.
               </p>
             )}
-            <ol className="my-5 flex gap-1" aria-label="Etapas do anúncio">
-              {steps.map((label, index) => (
-                <li key={label} className="min-w-0 flex-1">
-                  <button
-                    className={`min-h-11 w-full border-b-2 px-1 py-2 text-xs ${index === step ? "border-primary font-semibold text-primary" : "border-border text-foreground/70"}`}
-                    aria-current={index === step ? "step" : undefined}
-                    onClick={() => setStep(index)}
+            <div className="studio-frame">
+              <StudioSteps steps={steps} active={step} onSelect={setStep} />
+              <div className="studio-body">
+                {Object.keys(errors).length > 0 && (
+                  <div
+                    tabIndex={-1}
+                    data-validation-errors
+                    role="alert"
+                    className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900"
                   >
-                    {index + 1}
-                    <span className="sr-only sm:not-sr-only sm:mt-1 sm:block">{label}</span>
-                  </button>
-                </li>
-              ))}
-            </ol>
-            <h3 className="mb-4 font-display text-lg font-semibold">{steps[step]}</h3>
-            {Object.keys(errors).length > 0 && (
-              <div
-                tabIndex={-1}
-                data-validation-errors
-                role="alert"
-                className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900"
-              >
-                <p className="font-semibold">Revise antes de continuar</p>
-                <ul className="mt-2 list-inside list-disc">
-                  {Object.entries(errors).map(([key, message]) => (
-                    <li key={key}>{message}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            <fieldset
-              disabled={
-                Boolean(locked) ||
-                working ||
-                Boolean(scopedAgency && !actions.can("create_draft", scopedAgency))
-              }
-              className="shrink-0 space-y-4 disabled:opacity-75"
-            >
-              {step === 0 && (
-                <>
-                  <Field label="Conexão e conta autorizada">
-                    <select
-                      className={fieldClass}
-                      value={connectionId}
-                      disabled={Boolean(draft)}
-                      onChange={(event) => {
-                        setConnectionId(event.target.value);
-                        update({
-                          pageId: undefined,
-                          formId: undefined,
-                          publication: undefined,
-                          regions: undefined,
-                          placements: undefined,
-                          creative: { callToAction: "LEARN_MORE" },
-                        });
-                      }}
-                    >
-                      <option value="">Selecionar conexão Meta</option>
-                      {connections
-                        .filter(
-                          (connection) =>
-                            connection.platform === "meta" &&
-                            actions.can("create_draft", connection.imobiliaria) &&
-                            actions.can("read_ad_budget", connection.imobiliaria) &&
-                            connection.id &&
-                            connection.imobiliaria &&
-                            (agency === "todas" || connection.imobiliaria === agency),
-                        )
-                        .map((connection) => (
-                          <option key={connection.id} value={connection.id!}>
-                            {connection.imobiliaria} ·{" "}
-                            {connection.accountLabel || connection.accountId}
-                          </option>
-                        ))}
-                    </select>
-                  </Field>
-                  <Field label="Nome da campanha" error={errors["name"]}>
-                    <input
-                      className={fieldClass}
-                      name="name"
-                      aria-invalid={Boolean(errors["name"])}
-                      value={payload.name ?? ""}
-                      maxLength={150}
-                      onChange={(event) => update({ name: event.target.value })}
-                    />
-                  </Field>
-                  {assets.isFetching ? (
-                    <p role="status" className="text-sm">
-                      Conferindo conta e identidade…
-                    </p>
-                  ) : assets.isError ? (
-                    <p role="alert" className="text-sm text-red-800">
-                      A conta ou Página não está acessível. Revise a conexão em Integrações.
-                    </p>
-                  ) : (
-                    assets.data && (
-                      <p className="text-sm text-foreground/75">
-                        Página: <strong>{assets.data.page.name}</strong> · Conta{" "}
-                        {assets.data.accountId} · {assets.data.currency} · {assets.data.timezone}
-                      </p>
-                    )
-                  )}
-                  <p className="text-xs text-foreground/70">
-                    Acesso de leitura não comprova autorização de escrita. A Meta valida o envio e
-                    pode rejeitá-lo por permissão ou combinação indisponível.
-                  </p>
-                </>
-              )}
-              {step === 1 && (
-                <>
-                  <Field label="Destino e objetivo">
-                    <select
-                      className={fieldClass}
-                      value={payload.destination ?? "website"}
-                      onChange={(event) => {
-                        const destination = event.target.value as keyof typeof metaDestinations;
-                        update({
-                          destination,
-                          placements: undefined,
-                          publication:
-                            destination === "post_engagement" ? payload.publication : undefined,
-                        });
-                      }}
-                    >
-                      {(
-                        Object.entries(metaDestinations) as Array<
-                          [
-                            keyof typeof metaDestinations,
-                            (typeof metaDestinations)[keyof typeof metaDestinations],
-                          ]
-                        >
-                      ).map(([key, item]) => (
-                        <option
-                          key={key}
-                          value={key}
-                          disabled={
-                            (key === "lead_form" && !assets.data?.forms.length) ||
-                            (key === "instagram_profile" && !assets.data?.instagram) ||
-                            (key === "whatsapp" && !assets.data?.whatsappAvailable)
-                          }
-                        >
-                          {item.label}
-                        </option>
+                    <p className="font-semibold">Revise antes de continuar</p>
+                    <ul className="mt-2 list-inside list-disc">
+                      {Object.entries(errors).map(([key, message]) => (
+                        <li key={key}>{message}</li>
                       ))}
-                    </select>
-                  </Field>
-                  {payload.destination === "instagram_profile" && assets.data?.instagram && (
-                    <p className="text-sm text-muted-foreground">
-                      Perfil confirmado · @{assets.data.instagram.username}
-                    </p>
-                  )}
-                  {assets.data && (!assets.data.instagram || !assets.data.whatsappAvailable) && (
-                    <p className="text-xs text-muted-foreground">
-                      A disponibilidade de Instagram e WhatsApp depende dos ativos verificados na
-                      Página vinculada.
-                    </p>
-                  )}
-                  {(!payload.destination ||
-                    ["website", "lead_form"].includes(payload.destination)) && (
-                    <Field label="Endereço HTTPS de destino" error={errors["websiteUrl"]}>
-                      <input
-                        type="url"
-                        className={fieldClass}
-                        name="websiteUrl"
-                        aria-invalid={Boolean(errors["websiteUrl"])}
-                        value={payload.websiteUrl ?? ""}
-                        placeholder="https://"
-                        onChange={(event) => update({ websiteUrl: event.target.value })}
-                      />
-                    </Field>
-                  )}
-                  {payload.destination === "lead_form" && (
-                    <Field label="Formulário autorizado e mapeado" error={errors["formId"]}>
-                      <select
-                        className={fieldClass}
-                        name="formId"
-                        aria-invalid={Boolean(errors["formId"])}
-                        value={payload.formId ?? ""}
-                        onChange={(event) => update({ formId: event.target.value })}
-                      >
-                        <option value="">Selecionar formulário</option>
-                        {assets.data?.forms.map((form) => (
-                          <option key={form.id} value={form.id}>
-                            {form.name || form.id}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                  )}
-                  <MetaTargetingFields
-                    key={connectionId}
-                    scope={assetScope}
-                    payload={payload}
-                    canInstagram={Boolean(assets.data?.instagram)}
-                    onChange={update}
-                  />
-                  <label className="flex min-h-11 items-start gap-3 text-sm">
-                    <input
-                      type="checkbox"
-                      className="mt-1 size-5 shrink-0"
-                      name="housingConfirmed"
-                      aria-invalid={Boolean(errors["housingConfirmed"])}
-                      checked={payload.housingConfirmed === true}
-                      onChange={(event) =>
-                        update({ housingConfirmed: event.target.checked ? true : undefined })
-                      }
-                    />
-                    Confirmo a categoria especial de anúncios imobiliários (Habitação) para esta
-                    campanha no Brasil.
-                  </label>
-                </>
-              )}
-              {step === 2 && (
-                <>
-                  <p className="text-sm text-foreground/70">
-                    Calendário no fuso da conta: <strong>{timeZone}</strong>. Orçamento em BRL.
-                  </p>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Tipo de orçamento">
-                      <select
-                        className={fieldClass}
-                        value={payload.budget?.kind ?? "daily"}
-                        onChange={(event) =>
-                          update({
-                            budget: {
-                              ...payload.budget,
-                              kind: event.target.value as "daily" | "lifetime",
-                              currency: "BRL",
-                            },
-                          })
-                        }
-                      >
-                        <option value="daily">Diário</option>
-                        <option value="lifetime">Total do período</option>
-                      </select>
-                    </Field>
-                    <Field label="Valor (R$)" error={errors["budget.amountMinor"]}>
-                      <input
-                        inputMode="decimal"
-                        className={fieldClass}
-                        placeholder="50,00"
-                        name="budget.amountMinor"
-                        aria-invalid={Boolean(errors["budget.amountMinor"])}
-                        value={budgetText}
-                        onChange={(event) => {
-                          setBudgetText(event.target.value);
-                          update({
-                            budget: {
-                              ...payload.budget,
-                              amountMinor: brlAmountMinor(event.target.value),
-                              currency: "BRL",
-                            },
-                          });
-                        }}
-                      />
-                    </Field>
-                    <Field label="Início" error={errors["budget.startTime"]}>
-                      <input
-                        type="datetime-local"
-                        className={fieldClass}
-                        name="budget.startTime"
-                        aria-invalid={Boolean(errors["budget.startTime"])}
-                        value={
-                          dateDrafts.startTime ??
-                          accountDateTimeInput(payload.budget?.startTime, timeZone)
-                        }
-                        onInput={(event) => changeDate("startTime", event.currentTarget.value)}
-                        onChange={(event) => changeDate("startTime", event.currentTarget.value)}
-                      />
-                    </Field>
-                    <Field
-                      label={
-                        payload.budget?.kind === "lifetime"
-                          ? "Término obrigatório"
-                          : "Término (opcional)"
-                      }
-                    >
-                      <input
-                        type="datetime-local"
-                        className={fieldClass}
-                        value={
-                          dateDrafts.endTime ??
-                          accountDateTimeInput(payload.budget?.endTime, timeZone)
-                        }
-                        onInput={(event) => changeDate("endTime", event.currentTarget.value)}
-                        onChange={(event) => changeDate("endTime", event.currentTarget.value)}
-                      />
-                    </Field>
+                    </ul>
                   </div>
-                  <p className="text-xs text-foreground/70">
-                    O orçamento diário orienta o gasto por dia; o total define o orçamento do
-                    calendário inteiro. A criação será pausada. Ativar a campanha é uma decisão
-                    separada que poderá gerar despesa.
-                  </p>
-                </>
-              )}
-              {step === 3 && (
-                <>
-                  <Field label="Origem do criativo">
-                    <select
-                      className={fieldClass}
-                      value={payload.destination === "post_engagement" ? "post" : "new"}
-                      onChange={(event) => {
-                        if (event.target.value === "post")
-                          update({ destination: "post_engagement", placements: undefined });
-                        else if (payload.destination === "post_engagement")
-                          update({
-                            destination: "website",
-                            publication: undefined,
-                            placements: undefined,
-                          });
-                      }}
-                    >
-                      <option value="new">Criar um novo criativo</option>
-                      <option value="post">Usar publicação existente · Engajamento</option>
-                    </select>
-                  </Field>
-                  {payload.destination === "post_engagement" ? (
-                    <>
-                      {errors.publication && (
-                        <p role="alert" className="text-sm text-destructive">
-                          {errors.publication}
+                )}
+                <fieldset
+                  disabled={
+                    Boolean(locked) ||
+                    working ||
+                    imageUpload.isPending ||
+                    Boolean(scopedAgency && !actions.can("create_draft", scopedAgency))
+                  }
+                  className="studio-body shrink-0 disabled:opacity-75"
+                >
+                  {step === 0 && (
+                    <StudioCard title="Conta e identidade" icon={Building2}>
+                      <Field label="Conexão e conta autorizada">
+                        <select
+                          className={fieldClass}
+                          value={connectionId}
+                          disabled={Boolean(draft)}
+                          onChange={(event) => {
+                            setConnectionId(event.target.value);
+                            update({
+                              pageId: undefined,
+                              formId: undefined,
+                              publication: undefined,
+                              regions: undefined,
+                              placements: undefined,
+                              creative: { callToAction: "LEARN_MORE" },
+                            });
+                          }}
+                        >
+                          <option value="">Selecionar conexão Meta</option>
+                          {connections
+                            .filter(
+                              (connection) =>
+                                connection.platform === "meta" &&
+                                actions.can("create_draft", connection.imobiliaria) &&
+                                actions.can("read_ad_budget", connection.imobiliaria) &&
+                                connection.id &&
+                                connection.imobiliaria &&
+                                (agency === "todas" || connection.imobiliaria === agency),
+                            )
+                            .map((connection) => (
+                              <option key={connection.id} value={connection.id!}>
+                                {connection.imobiliaria} ·{" "}
+                                {connection.accountLabel || connection.accountId}
+                              </option>
+                            ))}
+                        </select>
+                      </Field>
+                      <Field label="Nome da campanha" error={errors["name"]}>
+                        <input
+                          className={fieldClass}
+                          name="name"
+                          aria-invalid={Boolean(errors["name"])}
+                          value={payload.name ?? ""}
+                          maxLength={150}
+                          onChange={(event) => update({ name: event.target.value })}
+                        />
+                      </Field>
+                      {assets.isFetching ? (
+                        <p role="status" className="text-sm">
+                          Conferindo conta e identidade…
                         </p>
+                      ) : assets.isError ? (
+                        <p role="alert" className="text-sm text-red-800">
+                          A conta ou Página não está acessível. Revise a conexão em Integrações.
+                        </p>
+                      ) : (
+                        assets.data && (
+                          <p className="text-sm text-foreground/75">
+                            Página: <strong>{assets.data.page.name}</strong> · Conta{" "}
+                            {assets.data.accountId} · {assets.data.currency} ·{" "}
+                            {assets.data.timezone}
+                          </p>
+                        )
                       )}
-                      <MetaPublicationPicker
+                    </StudioCard>
+                  )}
+                  {step === 1 && (
+                    <>
+                      <StudioCard title="Destino e objetivo" icon={Target}>
+                        <div className="studio-field-grid">
+                          {(
+                            Object.keys(metaDestinations) as Array<keyof typeof metaDestinations>
+                          ).map((key) => {
+                            const item = metaDestinations[key];
+                            const unavailable =
+                              key === "lead_form" && !assets.data?.forms.length
+                                ? "Requer formulário mapeado"
+                                : key === "instagram_profile" && !assets.data?.instagram
+                                  ? "Requer Instagram vinculado"
+                                  : key === "whatsapp" && !assets.data?.whatsappAvailable
+                                    ? "Requer WhatsApp Business vinculado"
+                                    : undefined;
+                            const Icon = {
+                              website: Globe2,
+                              lead_form: ClipboardCheck,
+                              instagram_profile: Instagram,
+                              whatsapp: MessageCircle,
+                              post_engagement: Layers3,
+                            }[key];
+                            return (
+                              <StudioChoice
+                                key={key}
+                                label={item.label}
+                                icon={Icon}
+                                detail={unavailable}
+                                selected={(payload.destination ?? "website") === key}
+                                disabled={Boolean(unavailable)}
+                                onClick={() =>
+                                  update({
+                                    destination: key,
+                                    placements: undefined,
+                                    publication:
+                                      key === "post_engagement" ? payload.publication : undefined,
+                                  })
+                                }
+                              />
+                            );
+                          })}
+                        </div>
+                        {payload.destination === "instagram_profile" && assets.data?.instagram && (
+                          <p className="text-sm">@{assets.data.instagram.username}</p>
+                        )}
+                      </StudioCard>
+                      {(!payload.destination ||
+                        ["website", "lead_form"].includes(payload.destination)) && (
+                        <Field label="Endereço HTTPS de destino" error={errors["websiteUrl"]}>
+                          <input
+                            type="url"
+                            className={fieldClass}
+                            name="websiteUrl"
+                            aria-invalid={Boolean(errors["websiteUrl"])}
+                            value={payload.websiteUrl ?? ""}
+                            placeholder="https://"
+                            onChange={(event) => update({ websiteUrl: event.target.value })}
+                          />
+                        </Field>
+                      )}
+                      {payload.destination === "lead_form" && (
+                        <Field label="Formulário autorizado e mapeado" error={errors["formId"]}>
+                          <select
+                            className={fieldClass}
+                            name="formId"
+                            aria-invalid={Boolean(errors["formId"])}
+                            value={payload.formId ?? ""}
+                            onChange={(event) => update({ formId: event.target.value })}
+                          >
+                            <option value="">Selecionar formulário</option>
+                            {assets.data?.forms.map((form) => (
+                              <option key={form.id} value={form.id}>
+                                {form.name || form.id}
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+                      )}
+                      <MetaTargetingFields
                         key={connectionId}
                         scope={assetScope}
+                        payload={payload}
                         canInstagram={Boolean(assets.data?.instagram)}
-                        selected={payload.publication}
-                        onSelect={(publication) => update({ publication, placements: undefined })}
+                        onChange={update}
                       />
-                    </>
-                  ) : (
-                    <>
-                      <Field label="Imagem aprovada da conta" error={errors["creative.imageHash"]}>
-                        <select
-                          className={fieldClass}
-                          name="creative.imageHash"
-                          aria-invalid={Boolean(errors["creative.imageHash"])}
-                          value={payload.creative?.imageHash ?? ""}
-                          onChange={(event) =>
-                            update({
-                              creative: { ...payload.creative, imageHash: event.target.value },
-                            })
-                          }
-                        >
-                          <option value="">Escolher uma imagem</option>
-                          {assets.data?.images.map((image) => (
-                            <option key={image.hash} value={image.hash}>
-                              {image.name || image.hash}
-                            </option>
-                          ))}
-                        </select>
-                      </Field>
-                      <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold text-primary focus-within:ring-2 focus-within:ring-primary">
-                        <Upload className="size-4" />
-                        {imageUpload.isPending
-                          ? "Enviando imagem…"
-                          : "Enviar imagem aprovada · JPEG/PNG até 5 MB"}
+                      <label className="flex min-h-11 items-start gap-3 text-sm">
                         <input
-                          type="file"
-                          accept="image/jpeg,image/png"
-                          className="sr-only"
-                          disabled={!connectionId || imageUpload.isPending}
-                          onChange={(event) => {
-                            const file = event.target.files?.[0];
-                            if (file) imageUpload.mutate(file);
-                            event.target.value = "";
-                          }}
+                          type="checkbox"
+                          className="mt-1 size-5 shrink-0"
+                          name="housingConfirmed"
+                          aria-invalid={Boolean(errors["housingConfirmed"])}
+                          checked={payload.housingConfirmed === true}
+                          onChange={(event) =>
+                            update({ housingConfirmed: event.target.checked ? true : undefined })
+                          }
                         />
+                        Confirmo a categoria especial de anúncios imobiliários (Habitação) para esta
+                        campanha no Brasil.
                       </label>
-                      {selectedImage?.url && (
-                        <img
-                          src={selectedImage.url}
-                          alt="Imagem selecionada para o anúncio"
-                          className="max-h-48 w-full rounded-xl object-contain"
-                        />
-                      )}
-                      <Field label="Título" error={errors["creative.title"]}>
-                        <input
-                          className={fieldClass}
-                          name="creative.title"
-                          aria-invalid={Boolean(errors["creative.title"])}
-                          value={payload.creative?.title ?? ""}
-                          maxLength={100}
-                          onChange={(event) =>
-                            update({ creative: { ...payload.creative, title: event.target.value } })
-                          }
-                        />
-                      </Field>
-                      <Field label="Texto do anúncio" error={errors["creative.message"]}>
-                        <textarea
-                          className={`${fieldClass} min-h-28`}
-                          name="creative.message"
-                          aria-invalid={Boolean(errors["creative.message"])}
-                          value={payload.creative?.message ?? ""}
-                          maxLength={2000}
-                          onChange={(event) =>
-                            update({
-                              creative: { ...payload.creative, message: event.target.value },
-                            })
-                          }
-                        />
-                      </Field>
-                      <Field label="Chamada para ação">
-                        <select
-                          className={fieldClass}
-                          value={payload.creative?.callToAction ?? "LEARN_MORE"}
-                          onChange={(event) =>
-                            update({
-                              creative: {
-                                ...payload.creative,
-                                callToAction: event.target.value as "LEARN_MORE" | "CONTACT_US",
-                              },
-                            })
+                    </>
+                  )}
+                  {step === 2 && (
+                    <StudioCard title="Orçamento e calendário" icon={Wallet}>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <Field label="Tipo de orçamento">
+                          <select
+                            className={fieldClass}
+                            value={payload.budget?.kind ?? "daily"}
+                            onChange={(event) =>
+                              update({
+                                budget: {
+                                  ...payload.budget,
+                                  kind: event.target.value as "daily" | "lifetime",
+                                  currency: "BRL",
+                                },
+                              })
+                            }
+                          >
+                            <option value="daily">Diário</option>
+                            <option value="lifetime">Total do período</option>
+                          </select>
+                        </Field>
+                        <Field label="Valor (R$)" error={errors["budget.amountMinor"]}>
+                          <input
+                            inputMode="decimal"
+                            className={fieldClass}
+                            placeholder="50,00"
+                            name="budget.amountMinor"
+                            aria-invalid={Boolean(errors["budget.amountMinor"])}
+                            value={budgetText}
+                            onChange={(event) => {
+                              setBudgetText(event.target.value);
+                              update({
+                                budget: {
+                                  ...payload.budget,
+                                  amountMinor: brlAmountMinor(event.target.value),
+                                  currency: "BRL",
+                                },
+                              });
+                            }}
+                          />
+                        </Field>
+                        <Field label="Início" error={errors["budget.startTime"]}>
+                          <input
+                            type="datetime-local"
+                            className={fieldClass}
+                            name="budget.startTime"
+                            aria-invalid={Boolean(errors["budget.startTime"])}
+                            value={
+                              dateDrafts.startTime ??
+                              accountDateTimeInput(payload.budget?.startTime, timeZone)
+                            }
+                            onInput={(event) => changeDate("startTime", event.currentTarget.value)}
+                            onChange={(event) => changeDate("startTime", event.currentTarget.value)}
+                          />
+                        </Field>
+                        <Field
+                          label={
+                            payload.budget?.kind === "lifetime"
+                              ? "Término obrigatório"
+                              : "Término (opcional)"
                           }
                         >
-                          <option value="LEARN_MORE">Saiba mais</option>
-                          <option value="CONTACT_US">Fale conosco</option>
+                          <input
+                            type="datetime-local"
+                            className={fieldClass}
+                            value={
+                              dateDrafts.endTime ??
+                              accountDateTimeInput(payload.budget?.endTime, timeZone)
+                            }
+                            onInput={(event) => changeDate("endTime", event.currentTarget.value)}
+                            onChange={(event) => changeDate("endTime", event.currentTarget.value)}
+                          />
+                        </Field>
+                      </div>
+                    </StudioCard>
+                  )}
+                  {step === 3 && (
+                    <>
+                      <Field label="Origem do criativo">
+                        <select
+                          className={fieldClass}
+                          value={payload.destination === "post_engagement" ? "post" : "new"}
+                          onChange={(event) => {
+                            if (event.target.value === "post")
+                              update({ destination: "post_engagement", placements: undefined });
+                            else if (payload.destination === "post_engagement")
+                              update({
+                                destination: "website",
+                                publication: undefined,
+                                placements: undefined,
+                              });
+                          }}
+                        >
+                          <option value="new">Criar um novo criativo</option>
+                          <option value="post">Usar publicação existente · Engajamento</option>
                         </select>
                       </Field>
+                      {payload.destination === "post_engagement" ? (
+                        <>
+                          {errors.publication && (
+                            <p role="alert" className="text-sm text-destructive">
+                              {errors.publication}
+                            </p>
+                          )}
+                          <MetaPublicationPicker
+                            key={connectionId}
+                            scope={assetScope}
+                            canInstagram={Boolean(assets.data?.instagram)}
+                            selected={payload.publication}
+                            onSelect={(publication) =>
+                              update({ publication, placements: undefined })
+                            }
+                          />
+                        </>
+                      ) : (
+                        <>
+                          <StudioCard title="Mídia" icon={ImageIcon}>
+                            <Field
+                              label="Imagem da biblioteca"
+                              error={errors["creative.imageHash"]}
+                            >
+                              <select
+                                className={fieldClass}
+                                name="creative.imageHash"
+                                aria-invalid={Boolean(errors["creative.imageHash"])}
+                                value={payload.creative?.imageHash ?? ""}
+                                onChange={(event) =>
+                                  update({
+                                    creative: {
+                                      ...payload.creative,
+                                      imageHash: event.target.value,
+                                    },
+                                  })
+                                }
+                              >
+                                <option value="">Escolher uma imagem</option>
+                                {assets.data?.images.map((image) => (
+                                  <option key={image.hash} value={image.hash}>
+                                    {image.name || image.hash}
+                                  </option>
+                                ))}
+                              </select>
+                            </Field>
+                            <label
+                              className="studio-dropzone cursor-pointer text-sm font-semibold text-primary focus-within:ring-2 focus-within:ring-primary"
+                              onDragOver={(event) => {
+                                if (connectionId) event.preventDefault();
+                              }}
+                              onDrop={(event) => {
+                                if (connectionId && !imageUpload.isPending) {
+                                  event.preventDefault();
+                                  const file = event.dataTransfer.files[0];
+                                  if (file) imageUpload.mutate(file);
+                                }
+                              }}
+                            >
+                              <Upload className="size-4" />
+                              {imageUpload.isPending
+                                ? "Enviando imagem…"
+                                : "Enviar imagem aprovada · JPEG/PNG até 5 MB"}
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png"
+                                className="sr-only"
+                                disabled={!connectionId || imageUpload.isPending}
+                                onChange={(event) => {
+                                  const file = event.target.files?.[0];
+                                  if (file) imageUpload.mutate(file);
+                                  event.target.value = "";
+                                }}
+                              />
+                            </label>
+                            {selectedImage?.url && (
+                              <img
+                                src={selectedImage.url}
+                                alt="Imagem selecionada para o anúncio"
+                                className="max-h-48 w-full rounded-xl object-contain"
+                              />
+                            )}
+                            {imageUpload.isError && (
+                              <p role="alert" className="text-sm text-destructive">
+                                A imagem não foi enviada. Confira o arquivo e a conexão.
+                              </p>
+                            )}
+                          </StudioCard>
+                          <StudioCard title="Texto e chamada para ação" icon={ClipboardCheck}>
+                            <Field label="Título" error={errors["creative.title"]}>
+                              <input
+                                className={fieldClass}
+                                name="creative.title"
+                                aria-invalid={Boolean(errors["creative.title"])}
+                                value={payload.creative?.title ?? ""}
+                                maxLength={100}
+                                onChange={(event) =>
+                                  update({
+                                    creative: { ...payload.creative, title: event.target.value },
+                                  })
+                                }
+                              />
+                            </Field>
+                            <Field label="Texto do anúncio" error={errors["creative.message"]}>
+                              <textarea
+                                className={`${fieldClass} min-h-28`}
+                                name="creative.message"
+                                aria-invalid={Boolean(errors["creative.message"])}
+                                value={payload.creative?.message ?? ""}
+                                maxLength={2000}
+                                onChange={(event) =>
+                                  update({
+                                    creative: { ...payload.creative, message: event.target.value },
+                                  })
+                                }
+                              />
+                            </Field>
+                            {payload.destination === "instagram_profile" ||
+                            payload.destination === "whatsapp" ? (
+                              <p className="text-sm">
+                                Chamada para ação ·{" "}
+                                {payload.destination === "instagram_profile"
+                                  ? "Ver perfil do Instagram"
+                                  : "Enviar mensagem no WhatsApp"}
+                              </p>
+                            ) : (
+                              <Field label="Chamada para ação">
+                                <select
+                                  className={fieldClass}
+                                  value={payload.creative?.callToAction ?? "LEARN_MORE"}
+                                  onChange={(event) =>
+                                    update({
+                                      creative: {
+                                        ...payload.creative,
+                                        callToAction: event.target.value as
+                                          | "LEARN_MORE"
+                                          | "CONTACT_US",
+                                      },
+                                    })
+                                  }
+                                >
+                                  <option value="LEARN_MORE">Saiba mais</option>
+                                  <option value="CONTACT_US">Fale conosco</option>
+                                </select>
+                              </Field>
+                            )}
+                          </StudioCard>
+                          {(payload.creative?.title ||
+                            payload.creative?.message ||
+                            selectedImage?.url) && (
+                            <StudioCard title="Prévia do criativo" className="studio-preview">
+                              {selectedImage?.url && (
+                                <img
+                                  referrerPolicy="no-referrer"
+                                  src={selectedImage.url}
+                                  alt="Prévia do anúncio"
+                                />
+                              )}
+                              <strong>{payload.creative?.title}</strong>
+                              <p className="whitespace-pre-wrap text-sm">
+                                {payload.creative?.message}
+                              </p>
+                            </StudioCard>
+                          )}
+                        </>
+                      )}
                     </>
                   )}
-                </>
-              )}
-              {step === 4 && (
-                <>
-                  <dl className="grid grid-cols-1 gap-4 border-y py-4 text-sm sm:grid-cols-2">
-                    <Review label="Campanha" value={payload.name} />
-                    <Review
-                      label="Imobiliária / conta"
-                      value={`${scopedAgency ?? "Não selecionada"} · ${assets.data?.accountId ?? draft?.account_id ?? "—"}`}
-                    />
-                    <Review label="Página" value={assets.data?.page.name ?? payload.pageId} />
-                    <Review
-                      label="Destino"
-                      value={
-                        payload.destination === "lead_form"
-                          ? `Formulário ${payload.formId ?? "não selecionado"}`
-                          : payload.destination
-                            ? metaDestinations[payload.destination].label
-                            : payload.websiteUrl
-                      }
-                    />
-                    <Review
-                      label="Orçamento"
-                      value={
-                        payload.budget?.amountMinor
-                          ? `${(Number(payload.budget.amountMinor) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} · ${payload.budget.kind === "lifetime" ? "total" : "diário"}`
-                          : undefined
-                      }
-                    />
-                    <Review
-                      label="Calendário da conta"
-                      value={`${accountDateTimeInput(payload.budget?.startTime, timeZone) || "Início pendente"} → ${accountDateTimeInput(payload.budget?.endTime, timeZone) || "Sem término"} · ${timeZone}`}
-                    />
-                    <Review
-                      label="Localização"
-                      value={
-                        payload.regions?.length
-                          ? payload.regions.map((region) => region.name).join(", ")
-                          : "Brasil inteiro"
-                      }
-                    />
-                    <Review
-                      label="Posicionamentos"
-                      value={(
-                        payload.placements ?? [
-                          availableMetaPlacements(
-                            payload.destination ?? "website",
-                            payload.publication?.platform,
-                          )[0],
-                        ]
-                      )
-                        .map((key) => metaPlacementLabels[key])
-                        .join(", ")}
-                    />
-                    {payload.publication && (
-                      <Review
-                        label="Publicação original"
-                        value={`${payload.publication.platform} · ${payload.publication.id}`}
-                      />
-                    )}
-                    <Review label="Criação" value="Campanha, conjunto e anúncio pausados" />
-                    <Review
-                      label="Revisão da Meta"
-                      value="A aprovação e a entrega serão verificadas separadamente"
-                    />
-                  </dl>
-                  {selectedImage?.url && (
-                    <img
-                      src={selectedImage.url}
-                      alt="Conteúdo selecionado para revisão"
-                      className="max-h-48 w-full object-contain"
-                    />
-                  )}
-                  {!payload.publication && (
+                  {step === 4 && (
                     <>
-                      <p className="font-semibold">{payload.creative?.title}</p>
-                      <p className="whitespace-pre-wrap text-sm">{payload.creative?.message}</p>
+                      <StudioReviewCard
+                        title="Conta e identidade"
+                        icon={Building2}
+                        onEdit={() => setStep(0)}
+                      >
+                        <Review label="Campanha" value={payload.name} />
+                        <Review
+                          label="Imobiliária e conta"
+                          value={`${scopedAgency ?? "Selecione a imobiliária"} · ${assets.data?.accountId ?? draft?.account_id ?? "—"}`}
+                        />
+                        <Review label="Página" value={assets.data?.page.name ?? payload.pageId} />
+                      </StudioReviewCard>
+                      <StudioReviewCard
+                        title="Público e destino"
+                        icon={MapPin}
+                        onEdit={() => setStep(1)}
+                      >
+                        <Review
+                          label="Destino"
+                          value={metaDestinations[payload.destination ?? "website"].label}
+                        />
+                        <Review
+                          label="Localização"
+                          value={
+                            payload.regions?.map((region) => region.name).join(", ") ||
+                            "Brasil inteiro"
+                          }
+                        />
+                        <Review
+                          label="Posicionamentos"
+                          value={(
+                            payload.placements ?? [
+                              availableMetaPlacements(
+                                payload.destination ?? "website",
+                                payload.publication?.platform,
+                              )[0],
+                            ]
+                          )
+                            .map((key) => metaPlacementLabels[key])
+                            .join(", ")}
+                        />
+                      </StudioReviewCard>
+                      <StudioReviewCard
+                        title="Orçamento e calendário"
+                        icon={Wallet}
+                        onEdit={() => setStep(2)}
+                      >
+                        <Review
+                          label="Orçamento"
+                          value={
+                            payload.budget?.amountMinor
+                              ? `${(Number(payload.budget.amountMinor) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} · ${payload.budget.kind === "lifetime" ? "total" : "diário"}`
+                              : undefined
+                          }
+                        />
+                        <Review
+                          label="Início"
+                          value={formatStudioDate(
+                            accountDateTimeInput(payload.budget?.startTime, timeZone),
+                          )}
+                        />
+                        <Review
+                          label="Término"
+                          value={
+                            formatStudioDate(
+                              accountDateTimeInput(payload.budget?.endTime, timeZone),
+                            ) || "Sem término"
+                          }
+                        />
+                      </StudioReviewCard>
+                      <StudioReviewCard
+                        title="Criativo e conteúdo"
+                        icon={ImageIcon}
+                        onEdit={() => setStep(3)}
+                      >
+                        {payload.publication ? (
+                          <Review
+                            label="Publicação original"
+                            value={`${payload.publication.platform} · ${payload.publication.id}`}
+                          />
+                        ) : (
+                          <>
+                            <Review label="Título" value={payload.creative?.title} />
+                            <Review label="Texto" value={payload.creative?.message} />
+                          </>
+                        )}
+                      </StudioReviewCard>
+                      {!payload.publication && selectedImage?.url && (
+                        <StudioCard
+                          title="Imagem selecionada"
+                          icon={ImageIcon}
+                          className="studio-preview"
+                        >
+                          <img
+                            src={selectedImage.url}
+                            alt="Prévia do criativo escolhido"
+                            referrerPolicy="no-referrer"
+                          />
+                        </StudioCard>
+                      )}
+                      {!locked && (
+                        <label className="flex min-h-11 items-start gap-3 text-sm">
+                          <input
+                            className="mt-1 size-5 shrink-0"
+                            type="checkbox"
+                            checked={confirmed}
+                            onChange={(event) => setConfirmed(event.target.checked)}
+                          />
+                          Revisei identidade, destino, orçamento e calendário. Autorizo criar esta
+                          revisão pausada na Meta.
+                        </label>
+                      )}
                     </>
                   )}
-                  {!locked && (
-                    <label className="flex min-h-11 items-start gap-3 text-sm">
-                      <input
-                        className="mt-1 size-5 shrink-0"
-                        type="checkbox"
-                        checked={confirmed}
-                        onChange={(event) => setConfirmed(event.target.checked)}
-                      />
-                      Revisei identidade, destino, orçamento e calendário. Autorizo criar esta
-                      revisão pausada na Meta.
-                    </label>
-                  )}
-                </>
-              )}
-            </fieldset>
-            {currentDraft?.commands?.map((command) => (
-              <section key={command.id} className="mt-5 border-t pt-4">
-                <h4 className="text-sm font-semibold">Comando · {command.state}</h4>
-                <ul className="mt-2 space-y-2 text-xs">
-                  {Object.entries(command.steps).map(([name, result]) => (
-                    <li key={name} className="break-all">
-                      {name}: {result.state}
-                      {result.id ? ` · ID ${result.id}` : ""}
-                    </li>
-                  ))}
-                </ul>
-                {["uncertain", "partial", "failed", "incerto", "parcial", "falhou"].includes(
-                  command.state,
-                ) && (
-                  <Button
-                    variant="outline"
-                    className="mt-3 min-h-11"
-                    disabled={recovery.isPending}
-                    onClick={() => recovery.mutate(command.id)}
-                  >
-                    Conferir resultado na Meta
-                  </Button>
-                )}
-                {actions.can(
-                  command.kind === "create_paused"
-                    ? "send_paused"
-                    : command.kind === "change_budget"
-                      ? "change_budget"
-                      : "set_delivery",
-                  currentDraft.imobiliaria,
-                ) &&
-                  command.draft_revision === currentDraft.revision &&
-                  ["failed", "partial"].includes(command.state) &&
-                  Object.values(command.steps).every(
-                    (result) => result?.state !== "uncertain" && result?.state !== "sending",
-                  ) && (
-                    <Button
-                      variant="outline"
-                      className="mt-3 min-h-11"
-                      disabled={resume.isPending}
-                      onClick={() => resume.mutate(command.id)}
-                    >
-                      {command.kind === "create_paused"
-                        ? "Retomar etapas pendentes · pausado"
+                </fieldset>
+                {currentDraft?.commands?.map((command) => (
+                  <section key={command.id} className="mt-5 border-t pt-4">
+                    <h4 className="text-sm font-semibold">Comando · {command.state}</h4>
+                    <ul className="mt-2 space-y-2 text-xs">
+                      {Object.entries(command.steps).map(([name, result]) => (
+                        <li key={name} className="break-all">
+                          {name}: {result.state}
+                          {result.id ? ` · ID ${result.id}` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                    {["uncertain", "partial", "failed", "incerto", "parcial", "falhou"].includes(
+                      command.state,
+                    ) && (
+                      <Button
+                        variant="outline"
+                        className="mt-3 min-h-11"
+                        disabled={recovery.isPending}
+                        onClick={() => recovery.mutate(command.id)}
+                      >
+                        Conferir resultado na Meta
+                      </Button>
+                    )}
+                    {actions.can(
+                      command.kind === "create_paused"
+                        ? "send_paused"
                         : command.kind === "change_budget"
-                          ? "Retomar alteração de orçamento confirmada"
-                          : command.payload.status === "ACTIVE"
-                            ? "Retomar ativação confirmada"
-                            : "Retomar pausa confirmada"}
-                    </Button>
+                          ? "change_budget"
+                          : "set_delivery",
+                      currentDraft.imobiliaria,
+                    ) &&
+                      command.draft_revision === currentDraft.revision &&
+                      ["failed", "partial"].includes(command.state) &&
+                      Object.values(command.steps).every(
+                        (result) => result?.state !== "uncertain" && result?.state !== "sending",
+                      ) && (
+                        <Button
+                          variant="outline"
+                          className="mt-3 min-h-11"
+                          disabled={resume.isPending}
+                          onClick={() => resume.mutate(command.id)}
+                        >
+                          {command.kind === "create_paused"
+                            ? "Retomar etapas pendentes · pausado"
+                            : command.kind === "change_budget"
+                              ? "Retomar alteração de orçamento confirmada"
+                              : command.payload.status === "ACTIVE"
+                                ? "Retomar ativação confirmada"
+                                : "Retomar pausa confirmada"}
+                        </Button>
+                      )}
+                  </section>
+                ))}
+                {currentDraft &&
+                  live.data?.hierarchy &&
+                  ["pausado_na_meta", "ativo"].includes(currentDraft.status) && (
+                    <DraftManagement
+                      draft={currentDraft}
+                      range={range}
+                      hierarchy={live.data.hierarchy}
+                      onRefresh={refresh}
+                      onDuplicate={() => {
+                        setDraft(null);
+                        setPayload({ ...payload, name: `${payload.name ?? "Anúncio"} · cópia` });
+                        setDirty(true);
+                        setStep(0);
+                        setConfirmed(false);
+                      }}
+                    />
                   )}
-              </section>
-            ))}
-            {currentDraft &&
-              live.data?.hierarchy &&
-              ["pausado_na_meta", "ativo"].includes(currentDraft.status) && (
-                <DraftManagement
-                  draft={currentDraft}
-                  range={range}
-                  hierarchy={live.data.hierarchy}
-                  onRefresh={refresh}
-                  onDuplicate={() => {
-                    setDraft(null);
-                    setPayload({ ...payload, name: `${payload.name ?? "Anúncio"} · cópia` });
-                    setDirty(true);
-                    setStep(0);
-                    setConfirmed(false);
-                  }}
-                />
-              )}
-            <footer className="mt-5 flex shrink-0 flex-wrap gap-2 border-t pt-5">
+              </div>
+            </div>
+            <footer className="studio-footer mt-auto">
               <Button
                 variant="ghost"
                 className="min-h-11"
@@ -1129,7 +1213,7 @@ export function MetaAdWorkspace({
                 )
               )}
             </footer>
-            <p role="status" className="mt-3 text-xs text-foreground/70">
+            <p role="status" className="px-5 pb-3 text-xs text-foreground/70">
               {working
                 ? "Aguardando confirmação do servidor…"
                 : dirty
@@ -1152,6 +1236,10 @@ function Field({ label, children, error }: { label: string; children: ReactNode;
       {error && <span className="mt-1 block text-xs font-normal text-red-800">{error}</span>}
     </label>
   );
+}
+function formatStudioDate(value: string) {
+  const [date, time] = value.split("T");
+  return date && time ? `${date.split("-").reverse().join("/")} · ${time}` : undefined;
 }
 function Review({ label, value }: { label: string; value?: string }) {
   return (

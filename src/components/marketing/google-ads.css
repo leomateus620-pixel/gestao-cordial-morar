@@ -676,3 +676,36 @@
 .gads-plot [tabindex="-1"]:focus {
   outline: none;
 }
+
+.gads-scope-bar {
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--gads-border);
+  border-radius: 0.85rem;
+  background: var(--gads-surface);
+  gap: 0.4rem 1rem;
+}
+.gads-scope-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.8rem;
+  font-size: 0.82rem;
+}
+.gads-scope-summary strong {
+  color: var(--gads-text);
+}
+.gads-scope-summary span {
+  color: var(--gads-muted);
+}
+.gads-scope-summary span + span {
+  padding-inline-start: 0.8rem;
+  border-inline-start: 1px solid var(--gads-border);
+}
+.gads-filter-empty {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 1rem;
+}

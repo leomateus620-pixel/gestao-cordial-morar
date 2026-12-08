@@ -16,7 +16,8 @@ export type MarketingAction =
   | "financial_report"
   | "manage_connection"
   | "manage_manual"
-  | "manage_all_manual";
+  | "manage_all_manual"
+  | "google_manage_campaigns";
 export type MarketingAccess = { isAdmin: boolean; isReviewer: boolean; financialVisible: boolean };
 
 /** Deny wins, including an accidentally combined reviewer + administrator account. */
@@ -71,6 +72,7 @@ export async function marketingAccess(
         "set_delivery",
         "financial_report",
         "manage_all_manual",
+        "google_manage_campaigns",
       ].includes(action)
     )
       throw new AdProviderError("no_permission", "Ação não permitida para este perfil.");

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Wallet,
   MousePointer2,
@@ -39,6 +39,8 @@ export function GoogleMarketingView({
   canViewFinancialInsights = false,
   preferenceKey,
   isRefreshing = false,
+  renderInventory,
+  clearFilters,
 }: {
   data: GoogleMarketingOverview;
   area: "overview" | "campaigns";
@@ -49,6 +51,8 @@ export function GoogleMarketingView({
   canViewFinancialInsights?: boolean;
   preferenceKey?: string;
   isRefreshing?: boolean;
+  renderInventory?: (id: string, currency: string | null) => ReactNode;
+  clearFilters?: () => void;
 }) {
   const [selectedMetrics, setSelectedMetrics] = useState<Metric[]>([
     "cost",
@@ -143,6 +147,7 @@ export function GoogleMarketingView({
               currency={selected.currency}
               timezone={selected.timezone}
             />
+            {renderInventory?.(selected.id, selected.currency)}
           </>
         ) : (
           <p className="gads-empty">
@@ -153,12 +158,14 @@ export function GoogleMarketingView({
     );
   return (
     <div className="gads-root">
-      <GoogleDataInfo data={data} isRefreshing={isRefreshing} />
-      {data.activeCampaigns !== undefined && (
-        <p className="gads-empty">
-          {data.activeCampaigns}{" "}
-          {data.activeCampaigns === 1 ? "campanha ativa" : "campanhas ativas"} neste filtro
-        </p>
+      <GoogleDataInfo data={data} isRefreshing={isRefreshing} showScope />
+      {data.total === 0 && clearFilters && (
+        <section className="gads-surface gads-filter-empty" aria-label="Resultado dos filtros">
+          <strong>Nenhuma campanha corresponde aos filtros</strong>
+          <button type="button" className="gads-text-button" onClick={clearFilters}>
+            Limpar busca e status
+          </button>
+        </section>
       )}
       {area === "overview" && (
         <>
