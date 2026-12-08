@@ -145,10 +145,19 @@ function checkAccess() {
   if (params.get("role") === "meta_reviewer")
     throw new Error("Acesso a Atendimentos indisponível para este perfil.");
 }
+function checkWriteAccess() {
+  checkAccess();
+  if (params.get("role") === "atendimentos_viewer")
+    throw new Error("Perfil somente de consulta: não é possível alterar atendimentos.");
+}
 function visibleRows() {
-  return params.get("role") === "corretor"
-    ? rows.filter((item) => item.corretorId === brokerId)
-    : rows;
+  const role = params.get("role");
+  const scoped =
+    role === "corretor" ? rows.filter((item) => item.corretorId === brokerId) : rows;
+  if (role === "atendimentos_viewer") {
+    return scoped.map((item) => ({ ...item, visita: undefined }));
+  }
+  return scoped;
 }
 let failList = params.get("state") === "error";
 export function failNextList() {
@@ -190,7 +199,7 @@ export async function scheduleAttendanceVisit({
   data: { id: string; version: string; selection: AttendanceVisitSelection };
 }) {
   await new Promise((resolve) => setTimeout(resolve, 450));
-  checkAccess();
+  checkWriteAccess();
   if (params.get("state") === "mutation-error") throw new Error("Falha sintética ao salvar a visita.");
   const row = rows.find((item) => item.id === data.id);
   if (!row || row.atualizadoEm !== data.version)
@@ -252,7 +261,7 @@ export async function updateAttendance({
 }: {
   data: { id: string; patch: AtendimentoUpdatePatch };
 }) {
-  checkAccess();
+  checkWriteAccess();
   await new Promise((resolve) => setTimeout(resolve, 450));
   if (params.get("state") === "mutation-error")
     throw new Error("Falha sintética: alteração não salva.");
@@ -277,7 +286,7 @@ export async function addAttendanceNote({
 }: {
   data: { attendanceId: string; texto: string };
 }) {
-  checkAccess();
+  checkWriteAccess();
   extraHistory.set(data.attendanceId, [
     {
       id: crypto.randomUUID(),
@@ -300,6 +309,7 @@ export async function addAttendanceNote({
   return { ok: true };
 }
 export async function createAttendance({ data }: { data: AtendimentoCreateInput }) {
+  checkWriteAccess();
   const row: Atendimento = {
     ...data,
     id: crypto.randomUUID(),
@@ -315,6 +325,7 @@ export async function createAttendance({ data }: { data: AtendimentoCreateInput 
   return structuredClone(row);
 }
 export async function deleteAttendance({ data }: { data: { id: string } }) {
+  checkWriteAccess();
   rows = rows.filter((item) => item.id !== data.id);
   return true;
 }
