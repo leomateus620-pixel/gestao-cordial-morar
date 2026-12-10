@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgenciamentoBonusPanel } from "@/components/agenciamentos/AgenciamentoBonusPanel";
 import { AgenciamentoBonusRegistryDrawer } from "@/components/agenciamentos/AgenciamentoBonusRegistryDrawer";
+import { AgenciamentoBonusSwapDialog } from "@/components/agenciamentos/AgenciamentoBonusSwapDialog";
 import { AgenciamentoCard } from "@/components/agenciamentos/AgenciamentoCard";
 import { usePlacaPhotoActions, usePlacaPhotoUrls } from "@/hooks/usePlacaPhoto";
 import { AgenciamentoDetailDrawer } from "@/components/agenciamentos/AgenciamentoDetailDrawer";
@@ -53,6 +54,7 @@ import { canEditAgenciamento, getAgenciamentoPeriodLabel } from "@/services/agen
 import type {
   Agenciamento,
   AgenciamentoBonus,
+  AgenciamentoBonusItem,
   AgenciamentoBonusStatus,
   AgenciamentoFinalidade,
   AgenciamentoInput,
@@ -117,6 +119,7 @@ function Page() {
     updateBonusStatus,
     isUpdatingBonusStatus,
     canValidateBonuses,
+    swapBonusItem,
     summary,
     createAgenciamento,
     updateAgenciamento,
@@ -144,6 +147,10 @@ function Page() {
   const [pendingReject, setPendingReject] = useState<Agenciamento | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [bonusRegistryOpen, setBonusRegistryOpen] = useState(false);
+  const [bonusSwapTarget, setBonusSwapTarget] = useState<{
+    bonus: AgenciamentoBonus;
+    item: AgenciamentoBonusItem;
+  } | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
   const currentUserBroker = useMemo(
@@ -337,6 +344,39 @@ function Page() {
       }
     },
     [showFeedback, updateBonusStatus],
+  );
+
+  const handleOpenBonusItem = useCallback(
+    (agenciamentoId: string) => {
+      const found = visibleAgenciamentos.find((item) => item.id === agenciamentoId);
+      if (found) setSelectedAgenciamento(found);
+      else showFeedback("Este agenciamento não está disponível na sua lista.", "error");
+    },
+    [showFeedback, visibleAgenciamentos],
+  );
+
+  // Admin troca qualquer imóvel de bonificação pendente; o corretor dono troca os que não contam.
+  const canSwapBonusItem = useCallback(
+    (bonus: AgenciamentoBonus, item: AgenciamentoBonusItem) =>
+      bonus.status === "pendente" &&
+      (canValidateBonuses || (bonus.corretorId === effectiveBrokerId && !item.conta)),
+    [canValidateBonuses, effectiveBrokerId],
+  );
+
+  const handleSwapBonusItem = useCallback(
+    (bonus: AgenciamentoBonus, item: AgenciamentoBonusItem) => setBonusSwapTarget({ bonus, item }),
+    [],
+  );
+
+  const handleConfirmBonusSwap = useCallback(
+    async (incluidoId: string, motivo: string) => {
+      const removidoId = bonusSwapTarget?.item.agenciamentoId;
+      if (!bonusSwapTarget || !removidoId) return;
+      await swapBonusItem({ bonusId: bonusSwapTarget.bonus.id, removidoId, incluidoId, motivo });
+      setBonusSwapTarget(null);
+      showFeedback("Imóvel trocado na bonificação.");
+    },
+    [bonusSwapTarget, showFeedback, swapBonusItem],
   );
 
   const handleSubmit = useCallback(
@@ -671,6 +711,9 @@ function Page() {
           showBrokerName={canManage && filters.corretorId === "todos"}
           onOpenRegistry={() => setBonusRegistryOpen(true)}
           onReviewPending={handleReviewBlocking}
+          onOpenItem={handleOpenBonusItem}
+          canSwapItem={canSwapBonusItem}
+          onSwapItem={handleSwapBonusItem}
         />
 
 
@@ -682,6 +725,17 @@ function Page() {
           canValidate={canValidateBonuses}
           isUpdating={isUpdatingBonusStatus}
           onUpdateStatus={handleBonusStatusChange}
+          onOpenItem={handleOpenBonusItem}
+          canSwapItem={canSwapBonusItem}
+          onSwapItem={handleSwapBonusItem}
+        />
+
+        <AgenciamentoBonusSwapDialog
+          target={bonusSwapTarget}
+          onOpenChange={(open) => {
+            if (!open) setBonusSwapTarget(null);
+          }}
+          onConfirm={handleConfirmBonusSwap}
         />
 
 

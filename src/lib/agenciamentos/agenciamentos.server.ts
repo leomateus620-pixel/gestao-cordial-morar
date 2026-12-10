@@ -2,6 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   Agenciamento,
   AgenciamentoBonus,
+  AgenciamentoBonusCandidate,
+  AgenciamentoBonusDetail,
   AgenciamentoChecklist,
   AgenciamentoContatoPreferencial,
   AgenciamentoFinalidade,
@@ -309,6 +311,7 @@ export type AgenciamentoBonusDbRow = {
   placas_count: number;
   status: string;
   achieved_at: string;
+  cancelamento_origem?: string | null;
 };
 
 export function rowToBonus(row: AgenciamentoBonusDbRow): AgenciamentoBonus {
@@ -323,5 +326,111 @@ export function rowToBonus(row: AgenciamentoBonusDbRow): AgenciamentoBonus {
     placasCount: row.placas_count,
     status: row.status as AgenciamentoBonus["status"],
     conquistadoEm: row.achieved_at,
+    cancelamentoOrigem:
+      row.cancelamento_origem === "automatico" || row.cancelamento_origem === "manual"
+        ? row.cancelamento_origem
+        : undefined,
+  };
+}
+
+type BonusItemJson = {
+  item_id: string;
+  agenciamento_id: string | null;
+  codigo_cordial: string | null;
+  codigo_morar: string | null;
+  imobiliaria: string | null;
+  endereco_curto: string | null;
+  data_agenciamento: string | null;
+  placa_instalada: boolean;
+  conta: boolean;
+  motivos: string[] | null;
+  validado: boolean;
+  origem: string;
+};
+
+type BonusSwapJson = {
+  id: string;
+  removido: string | null;
+  incluido: string | null;
+  origem: string;
+  motivo: string;
+  feito_por: string | null;
+  feito_em: string;
+};
+
+export type AgenciamentoBonusDetailJson = {
+  bonus_id: string;
+  meta: number;
+  validos: number;
+  placas_validas: number;
+  incompleta: boolean;
+  itens: BonusItemJson[] | null;
+  trocas: BonusSwapJson[] | null;
+};
+
+const text = (value: string | null | undefined) => {
+  const trimmed = (value ?? "").trim();
+  return trimmed ? trimmed : undefined;
+};
+
+/** Converte o retorno de public.agenciamento_bonus_details para o formato da tela. */
+export function jsonToBonusDetail(json: AgenciamentoBonusDetailJson): AgenciamentoBonusDetail {
+  return {
+    meta: json.meta,
+    validos: json.validos,
+    placasValidas: json.placas_validas,
+    incompleta: json.incompleta,
+    itens: (json.itens ?? []).map((item) => ({
+      itemId: item.item_id,
+      agenciamentoId: item.agenciamento_id ?? undefined,
+      codigoCordial: text(item.codigo_cordial),
+      codigoMorar: text(item.codigo_morar),
+      imobiliaria: (item.imobiliaria as AgenciamentoImobiliaria | null) ?? undefined,
+      enderecoCurto: text(item.endereco_curto),
+      dataAgenciamento: item.data_agenciamento ?? undefined,
+      placaInstalada: Boolean(item.placa_instalada),
+      conta: Boolean(item.conta),
+      motivos: item.motivos ?? [],
+      validado: Boolean(item.validado),
+      origem:
+        item.origem === "troca_manual" || item.origem === "backfill" ? item.origem : "automatico",
+    })),
+    trocas: (json.trocas ?? []).map((swap) => ({
+      id: swap.id,
+      removido: text(swap.removido),
+      incluido: text(swap.incluido),
+      origem: swap.origem === "troca_manual" ? "troca_manual" : "automatico",
+      motivo: swap.motivo,
+      feitoPor: text(swap.feito_por),
+      feitoEm: swap.feito_em,
+    })),
+  };
+}
+
+export type AgenciamentoBonusCandidateJson = {
+  agenciamento_id: string;
+  codigo_cordial: string | null;
+  codigo_morar: string | null;
+  imobiliaria: string | null;
+  endereco_curto: string | null;
+  bairro: string | null;
+  data_agenciamento: string;
+  placa_instalada: boolean;
+  validado: boolean;
+  mesmo_ciclo: boolean;
+};
+
+export function jsonToBonusCandidate(json: AgenciamentoBonusCandidateJson): AgenciamentoBonusCandidate {
+  return {
+    agenciamentoId: json.agenciamento_id,
+    codigoCordial: text(json.codigo_cordial),
+    codigoMorar: text(json.codigo_morar),
+    imobiliaria: (json.imobiliaria as AgenciamentoImobiliaria | null) ?? undefined,
+    enderecoCurto: text(json.endereco_curto),
+    bairro: text(json.bairro),
+    dataAgenciamento: json.data_agenciamento,
+    placaInstalada: Boolean(json.placa_instalada),
+    validado: Boolean(json.validado),
+    mesmoCiclo: Boolean(json.mesmo_ciclo),
   };
 }

@@ -11,7 +11,8 @@ import {
   type BonusProgress,
 } from "@/lib/agenciamentos/track";
 import { Button } from "@/components/ui/button";
-import type { AgenciamentoBonus } from "@/types/agenciamento";
+import { AgenciamentoBonusItems } from "@/components/agenciamentos/AgenciamentoBonusItems";
+import type { AgenciamentoBonus, AgenciamentoBonusItem } from "@/types/agenciamento";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -21,6 +22,9 @@ type Props = {
   showBrokerName: boolean;
   onOpenRegistry?: () => void;
   onReviewPending?: () => void;
+  onOpenItem?: (agenciamentoId: string) => void;
+  canSwapItem?: (bonus: AgenciamentoBonus, item: AgenciamentoBonusItem) => boolean;
+  onSwapItem?: (bonus: AgenciamentoBonus, item: AgenciamentoBonusItem) => void;
 };
 
 const statusTone: Record<AgenciamentoBonus["status"], string> = {
@@ -37,6 +41,9 @@ export function AgenciamentoBonusPanel({
   showBrokerName,
   onOpenRegistry,
   onReviewPending,
+  onOpenItem,
+  canSwapItem,
+  onSwapItem,
 }: Props) {
   const isSales = track === "venda";
   const registry = summarizeBonuses(bonuses);
@@ -159,8 +166,9 @@ export function AgenciamentoBonusPanel({
             {bonuses.slice(0, 6).map((bonus) => (
               <li
                 key={bonus.id}
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-foreground/[0.03]"
+                className="rounded-xl px-2.5 py-2 transition-colors hover:bg-foreground/[0.03]"
               >
+               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
                 <span className="flex min-w-0 items-center gap-2">
                   <Award aria-hidden="true" className="size-4 shrink-0 text-[#174d61]" />
                   <span className="min-w-0 truncate text-xs font-semibold">
@@ -176,6 +184,14 @@ export function AgenciamentoBonusPanel({
                 >
                   {getBonusStatusLabel(bonus.status)}
                 </span>
+               </div>
+                <AgenciamentoBonusItems
+                  bonus={bonus}
+                  onOpenItem={onOpenItem}
+                  canSwap={canSwapItem}
+                  onSwap={onSwapItem}
+                  className="mt-2 pl-6"
+                />
               </li>
             ))}
           </ul>

@@ -1,15 +1,20 @@
 import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   canManageAgenciamentos,
   getUserDisplayName,
   getUserRoles,
   inputToPayload,
+  jsonToBonusCandidate,
+  jsonToBonusDetail,
   patchToPayload,
   rowToAgenciamento,
   rowToBonus,
   validateAgenciamentoInput,
+  type AgenciamentoBonusCandidateJson,
   type AgenciamentoBonusDbRow,
+  type AgenciamentoBonusDetailJson,
   type AgenciamentoDbRow,
 } from "@/lib/agenciamentos/agenciamentos.server";
 import type { AgenciamentoBonus, AgenciamentoInput } from "@/types/agenciamento";
@@ -182,9 +187,64 @@ export const listAgenciamentoBonuses = createServerFn({ method: "GET" })
       query = query.neq("status", "cancelada");
     }
 
-    const { data: rows, error } = await query;
+    const [{ data: rows, error }, details] = await Promise.all([
+      query,
+      context.supabase.rpc("agenciamento_bonus_details"),
+    ]);
     if (error) throw new Error(error.message);
-    return (rows ?? []).map((row) => rowToBonus(row as unknown as AgenciamentoBonusDbRow));
+    if (details.error) throw new Error(details.error.message);
+    const detailById = new Map(
+      ((details.data ?? []) as unknown as AgenciamentoBonusDetailJson[]).map((detail) => [
+        detail.bonus_id,
+        jsonToBonusDetail(detail),
+      ]),
+    );
+    return (rows ?? []).map((row) => {
+      const bonus = rowToBonus(row as unknown as AgenciamentoBonusDbRow);
+      const detalhe = detailById.get(bonus.id);
+      return detalhe ? { ...bonus, detalhe } : bonus;
+    });
+  });
+
+export const listBonusSwapCandidates = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: { bonusId: string }) => z.object({ bonusId: z.string().uuid() }).parse(data))
+  .handler(async ({ data, context }) => {
+    const { data: rows, error } = await context.supabase.rpc("agenciamento_bonus_swap_candidates", {
+      _bonus_id: data.bonusId,
+    });
+    if (error) throw new Error(error.message);
+    return ((rows ?? []) as unknown as AgenciamentoBonusCandidateJson[]).map(jsonToBonusCandidate);
+  });
+
+const swapBonusItemInput = z.object({
+  bonusId: z.string().uuid(),
+  removidoId: z.string().uuid(),
+  incluidoId: z.string().uuid(),
+  motivo: z
+    .string()
+    .trim()
+    .min(3, "Informe o motivo da troca (mínimo 3 caracteres).")
+    .max(500, "O motivo deve ter no máximo 500 caracteres."),
+});
+
+/** Troca um imóvel de bonificação pendente; as regras ficam na função do banco. */
+export const swapBonusItem = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: z.input<typeof swapBonusItemInput>) => {
+    const parsed = swapBonusItemInput.safeParse(data);
+    if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Dados inválidos.");
+    return parsed.data;
+  })
+  .handler(async ({ data, context }) => {
+    const { data: detail, error } = await context.supabase.rpc("agenciamento_bonus_swap_item", {
+      _bonus_id: data.bonusId,
+      _agenciamento_removido_id: data.removidoId,
+      _agenciamento_incluido_id: data.incluidoId,
+      _motivo: data.motivo,
+    });
+    if (error) throw new Error(error.message);
+    return detail ? jsonToBonusDetail(detail as unknown as AgenciamentoBonusDetailJson) : null;
   });
 
 export const updateAgenciamentoBonusStatus = createServerFn({ method: "POST" })

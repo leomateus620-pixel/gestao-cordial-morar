@@ -16,6 +16,7 @@ import {
   deleteAgenciamento as deleteAgenciamentoFn,
   listAgenciamentoBonuses,
   listAgenciamentos,
+  swapBonusItem as swapBonusItemFn,
   updateAgenciamento as updateAgenciamentoFn,
   updateAgenciamentoBonusStatus,
   validateAgenciamentoFn,
@@ -76,6 +77,7 @@ export function useAgenciamentos(options: UseAgenciamentosOptions = {}) {
   const removeFn = useServerFn(deleteAgenciamentoFn);
   const listBonusesFn = useServerFn(listAgenciamentoBonuses);
   const updateBonusFn = useServerFn(updateAgenciamentoBonusStatus);
+  const swapBonusFn = useServerFn(swapBonusItemFn);
 
   const enabled = Boolean(session);
   const query = useQuery<Agenciamento[]>({
@@ -111,6 +113,16 @@ export function useAgenciamentos(options: UseAgenciamentosOptions = {}) {
     mutationFn: (vars: { id: string; status: AgenciamentoBonus["status"] }) =>
       updateBonusFn({ data: vars }),
     onSuccess: invalidate,
+  });
+
+  const bonusSwapMutation = useMutation({
+    mutationFn: (vars: { bonusId: string; removidoId: string; incluidoId: string; motivo: string }) =>
+      swapBonusFn({ data: vars }),
+    onSuccess: () =>
+      Promise.all([
+        invalidate(),
+        queryClient.invalidateQueries({ queryKey: ["agenciamento-bonus-candidates"] }),
+      ]),
   });
 
   const createMutation = useMutation({
@@ -208,6 +220,13 @@ export function useAgenciamentos(options: UseAgenciamentosOptions = {}) {
       return true;
     },
     [bonusStatusMutation],
+  );
+
+  const swapBonusItem = useCallback(
+    async (vars: { bonusId: string; removidoId: string; incluidoId: string; motivo: string }) => {
+      await bonusSwapMutation.mutateAsync(vars);
+    },
+    [bonusSwapMutation],
   );
 
   const ranking = useMemo(
@@ -381,6 +400,7 @@ export function useAgenciamentos(options: UseAgenciamentosOptions = {}) {
     isLoadingBonuses: bonusesQuery.isLoading,
     updateBonusStatus,
     isUpdatingBonusStatus: bonusStatusMutation.isPending,
+    swapBonusItem,
     canValidateBonuses: session?.perfil === "admin_owner",
     dashboardSummary,
     dashboardRanking,

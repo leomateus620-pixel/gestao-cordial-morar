@@ -28,6 +28,65 @@ export type AgenciamentoBonus = {
   placasCount: number;
   status: AgenciamentoBonusStatus;
   conquistadoEm: string;
+  /** Preenchido só quando a bonificação está cancelada. */
+  cancelamentoOrigem?: "automatico" | "manual";
+  /** Imóveis que compõem a bonificação, totais e histórico de trocas. */
+  detalhe?: AgenciamentoBonusDetail;
+};
+
+export type AgenciamentoBonusItemOrigem = "automatico" | "troca_manual" | "backfill";
+
+export type AgenciamentoBonusItem = {
+  itemId: string;
+  /** Ausente quando o agenciamento foi excluído depois do vínculo. */
+  agenciamentoId?: string;
+  codigoCordial?: string;
+  codigoMorar?: string;
+  imobiliaria?: AgenciamentoImobiliaria;
+  enderecoCurto?: string;
+  dataAgenciamento?: string;
+  placaInstalada: boolean;
+  /** Conta para a bonificação (checklist completo, não reprovado/cancelado, ciclo correto). */
+  conta: boolean;
+  /** Motivos pelos quais não conta; vazio quando conta. */
+  motivos: string[];
+  /** Validado pelo administrador (informativo: não entra na regra da bonificação). */
+  validado: boolean;
+  origem: AgenciamentoBonusItemOrigem;
+};
+
+export type AgenciamentoBonusSwap = {
+  id: string;
+  removido?: string;
+  incluido?: string;
+  origem: "automatico" | "troca_manual";
+  motivo: string;
+  feitoPor?: string;
+  feitoEm: string;
+};
+
+export type AgenciamentoBonusDetail = {
+  meta: number;
+  validos: number;
+  placasValidas: number;
+  incompleta: boolean;
+  itens: AgenciamentoBonusItem[];
+  trocas: AgenciamentoBonusSwap[];
+};
+
+/** Agenciamento que pode entrar em uma bonificação pendente (válido, livre, mesmo corretor e finalidade). */
+export type AgenciamentoBonusCandidate = {
+  agenciamentoId: string;
+  codigoCordial?: string;
+  codigoMorar?: string;
+  imobiliaria?: AgenciamentoImobiliaria;
+  enderecoCurto?: string;
+  bairro?: string;
+  dataAgenciamento: string;
+  placaInstalada: boolean;
+  validado: boolean;
+  /** Falso quando é de outro mês (Venda): só o administrador pode incluir. */
+  mesmoCiclo: boolean;
 };
 
 export type AgenciamentoTipoImovel =

@@ -27,7 +27,18 @@ import {
   summarizeBonuses,
   type AgenciamentoTrack,
 } from "@/lib/agenciamentos/track";
-import type { AgenciamentoBonus, AgenciamentoBonusStatus } from "@/types/agenciamento";
+import { AgenciamentoBonusItems } from "@/components/agenciamentos/AgenciamentoBonusItems";
+import {
+  bonusMatchesSearch,
+  describeBonusCompleteness,
+  getBonusCompleteness,
+  isBonusIncomplete,
+} from "@/lib/agenciamentos/bonus-items";
+import type {
+  AgenciamentoBonus,
+  AgenciamentoBonusItem,
+  AgenciamentoBonusStatus,
+} from "@/types/agenciamento";
 import { cn } from "@/lib/utils";
 
 type StatusFilter = "todas" | AgenciamentoBonusStatus;
@@ -40,6 +51,9 @@ type Props = {
   canValidate: boolean;
   isUpdating: boolean;
   onUpdateStatus: (bonus: AgenciamentoBonus, status: AgenciamentoBonusStatus) => Promise<boolean>;
+  onOpenItem?: (agenciamentoId: string) => void;
+  canSwapItem?: (bonus: AgenciamentoBonus, item: AgenciamentoBonusItem) => boolean;
+  onSwapItem?: (bonus: AgenciamentoBonus, item: AgenciamentoBonusItem) => void;
 };
 
 const statusTone: Record<AgenciamentoBonusStatus, string> = {
@@ -64,12 +78,16 @@ const transitionLabel: Record<AgenciamentoBonusStatus, string> = {
   cancelada: "Cancelar",
 };
 
-function normalize(value: string) {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
+function formatDateTime(iso: string) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function formatDate(iso: string) {
@@ -86,6 +104,9 @@ export function AgenciamentoBonusRegistryDrawer({
   canValidate,
   isUpdating,
   onUpdateStatus,
+  onOpenItem,
+  canSwapItem,
+  onSwapItem,
 }: Props) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("todas");
   const [search, setSearch] = useState("");
@@ -97,11 +118,9 @@ export function AgenciamentoBonusRegistryDrawer({
   const summary = useMemo(() => summarizeBonuses(bonuses), [bonuses]);
 
   const filtered = useMemo(() => {
-    const term = normalize(search);
     return bonuses.filter((bonus) => {
       if (statusFilter !== "todas" && bonus.status !== statusFilter) return false;
-      if (!term) return true;
-      return normalize(bonus.corretorNome ?? "").includes(term);
+      return bonusMatchesSearch(bonus, search);
     });
   }, [bonuses, search, statusFilter]);
 
@@ -129,8 +148,8 @@ export function AgenciamentoBonusRegistryDrawer({
               <Input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Buscar por corretor"
-                aria-label="Buscar bonificações por corretor"
+                placeholder="Buscar por corretor ou código Cordial/Morar"
+                aria-label="Buscar bonificações por corretor, código Cordial ou código Morar"
                 className="h-10 rounded-xl bg-white/80 pl-9"
               />
             </div>
@@ -162,6 +181,9 @@ export function AgenciamentoBonusRegistryDrawer({
             ) : (
               filtered.map((bonus) => {
                 const transitions = canValidate ? getAllowedBonusTransitions(bonus.status) : [];
+                const incomplete = bonus.status === "pendente" && isBonusIncomplete(bonus);
+                const completeness = getBonusCompleteness(bonus);
+                const swaps = bonus.detalhe?.trocas ?? [];
                 return (
                   <article
                     key={bonus.id}
@@ -192,6 +214,44 @@ export function AgenciamentoBonusRegistryDrawer({
                       </span>
                     </div>
 
+                    <AgenciamentoBonusItems
+                      bonus={bonus}
+                      onOpenItem={onOpenItem}
+                      canSwap={canSwapItem}
+                      onSwap={onSwapItem}
+                      className="mt-2.5 border-t border-foreground/8 pt-2.5"
+                    />
+
+                    {swaps.length > 0 && (
+                      <details className="mt-2.5 border-t border-foreground/8 pt-2.5">
+                        <summary className="cursor-pointer text-[11px] font-bold text-foreground/60">
+                          Histórico de trocas ({swaps.length})
+                        </summary>
+                        <ul className="mt-1.5 space-y-1.5">
+                          {swaps.map((swap) => (
+                            <li key={swap.id} className="rounded-lg bg-foreground/[0.03] px-2.5 py-1.5 text-[11px]">
+                              <p className="font-semibold">
+                                {swap.removido ?? "Imóvel removido"} → {swap.incluido ?? "sem substituto"}
+                              </p>
+                              <p className="text-foreground/58">
+                                {swap.feitoPor ?? "Sistema"} · {formatDateTime(swap.feitoEm)}
+                                {swap.origem === "automatico" ? " · automática" : ""}
+                              </p>
+                              <p className="text-foreground/58">Motivo: {swap.motivo}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+
+                    {incomplete && transitions.length > 0 && (
+                      <p className="mt-2.5 rounded-lg bg-amber-500/12 px-2.5 py-1.5 text-[11px] font-medium text-amber-900">
+                        Aprovar e pagar ficam bloqueados enquanto a bonificação estiver incompleta
+                        {completeness ? ` (${describeBonusCompleteness(completeness)})` : ""}. Troque os
+                        imóveis com pendência.
+                      </p>
+                    )}
+
                     {transitions.length > 0 && (
                       <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-foreground/8 pt-2.5">
                         {transitions.map((status) => (
@@ -200,7 +260,9 @@ export function AgenciamentoBonusRegistryDrawer({
                             type="button"
                             size="sm"
                             variant={status === "cancelada" ? "ghost" : "outline"}
-                            disabled={isUpdating}
+                            disabled={
+                              isUpdating || (incomplete && (status === "aprovada" || status === "paga"))
+                            }
                             className="h-8 rounded-lg text-xs"
                             onClick={() => setPending({ bonus, status })}
                           >

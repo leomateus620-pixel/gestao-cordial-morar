@@ -313,9 +313,130 @@ export type Database = {
           },
         ]
       }
+      agenciamento_bonus_item_changes: {
+        Row: {
+          agenciamento_incluido_id: string | null
+          agenciamento_removido_id: string | null
+          bonus_id: string
+          feito_em: string
+          feito_por_id: string | null
+          feito_por_nome: string | null
+          id: string
+          incluido_rotulo: string | null
+          motivo: string
+          origem: string
+          removido_rotulo: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          agenciamento_incluido_id?: string | null
+          agenciamento_removido_id?: string | null
+          bonus_id: string
+          feito_em?: string
+          feito_por_id?: string | null
+          feito_por_nome?: string | null
+          id?: string
+          incluido_rotulo?: string | null
+          motivo: string
+          origem: string
+          removido_rotulo?: string | null
+        }
+        Update: {
+          agenciamento_incluido_id?: string | null
+          agenciamento_removido_id?: string | null
+          bonus_id?: string
+          feito_em?: string
+          feito_por_id?: string | null
+          feito_por_nome?: string | null
+          id?: string
+          incluido_rotulo?: string | null
+          motivo?: string
+          origem?: string
+          removido_rotulo?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agenciamento_bonus_item_changes_agenciamento_incluido_id_fkey"
+            columns: ["agenciamento_incluido_id"]
+            isOneToOne: false
+            referencedRelation: "agenciamentos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agenciamento_bonus_item_changes_agenciamento_removido_id_fkey"
+            columns: ["agenciamento_removido_id"]
+            isOneToOne: false
+            referencedRelation: "agenciamentos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agenciamento_bonus_item_changes_bonus_id_fkey"
+            columns: ["bonus_id"]
+            isOneToOne: false
+            referencedRelation: "agenciamento_bonuses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      agenciamento_bonus_items: {
+        Row: {
+          agenciamento_id: string | null
+          ativo: boolean
+          bonus_id: string
+          codigo_cordial: string | null
+          codigo_morar: string | null
+          endereco_curto: string | null
+          id: string
+          origem: string
+          vinculado_em: string
+          vinculado_por_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          agenciamento_id?: string | null
+          ativo?: boolean
+          bonus_id: string
+          codigo_cordial?: string | null
+          codigo_morar?: string | null
+          endereco_curto?: string | null
+          id?: string
+          origem: string
+          vinculado_em?: string
+          vinculado_por_id?: string | null
+        }
+        Update: {
+          agenciamento_id?: string | null
+          ativo?: boolean
+          bonus_id?: string
+          codigo_cordial?: string | null
+          codigo_morar?: string | null
+          endereco_curto?: string | null
+          id?: string
+          origem?: string
+          vinculado_em?: string
+          vinculado_por_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agenciamento_bonus_items_agenciamento_id_fkey"
+            columns: ["agenciamento_id"]
+            isOneToOne: false
+            referencedRelation: "agenciamentos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agenciamento_bonus_items_bonus_id_fkey"
+            columns: ["bonus_id"]
+            isOneToOne: false
+            referencedRelation: "agenciamento_bonuses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       agenciamento_bonuses: {
         Row: {
           achieved_at: string
+          cancelamento_origem: string | null
           categoria: string
           corretor_id: string
           corretor_nome: string | null
@@ -332,6 +453,7 @@ export type Database = {
         ComputedFields: "agenciamento_bonus_notify"
         Insert: {
           achieved_at?: string
+          cancelamento_origem?: string | null
           categoria: string
           corretor_id: string
           corretor_nome?: string | null
@@ -346,6 +468,7 @@ export type Database = {
         }
         Update: {
           achieved_at?: string
+          cancelamento_origem?: string | null
           categoria?: string
           corretor_id?: string
           corretor_nome?: string | null
@@ -411,8 +534,12 @@ export type Database = {
           validado_por_id: string | null
           validado_por_nome: string | null
           video_realizado: boolean
+          agenciamento_bonus_countable: boolean | null
+          agenciamento_bonus_short_address: string | null
         }
-        ComputedFields: never
+        ComputedFields:
+          | "agenciamento_bonus_countable"
+          | "agenciamento_bonus_short_address"
         Insert: {
           bairro?: string | null
           cadastrado_cordial?: boolean
@@ -13810,6 +13937,45 @@ export type Database = {
         Args: { p_campaign: string; p_since: string; p_until: string }
         Returns: string
       }
+      agenciamento_bonus_countable: {
+        Args: {
+          _a: Omit<
+            Database["public"]["Tables"]["agenciamentos"]["Row"],
+            Database["public"]["Tables"]["agenciamentos"]["ComputedFields"]
+          >
+        }
+        Returns: boolean
+      }
+      agenciamento_bonus_details: {
+        Args: { _bonus_id?: string }
+        Returns: Json
+      }
+      agenciamento_bonus_fill: {
+        Args: { _bonus_id: string; _origem: string }
+        Returns: undefined
+      }
+      agenciamento_bonus_free_counts: {
+        Args: { _categoria: string; _corretor_id: string; _periodo: string }
+        Returns: Record<string, unknown>
+      }
+      agenciamento_bonus_item_issues: {
+        Args: {
+          _a: Omit<
+            Database["public"]["Tables"]["agenciamentos"]["Row"],
+            Database["public"]["Tables"]["agenciamentos"]["ComputedFields"]
+          >
+          _b: Omit<
+            Database["public"]["Tables"]["agenciamento_bonuses"]["Row"],
+            Database["public"]["Tables"]["agenciamento_bonuses"]["ComputedFields"]
+          >
+          _origem: string
+        }
+        Returns: string[]
+      }
+      agenciamento_bonus_label: {
+        Args: { _cordial: string; _endereco: string; _morar: string }
+        Returns: string
+      }
       agenciamento_bonus_notify: {
         Args: {
           _bonus: Omit<
@@ -13822,6 +13988,32 @@ export type Database = {
       agenciamento_bonus_recalc: {
         Args: { _corretor_id: string }
         Returns: undefined
+      }
+      agenciamento_bonus_short_address: {
+        Args: {
+          _a: Omit<
+            Database["public"]["Tables"]["agenciamentos"]["Row"],
+            Database["public"]["Tables"]["agenciamentos"]["ComputedFields"]
+          >
+        }
+        Returns: string
+      }
+      agenciamento_bonus_swap_candidates: {
+        Args: { _bonus_id: string }
+        Returns: Json
+      }
+      agenciamento_bonus_swap_item: {
+        Args: {
+          _agenciamento_incluido_id: string
+          _agenciamento_removido_id: string
+          _bonus_id: string
+          _motivo: string
+        }
+        Returns: Json
+      }
+      agenciamento_bonus_valid_counts: {
+        Args: { _bonus_id: string }
+        Returns: Record<string, unknown>
       }
       agenciamento_can_edit: { Args: { _id: string }; Returns: boolean }
       agenda_can_access: { Args: { _event_id: string }; Returns: boolean }
