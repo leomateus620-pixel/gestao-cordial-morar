@@ -400,6 +400,8 @@ function assign(target: ImobiPayload, key: string, value: string | number | stri
 export type SerializeOptions = {
   /** `insert` inclui `descricaoTipoImovel`; `update` nunca envia esse campo. */
   mode: "insert" | "update";
+  /** Payload já revisado, com separadores e bytes conferidos antes do envio. */
+  reviewedProse?: { description: string; highlights: string } | null;
 };
 
 export function serializeProperty(
@@ -479,23 +481,32 @@ export function serializeProperty(
   assign(payload, "mobiliado", flagToSimNao(property.mobiliado));
 
   // Conteúdo
-  const descricao = sanitizeRichText(property.descricao_imovel);
-  const split = descricao ? splitSanitizedForSites(descricao) : { head: "", overflow: "" };
-  assign(payload, "descricaoImovel", split.head || undefined);
-  // observacao_imovel e outras_informacoes são internos: nunca vão para os sites.
-  // O que não coube na descrição continua aqui, também publicado no site.
-  // Pontos fortes é campo público: recados internos (comissão, agenciador,
-  // averbação) são removidos antes de qualquer coisa ir para o site.
-  const pontosProprios = sanitizeRichText(stripInternalSiteNotes(property.pontos_fortes));
-  const reserva = pontosProprios ? byteLength(pontosProprios) + 12 : 0;
-  const overflow = split.overflow
-    ? truncateSanitized(split.overflow, Math.max(200, IMOBI_DESCRICAO_MAX - reserva))
-    : "";
-  const pontosFortes = joinSanitized(overflow, pontosProprios);
-  // Não envia mais `""` incondicionalmente: limpar pontos fortes é decisão
-  // explícita da alteração (ver `update-contract.ts`), nunca efeito colateral
-  // de mexer em outro campo.
-  assign(payload, "pontosFortesImovel", pontosFortes ? truncateSanitized(pontosFortes) : undefined);
+  if (options.reviewedProse) {
+    const { description, highlights } = options.reviewedProse;
+    if (byteLength(description) > IMOBI_DESCRICAO_MAX || byteLength(highlights) > IMOBI_DESCRICAO_MAX) {
+      throw new Error("O texto aprovado excede o limite da ImobiBrasil.");
+    }
+    payload.descricaoImovel = description;
+    if (highlights || !isInsert) payload.pontosFortesImovel = highlights;
+  } else {
+    const descricao = sanitizeRichText(property.descricao_imovel);
+    const split = descricao ? splitSanitizedForSites(descricao) : { head: "", overflow: "" };
+    assign(payload, "descricaoImovel", split.head || undefined);
+    // observacao_imovel e outras_informacoes são internos: nunca vão para os sites.
+    // O que não coube na descrição continua aqui, também publicado no site.
+    // Pontos fortes é campo público: recados internos (comissão, agenciador,
+    // averbação) são removidos antes de qualquer coisa ir para o site.
+    const pontosProprios = sanitizeRichText(stripInternalSiteNotes(property.pontos_fortes));
+    const reserva = pontosProprios ? byteLength(pontosProprios) + 12 : 0;
+    const overflow = split.overflow
+      ? truncateSanitized(split.overflow, Math.max(200, IMOBI_DESCRICAO_MAX - reserva))
+      : "";
+    const pontosFortes = joinSanitized(overflow, pontosProprios);
+    // Não envia mais `""` incondicionalmente: limpar pontos fortes é decisão
+    // explícita da alteração (ver `update-contract.ts`), nunca efeito colateral
+    // de mexer em outro campo.
+    assign(payload, "pontosFortesImovel", pontosFortes ? truncateSanitized(pontosFortes) : undefined);
+  }
 
 
 

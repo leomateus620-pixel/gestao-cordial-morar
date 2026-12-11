@@ -720,6 +720,7 @@ async function loadProperty(admin: Admin, propertyId: string) {
     uf?: string | null;
     caracteristicas?: string[] | null;
     revision?: number;
+    registration_ad?: boolean;
   };
 }
 
@@ -1154,6 +1155,15 @@ export async function processJob(
   // Na criação os vínculos vão no corpo (o imóvel ainda não existe no site).
   // Na alteração eles ficam de fora: proprietário, corretor e usuário adicional
   // só mudam por pedido explícito, e desconhecido nunca vira zero.
+  let reviewedProse: { description: string; highlights: string } | null = null;
+  if (property.registration_ad) {
+    const { data, error } = await admin.rpc("property_registration_ad_imobi_text" as never, {
+      _property_id: job.property_id, _brand: job.provider, _revision: job.requested_revision,
+    } as never);
+    if (error?.code === "40001") throw new ObsoleteIntentError(job.id);
+    if (error) throw new ImobiApiError({ message: error.message, category: "validation" });
+    reviewedProse = data as typeof reviewedProse;
+  }
   const fullPayload = serializeProperty(
     { ...property, referencia: reference },
     mode === "insert"
@@ -1170,7 +1180,7 @@ export async function processJob(
           ),
         }
       : { ...resolution.codes, codigoProprietario: null, codigoCorretor: null, codigoUsuarioAdicional: null },
-    { mode },
+    { mode, reviewedProse },
   );
 
   let payload: Record<string, unknown> = fullPayload;

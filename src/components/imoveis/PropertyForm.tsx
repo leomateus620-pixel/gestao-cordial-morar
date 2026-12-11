@@ -31,21 +31,9 @@ import {
   type ProviderCodes,
 } from "./ProviderCodeFields";
 
-export const TIPOS = [
-  "Casa",
-  "Apartamento",
-  "Kitnet",
-  "Sobrado",
-  "Terreno",
-  "Sala Comercial",
-  "Comercial",
-  "Galpão",
-  "Chácara",
-  "Sítio / Chácara",
-  "Área",
-  "Área Rural",
-  "Prédio",
-];
+import { PROPERTY_TYPES } from "@/lib/imoveis/registration-ad";
+
+export const TIPOS: readonly string[] = PROPERTY_TYPES;
 
 const UF_PADRAO = "RS";
 /** A operação é concentrada em Santa Rosa / RS: o cadastro já abre preenchido. */
@@ -393,6 +381,7 @@ export function PropertyForm({
   bairros,
   extraStep,
   extraSteps,
+  adReview,
 }: {
   initial: PropertyFormValues;
   submitLabel: string;
@@ -408,6 +397,14 @@ export function PropertyForm({
   onValuesChange?: (values: PropertyFormValues) => void;
   /** Bairros já usados nos imóveis publicados nos sites Cordial/Morar. */
   bairros?: string[];
+  adReview?: {
+    startAtReview: boolean;
+    ready: boolean;
+    listingFields: ReactNode;
+    factualPreview: string;
+    onStepChange: (step: number) => void;
+    onSaveDraft: (values: PropertyFormValues) => Promise<void>;
+  };
   /** Etapas opcionais adicionais (Etapa 7 — Agenciamento, Etapa 8 — Google Drive). */
   extraStep?: {
     label: string;
@@ -423,7 +420,9 @@ export function PropertyForm({
     [extraStep, extraSteps],
   );
   const [values, setValues] = useState<PropertyFormValues>(initial);
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(
+    adReview?.startAtReview ? BASE_STEPS.length + extras.length - 1 : 0,
+  );
   const media = usePropertyMedia(propertyId ?? undefined);
   const formAction = useRef(false);
   const [savingPhotos, setSavingPhotos] = useState(false);
@@ -457,7 +456,11 @@ export function PropertyForm({
   }
 
   function goToStep(index: number) {
-    if (index !== step) void afterSavingPhotos(() => setStep(index));
+    if (index !== step && !pending)
+      void afterSavingPhotos(() => {
+        setStep(index);
+        adReview?.onStepChange(index);
+      });
   }
   const bairroListId = useId();
   const bairroOptions = useMemo(() => {
@@ -597,21 +600,27 @@ export function PropertyForm({
 
   const numeroCheck = validateAddressNumber(values.numero);
   const numeroSplit = suggestAddressSplit(values.numero);
-  const canSubmit = useMemo(
-    () => !!values.tipo && !pending && !savingPhotos && numeroCheck.ok,
-    [values.tipo, pending, savingPhotos, numeroCheck.ok],
-  );
+  const reviewStep = !!adReview && step === STEPS.length - 1;
+  const canSubmit =
+    !pending &&
+    !savingPhotos &&
+    (adReview ? reviewStep && adReview.ready : !!values.tipo && numeroCheck.ok);
 
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
+        if (!canSubmit) return;
+        if (!values.tipo) {
+          toast.error("Informe o tipo do imóvel.");
+          goToStep(0);
+          return;
+        }
         if (!numeroCheck.ok) {
           toast.error(numeroCheck.message);
           goToStep(1);
           return;
         }
-        if (!canSubmit) return;
         if (values.proprietarioEmail && !isValidEmail(values.proprietarioEmail)) {
           toast.error("Informe um e-mail válido para o proprietário.");
           goToStep(0);
@@ -627,7 +636,8 @@ export function PropertyForm({
             <button
               type="button"
               onClick={() => goToStep(i)}
-              disabled={savingPhotos}
+              disabled={savingPhotos || pending}
+              aria-current={i === step ? "step" : undefined}
               className={
                 "rounded-full px-3 py-1.5 text-[11px] font-semibold transition " +
                 (i === step
@@ -828,7 +838,10 @@ export function PropertyForm({
                 className={`${inputCls} ${numeroCheck.ok ? "" : "border-destructive"}`}
               />
               {!numeroCheck.ok && (
-                <span role="alert" className="mt-1 block text-[11px] font-semibold text-destructive">
+                <span
+                  role="alert"
+                  className="mt-1 block text-[11px] font-semibold text-destructive"
+                >
                   {numeroCheck.message}
                 </span>
               )}
@@ -837,7 +850,10 @@ export function PropertyForm({
                   type="button"
                   onClick={(e) => {
                     e.preventDefault();
-                    set("complemento", mergeComplemento(numeroSplit.complemento, values.complemento));
+                    set(
+                      "complemento",
+                      mergeComplemento(numeroSplit.complemento, values.complemento),
+                    );
                     set("numero", numeroSplit.numero);
                   }}
                   className="mt-1.5 rounded-full bg-primary/10 px-3 py-1 text-[11px] font-semibold text-primary"
@@ -1034,28 +1050,30 @@ export function PropertyForm({
 
         {step === 4 && (
           <>
-            <Field label="Descrição do imóvel">
-              <textarea
-                value={values.descricaoImovel ?? ""}
-                onChange={(e) => set("descricaoImovel", e.target.value)}
-                rows={7}
-                className={inputCls}
-              />
-              {(() => {
-                const used = sanitizedLength(values.descricaoImovel);
-                const over = used > IMOBI_DESCRICAO_MAX;
-                return (
-                  <p
-                    className={`mt-1 text-[11px] font-semibold ${over ? "text-amber-600" : "text-foreground/45"}`}
-                  >
-                    {used}/{IMOBI_DESCRICAO_MAX} caracteres na descrição dos sites
-                    {over
-                      ? ` — o restante (~${used - IMOBI_DESCRICAO_MAX}) continua no site em “Pontos fortes”. Nada é perdido.`
-                      : ""}
-                  </p>
-                );
-              })()}
-            </Field>
+            {!adReview && (
+              <Field label="Descrição do imóvel">
+                <textarea
+                  value={values.descricaoImovel ?? ""}
+                  onChange={(e) => set("descricaoImovel", e.target.value)}
+                  rows={7}
+                  className={inputCls}
+                />
+                {(() => {
+                  const used = sanitizedLength(values.descricaoImovel);
+                  const over = used > IMOBI_DESCRICAO_MAX;
+                  return (
+                    <p
+                      className={`mt-1 text-[11px] font-semibold ${over ? "text-amber-600" : "text-foreground/45"}`}
+                    >
+                      {used}/{IMOBI_DESCRICAO_MAX} caracteres na descrição dos sites
+                      {over
+                        ? ` — o restante (~${used - IMOBI_DESCRICAO_MAX}) continua no site em “Pontos fortes”. Nada é perdido.`
+                        : ""}
+                    </p>
+                  );
+                })()}
+              </Field>
+            )}
 
             <Field label="Pontos fortes (publicado no site)">
               <textarea
@@ -1076,6 +1094,7 @@ export function PropertyForm({
                 </p>
               ) : null}
             </Field>
+            {adReview?.listingFields}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Empreendimento">
                 <input
@@ -1159,14 +1178,23 @@ export function PropertyForm({
               />
             </div>
 
-            <div className="rounded-2xl bg-foreground/[0.04] p-3 text-[12px] text-foreground/60">
-              <p className="font-semibold text-foreground/75">Revisão</p>
-              <p className="mt-1">
-                {values.tipo ?? "Imóvel"} · {values.operacao === "venda" ? "Venda" : "Aluguel"} ·{" "}
-                {[values.bairro, values.cidade, values.uf].filter(Boolean).join(" / ") ||
-                  "Sem localização"}
-              </p>
-            </div>
+            {adReview ? (
+              <details className="rounded-2xl bg-foreground/[0.04] p-3 text-[12px]">
+                <summary className="cursor-pointer font-semibold">
+                  Prévia factual da descrição
+                </summary>
+                <p className="mt-2 whitespace-pre-wrap break-words">{adReview.factualPreview}</p>
+              </details>
+            ) : (
+              <div className="rounded-2xl bg-foreground/[0.04] p-3 text-[12px] text-foreground/60">
+                <p className="font-semibold text-foreground/75">Revisão</p>
+                <p className="mt-1">
+                  {values.tipo ?? "Imóvel"} · {values.operacao === "venda" ? "Venda" : "Aluguel"} ·{" "}
+                  {[values.bairro, values.cidade, values.uf].filter(Boolean).join(" / ") ||
+                    "Sem localização"}
+                </p>
+              </div>
+            )}
           </>
         )}
 
@@ -1179,7 +1207,7 @@ export function PropertyForm({
         <button
           type="button"
           onClick={() => goToStep(Math.max(0, step - 1))}
-          disabled={step === 0 || savingPhotos}
+          disabled={step === 0 || savingPhotos || pending}
           className="glass-panel inline-flex items-center gap-1 rounded-full px-4 py-2 text-xs font-semibold disabled:opacity-40"
         >
           <ChevronLeft className="size-3.5" /> Voltar
@@ -1194,13 +1222,13 @@ export function PropertyForm({
               }
               goToStep(Math.min(STEPS.length - 1, step + 1));
             }}
-            disabled={savingPhotos}
+            disabled={savingPhotos || pending}
             className="inline-flex items-center gap-1 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
           >
             Avançar <ChevronRight className="size-3.5" />
           </button>
         ) : null}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {onCancel && (
             <button
               type="button"
@@ -1211,14 +1239,28 @@ export function PropertyForm({
               Cancelar
             </button>
           )}
-          <button
-            type="submit"
-            disabled={!canSubmit}
-            className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-xs font-bold text-primary-foreground disabled:opacity-50"
-          >
-            {pending || savingPhotos ? <Loader2 className="size-3.5 motion-safe:animate-spin" /> : null}
-            {submitLabel}
-          </button>
+          {reviewStep && adReview && (
+            <button
+              type="button"
+              disabled={pending || savingPhotos}
+              onClick={() => void afterSavingPhotos(() => adReview.onSaveDraft(values))}
+              className="glass-panel rounded-full px-4 py-2 text-xs font-semibold disabled:opacity-40"
+            >
+              Salvar rascunho
+            </button>
+          )}
+          {(!adReview || reviewStep) && (
+            <button
+              type="submit"
+              disabled={!canSubmit}
+              className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-xs font-bold text-primary-foreground disabled:opacity-50"
+            >
+              {pending || savingPhotos ? (
+                <Loader2 className="size-3.5 motion-safe:animate-spin" />
+              ) : null}
+              {submitLabel}
+            </button>
+          )}
         </div>
       </div>
     </form>

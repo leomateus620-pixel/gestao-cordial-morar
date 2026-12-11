@@ -1065,6 +1065,13 @@
       "when": 1796914111526,
       "tag": "0151_agenciamento_bonus_items",
       "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1796995595778,
+      "tag": "0152_property_registration_ad",
+      "breakpoints": true
     }
   ]
 }
