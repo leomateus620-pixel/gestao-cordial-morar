@@ -466,7 +466,7 @@ async function showcaseResponse(
   const db = siteDb();
   const { activeShowcase } = await import("./showcase.server");
   const active = await activeShowcase(db, brand);
-  // Só a edição aprovada da semana ativa, com imóvel e foto ainda publicados.
+  // Serve somente a edição da semana ativa com imóvel e foto ainda publicados.
   if (
     !active ||
     !active.edited ||

@@ -119,7 +119,7 @@ function WeekCard({ title, week, row, live, activeWeekId, busy, act, nextChange,
             <p className="text-sm text-muted-foreground">
               Ref. {row.property?.public_reference ?? "—"} · {row.property?.tipo ?? "Imóvel"} {row.property?.bairro ? `no ${row.property.bairro}` : ""} ·{" "}
               <strong>{generating ? "Gerando edição…" : STATE_LABEL[row.state as ShowcaseState]}</strong>
-              {live && (activeWeekId === row.id ? (showingEdited ? " · no ar com a edição aprovada" : " · no ar com a foto original") : " · fora do ar")}
+              {live && (activeWeekId === row.id ? (showingEdited ? " · no ar com a foto realçada" : " · no ar com a foto original") : " · fora do ar")}
               {nextChange && ` · próxima troca ${nextChange.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`}
             </p>
           ) : (
@@ -141,7 +141,7 @@ function WeekCard({ title, week, row, live, activeWeekId, busy, act, nextChange,
           </figure>
           <figure>
             <figcaption className="mb-1 flex items-center justify-between text-xs font-medium text-muted-foreground">
-              <span>Edição por IA {row.approved_at && !row.use_original ? "· aprovada" : ""}</span>
+              <span>Foto realçada</span>
               {row.preview.edited && (
                 <span className="flex gap-1">
                   {(["desktop", "mobile"] as const).map((v) => (
@@ -163,9 +163,6 @@ function WeekCard({ title, week, row, live, activeWeekId, busy, act, nextChange,
 
       {row && (
         <div className="flex flex-wrap items-center gap-2">
-          <button className={btn} disabled={busy || generating || !row.storage_path || (!!row.approved_at && !row.use_original)} onClick={() => act({ action: "approve", weekId: row.id })}>
-            {live ? "Aprovar e ativar" : "Aprovar"}
-          </button>
           <button className={ghost} disabled={busy || generating} onClick={() => act({ action: "use_original", weekId: row.id })}>Usar original</button>
           <button
             className={ghost}

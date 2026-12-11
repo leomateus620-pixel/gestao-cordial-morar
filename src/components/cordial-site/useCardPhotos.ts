@@ -227,46 +227,62 @@ export function useCardPhotos(
   );
 
   const move = useCallback(
-    async (delta: number) => {
-      if (!enabled) return;
+    async (delta: number, stillPlaying?: () => boolean) => {
+      const automatic = !!stillPlaying;
+      if (!enabled || (stillPlaying && (!stillPlaying() || requested.current !== shown.current)))
+        return;
       const gen = ++generation.current;
-      requested.current += delta;
-      setSwitching(true);
-      setFailed(false);
+      if (!automatic) {
+        requested.current += delta;
+        setSwitching(true);
+        setFailed(false);
+      }
+      const current = () =>
+        alive.current && gen === generation.current && keyRef.current === galleryKey;
+      const stopAutomatic = () => {
+        if (!stillPlaying || stillPlaying()) return false;
+        requested.current = shown.current;
+        return true;
+      };
       try {
-        const photos = await ensurePhotos(true);
-        if (!alive.current || gen !== generation.current || keyRef.current !== galleryKey) return;
+        const photos = await ensurePhotos(!automatic);
+        if (!current() || stopAutomatic()) return;
         if (photos.length < 2) {
           // The published count and its gallery can change between requests.
           photosRef.current = null;
           request.current = null;
           throw new Error("Outras fotos não estão disponíveis.");
         }
-        // Count every click, including the clicks that arrived before we knew the list length.
-        const target = wrapPhoto(requested.current, photos.length);
-        requested.current = target;
+        // Count every manual click, including clicks before we know the list length.
+        const target = wrapPhoto(
+          automatic ? shown.current + delta : requested.current,
+          photos.length,
+        );
+        if (!automatic) requested.current = target;
         if (target !== shown.current) {
+          const preload = (imageSizes: string) =>
+            automatic
+              ? preloadCardImage(photos[target], brand, imageSizes, false, "card", "featured")
+              : preloadCardImage(photos[target], brand, imageSizes, true);
           const photoSizes = sizeFor(target);
-          const decoded = preloadCardImage(photos[target], brand, photoSizes, true);
-          // Begin the following images while the requested one is in flight.
-          warmWindow(photos, target, delta < 0 ? -1 : 1);
+          const decoded = preload(photoSizes);
+          if (!automatic) warmWindow(photos, target, delta < 0 ? -1 : 1);
           await decoded;
-          if (!alive.current || gen !== generation.current || keyRef.current !== galleryKey) return;
+          if (!current() || stopAutomatic()) return;
           // A layout change during decode may select another responsive candidate.
-          if (photoSizes !== sizeFor(target)) {
-            await preloadCardImage(photos[target], brand, sizeFor(target), true);
-          }
+          if (photoSizes !== sizeFor(target)) await preload(sizeFor(target));
         }
-        if (!alive.current || gen !== generation.current || keyRef.current !== galleryKey) return;
-        shown.current = target;
+        if (!current() || stopAutomatic()) return;
+        shown.current = requested.current = target;
         setIndex(target);
         setSwitching(false);
-        prepare(delta < 0 ? -1 : 1);
+        setFailed(false);
+        if (!automatic) prepare(delta < 0 ? -1 : 1);
       } catch {
-        if (alive.current && gen === generation.current && keyRef.current === galleryKey) {
-          requested.current = shown.current; // keep the photo on screen, arrow retries
+        if (current()) {
+          requested.current = shown.current;
           setSwitching(false);
-          setFailed(true);
+          if (!automatic) setFailed(true);
         }
       }
     },

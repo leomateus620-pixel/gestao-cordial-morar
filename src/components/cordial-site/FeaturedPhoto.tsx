@@ -136,7 +136,7 @@ export function FeaturedPhoto({
         setFrame((value) =>
           identity(value.current) === key ? { ...value, previous: null } : value,
         ),
-      150,
+      360,
     );
     return () => window.clearTimeout(timer);
   }, [frame.ready, frame.previous, key]);

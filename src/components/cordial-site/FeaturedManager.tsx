@@ -34,16 +34,16 @@ export function FeaturedManager({ brand }: { brand: SiteBrand }) {
   const button = "rounded-lg border px-3 py-2 text-sm disabled:opacity-50";
   return (
     <section className="space-y-3 rounded-xl border bg-card p-4">
-      <h3 className="font-semibold">Cinco destaques da semana · fotos com tratamento fiel</h3>
+      <h3 className="font-semibold">Cinco destaques da semana</h3>
       <p className="text-sm text-muted-foreground">
-        A IA orienta ajustes suaves de luz, cor e nitidez na capa e nas duas fotos seguintes. Os
-        imóveis e as fotos originais são preservados. Preparo a partir de sexta às 18h; renovação
-        segunda às 6h, no horário de São Paulo, quando o conjunto estiver pronto.
+        Os cards usam a galeria publicada, com realce de cor e contraste e troca suave de fotos.
+        A seleção semanal é preparada a partir de sexta às 18h e renovada segunda às 6h,
+        no horário de São Paulo, quando o conjunto estiver pronto.
       </p>
       {q.isPending ? (
-        <p role="status">Carregando tratamentos…</p>
+        <p role="status">Carregando destaques…</p>
       ) : q.error ? (
-        <p role="alert">Não foi possível carregar os tratamentos.</p>
+        <p role="alert">Não foi possível carregar os destaques.</p>
       ) : (
         <>
           <p className="text-sm">
@@ -55,7 +55,7 @@ export function FeaturedManager({ brand }: { brand: SiteBrand }) {
               disabled={m.isPending}
               onClick={() => m.mutate({ brand, action: "enabled", enabled: !q.data?.enabled })}
             >
-              {q.data?.enabled ? "Pausar novos tratamentos" : "Ativar tratamento fiel semanal"}
+              {q.data?.enabled ? "Pausar renovação semanal" : "Ativar renovação semanal"}
             </button>
             <button
               className={button}

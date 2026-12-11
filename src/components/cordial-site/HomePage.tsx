@@ -18,6 +18,8 @@ import {
   HousePlus,
   Landmark,
   MapPin,
+  Pause,
+  Play,
   Ruler,
   Search,
   X,
@@ -40,6 +42,7 @@ import { useSite, useSiteBrand } from "@/lib/cordial-site/context";
 import { FavoriteButton, PropertyImage } from "./PropertyCard";
 import { SearchForm } from "./SearchForm";
 import { useCardPhotos } from "./useCardPhotos";
+import { useFeaturedAutoplay } from "./useFeaturedAutoplay";
 import { CardPhotoControls } from "./CardPhotoControls";
 import { FeaturedPhoto } from "./FeaturedPhoto";
 import { RecentProperties } from "./RecentProperties";
@@ -154,6 +157,7 @@ function HomeCard({
   sizes,
   galleryHint,
   featuredReady = false,
+  featuredSlot = 0,
   renderOffscreenImages,
 }: {
   p: PublicProperty;
@@ -161,6 +165,7 @@ function HomeCard({
   sizes: string;
   galleryHint?: Promise<CardGalleryHint | null>;
   featuredReady?: boolean;
+  featuredSlot?: number;
   renderOffscreenImages: boolean;
 }) {
   const brand = useSiteBrand();
@@ -174,6 +179,9 @@ function HomeCard({
     galleryHint,
     variant !== "compact",
     featuredReady,
+  );
+  const autoplay = useFeaturedAutoplay(
+    photoRoot, variant !== "compact" && featuredReady && photos.enabled, featuredSlot, photos.move,
   );
   const [nearViewport, setNearViewport] = useState(false);
   const showPhoto = nearViewport || renderOffscreenImages || !p.cover;
@@ -252,7 +260,20 @@ function HomeCard({
             failed={photos.failed}
             onMove={(d) => void photos.move(d)}
             onPrepare={(direction) => photos.prepare(direction)}
+            announce={!autoplay.playing}
           />
+        )}
+        {autoplay.available && (
+          <button
+            type="button"
+            className="cs-featured-autoplay cs-icon-button"
+            aria-label={`Troca automática de fotos do imóvel ${p.reference}`}
+            aria-pressed={!autoplay.paused}
+            title={autoplay.paused ? "Retomar fotos" : "Pausar fotos"}
+            onClick={autoplay.toggle}
+          >
+            {autoplay.paused ? <Play size={14} aria-hidden /> : <Pause size={14} aria-hidden />}
+          </button>
         )}
       </div>
       <div className="cs-hx-fav">
@@ -684,6 +705,7 @@ export function HomePage({ hero, listings, featuredGalleries }: HomeData) {
                         sizes={homeCardSizes(brand, i === 0 ? "lg" : "sm", data.featured.length)}
                         galleryHint={galleryHints(p.id)}
                         featuredReady={heroSettled}
+                        featuredSlot={i}
                         renderOffscreenImages={renderOffscreenImages}
                       />
                     ))}
