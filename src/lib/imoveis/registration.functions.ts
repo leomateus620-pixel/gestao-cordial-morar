@@ -1,36 +1,24 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import {
-  createImovelCore,
-  updateImovelCore,
-  assertAddressNumber,
-  type CreateImovelInput,
-} from "@/lib/imoveis/imoveis.functions";
+import { assertAddressNumber, type CreateImovelInput } from "@/lib/imoveis/imoveis.functions";
 import { enqueuePropertySyncCore } from "@/lib/imoveis/publish.functions";
 import {
   finalizePropertyAgencyCore,
   type FinalizePropertyAgencyInput,
 } from "@/lib/agenciamentos/property-link.functions";
-import {
-  isFinalizeCompleted,
-  keepDraftBroker,
-  resolveFinalizeAgencyBroker,
-} from "@/lib/imoveis/registration-rules";
-import { type OwnedMorarDecision } from "@/lib/morar-site/registration-workflow";
+import { isFinalizeCompleted, resolveFinalizeAgencyBroker } from "@/lib/imoveis/registration-rules";
+import { adApprovalInput, type AdApprovalInput, type AdApprovalReceipt } from "./registration-ad";
 import { normalizeDestinations } from "@/lib/imoveis/destinations";
 
 export type FinalizeRegistrationInput = {
-  /** Rascunho já criado (fotos). Sem ele, o imóvel é criado pela chave de intenção. */
-  propertyId?: string | null;
-  clientIntentKey: string;
+  propertyId: string;
+  review: AdApprovalInput;
   values: CreateImovelInput;
   reservationIds?: string[];
   /** Dados da etapa de agenciamento; ausente = só o automático na publicação. */
   agency?: Omit<FinalizePropertyAgencyInput, "propertyId"> | null;
   /** Destinos para publicar; vazio = só catálogo. */
   publishProviders?: string[];
-  /** Canal próprio independente do provedor ImobiBrasil. */
-  publishOwnedMorar?: boolean;
 };
 
 export type StepStatus = "ok" | "skipped" | "error";
@@ -42,13 +30,11 @@ export type FinalizeRegistrationResult = {
     codes: StepStatus;
     agency: StepStatus;
     publish: StepStatus;
-    ownedMorar: StepStatus;
   };
   messages: string[];
-  skippedImages?: number;
   /** Mesmo critério usado para marcar o cadastro como concluído. */
   completed: boolean;
-  ownedMorarPublication?: OwnedMorarDecision;
+  ad: { version: number; propertyRevision: number; approval: AdApprovalReceipt };
 };
 
 /**
@@ -60,11 +46,10 @@ export type FinalizeRegistrationResult = {
 export const finalizePropertyRegistration = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: FinalizeRegistrationInput) => {
-    if (!data?.clientIntentKey && !data?.propertyId) throw new Error("Cadastro sem identificação.");
+    if (!data?.propertyId) throw new Error("Cadastro sem identificação.");
+    adApprovalInput.parse(data.review);
     const descricao = (data.agency?.descricao ?? "").trim();
     if (descricao.length > 800) throw new Error("A descrição deve ter no máximo 800 caracteres.");
-    if (data.publishOwnedMorar !== undefined && typeof data.publishOwnedMorar !== "boolean")
-      throw new Error("Intenção de publicação Morar inválida.");
     return data;
   })
   .handler(async ({ data, context }): Promise<FinalizeRegistrationResult> => {
@@ -74,25 +59,25 @@ export const finalizePropertyRegistration = createServerFn({ method: "POST" })
       codes: "skipped",
       agency: "skipped",
       publish: "skipped",
-      ownedMorar: "skipped",
     };
 
     // Número acima do limite dos sites nunca conclui o cadastro.
     assertAddressNumber(data.values.numero);
-    // 1) Salvar: rascunho existente é atualizado; senão, criado pela chave.
-    let propertyId = data.propertyId ?? null;
-    if (propertyId) {
-      const { clientIntentKey: _k, asDraft: _d, ...rest } = data.values;
-      // Corretor vazio no formulário não apaga o corretor gravado no rascunho.
-      await updateImovelCore(context, { id: propertyId, ...keepDraftBroker(rest) });
-    } else {
-      const created = await createImovelCore(context, {
-        ...data.values,
-        clientIntentKey: data.clientIntentKey,
-        asDraft: true,
-      });
-      propertyId = created.id;
-    }
+    if (!data.values.tipo?.trim())
+      throw new Error("Preencha o tipo na etapa Destino e identificação.");
+    const propertyId = data.propertyId;
+    const providers = normalizeDestinations(data.publishProviders);
+    const { approveRegistrationAd, adRpc } = await import("./registration-ad.server");
+    let ad = await approveRegistrationAd(
+      context,
+      propertyId,
+      {
+        values: data.values,
+        targets: providers,
+        text: data.review.text,
+      },
+      data.review,
+    );
 
     const { data: state } = await context.supabase
       .from("properties")
@@ -200,26 +185,16 @@ export const finalizePropertyRegistration = createServerFn({ method: "POST" })
       }
     }
 
-    // 4) Destino único: Cordial, Morar ou ambos. `publishOwnedMorar` (clientes
-    // antigos) só acrescenta Morar ao mesmo conjunto — nunca uma segunda intenção.
-    let ownedMorarPublication: OwnedMorarDecision | undefined;
-    const providers = normalizeDestinations([
-      ...(data.publishProviders ?? []),
-      ...(data.publishOwnedMorar === true ? ["morar"] : []),
-    ]);
+    // A aprovação já fixou publish_targets para a marca d'água. As filas existentes
+    // continuam responsáveis por preparar as fotos e sincronizar cada destino.
     if (providers.length) {
-      // A marca d'água das fotos segue o destino escolhido antes do processamento.
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       try {
-        await context.supabase
-          .from("properties")
-          .update({ publish_targets: providers } as never)
-          .eq("id", propertyId)
-          .throwOnError();
         const { enqueueImageJobs } = await import("@/lib/imoveis/image-pipeline.server");
         const images = await enqueueImageJobs(supabaseAdmin, propertyId, { targets: providers });
         if (images.enqueued > 0) {
-          const { kickOwnedMorarImageWorker } = await import("@/lib/morar-site/image-worker.server");
+          const { kickOwnedMorarImageWorker } =
+            await import("@/lib/morar-site/image-worker.server");
           await kickOwnedMorarImageWorker();
         }
       } catch (err) {
@@ -227,84 +202,66 @@ export const finalizePropertyRegistration = createServerFn({ method: "POST" })
         console.error("[finalize_images_deferred]", propertyId, (err as Error)?.message);
       }
     }
-    let skippedImages: number | undefined;
-    if (providers.length) {
-      try {
-        const result = (await enqueuePropertySyncCore(context, {
-          propertyId,
-          providers,
-          action: "publish",
-        })) as {
-          agency?: { status: string; reason?: string } | null;
-          skippedImages?: number;
-          partial?: boolean;
-          partialMessage?: string | null;
-        };
-        // Falha em uma marca não pode concluir como se tudo tivesse sido publicado.
-        steps.publish = result.partial ? "error" : "ok";
-        if (result.partial) messages.push(`Publicação incompleta — ${result.partialMessage}. Tente de novo só nesse site.`);
-        skippedImages = result.skippedImages;
-        if (!agenciamentoId && result.agency) {
-          if (result.agency.status === "created" || result.agency.status === "exists") {
-            steps.agency = "ok";
-            agencyPending = false;
-          } else if (result.agency.reason)
-            messages.push(`Agenciamento pendente: ${result.agency.reason}`);
+    try {
+      const result = await enqueuePropertySyncCore(
+        context,
+        { propertyId, providers, action: "publish" },
+        { version: ad.version, approvalId: ad.approval.id },
+      );
+      if (!result.registrationAd) throw new Error("Não foi possível confirmar o envio.");
+      ad = result.registrationAd;
+      steps.publish = result.partial ? "error" : providers.length ? "ok" : "skipped";
+      if (ad.approval.pendingWithdrawals?.length) {
+        messages.push("Há destino removido da revisão cuja retirada ainda está pendente.");
+      }
+      if (!agenciamentoId && result.agency) {
+        if (result.agency.status === "created" || result.agency.status === "exists") {
+          steps.agency = "ok";
+          agencyPending = false;
+        } else if (result.agency.reason) {
+          messages.push(`Agenciamento pendente: ${result.agency.reason}`);
         }
-      } catch (err) {
-        steps.publish = "error";
-        messages.push(`Publicação não enviada: ${(err as Error)?.message ?? "erro"}`);
+      }
+    } catch (err) {
+      steps.publish = "error";
+      messages.push(`Publicação não enviada: ${(err as Error)?.message ?? "erro"}`);
+    }
+
+    let completed = isFinalizeCompleted(steps, agencyPending);
+    if (completed) {
+      try {
+        completed = await adRpc<boolean>("property_registration_ad_complete", {
+          _property_id: propertyId,
+          _actor: context.userId,
+          _version: ad.version,
+          _approval_id: ad.approval.id,
+        });
+      } catch {
+        completed = false;
+      }
+      if (!completed) {
+        steps.save = "error";
+        messages.push(
+          "A conclusão ficou pendente. Reabra o cadastro e confira a revisão e os destinos.",
+        );
       }
     }
 
-    // 5) Concluído só quando nada falhou. Só estas duas colunas: não dispara envio.
-    let completed = isFinalizeCompleted(steps, agencyPending);
-    if (completed) {
+    if (completed && providers.length && ad.approval.integration === "own") {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { error: completionError } = await supabaseAdmin
-        .from("properties")
-        .update({
-          is_draft: false,
-          registration_completed_at: state.registration_completed_at ?? new Date().toISOString(),
-        } as never)
-        .eq("id", propertyId)
-        .select("id,registration_completed_at")
-        .single();
-      if (completionError) {
-        completed = false;
-        steps.save = "error";
-        messages.push(
-          "Cadastro salvo, mas a conclusão não foi confirmada. Tente concluir novamente; a intenção Morar permanece inativa.",
-        );
-      } else if (providers.includes("morar")) {
-        // Apenas leitura: o trigger é dono da ativação; não repetimos uma
-        // decisão de publicação que poderia desfazer uma retirada concorrente.
-        const { data: publication, error } = await supabaseAdmin
-          .from("morar_site_publications" as never)
-          .select("public_id,state")
-          .eq("property_id", propertyId)
-          .maybeSingle();
-        if (error || !publication) {
-          ownedMorarPublication = {
-            ...ownedMorarPublication,
-            ok: true,
-            active: false,
-            confirmationError: true,
+      ad.approval.sends = await Promise.all(
+        ad.approval.sends.map(async (send) => {
+          const { data } = await supabaseAdmin
+            .from(`${send.brand}_site_publications` as never)
+            .select("state")
+            .eq("property_id", propertyId)
+            .maybeSingle();
+          return {
+            ...send,
+            siteState: (data as { state?: string } | null)?.state ?? send.siteState,
           };
-          messages.push(
-            "Cadastro concluído, mas não foi possível confirmar o estado do site Morar. Confira a administração do site antes de divulgar o link.",
-          );
-        } else {
-          const confirmed = publication as { public_id: string; state: string };
-          ownedMorarPublication = {
-            ...ownedMorarPublication,
-            ok: true,
-            publicId: confirmed.public_id,
-            state: confirmed.state,
-            active: confirmed.state === "published",
-          };
-        }
-      }
+        }),
+      );
     }
 
     return {
@@ -312,9 +269,8 @@ export const finalizePropertyRegistration = createServerFn({ method: "POST" })
       agenciamentoId,
       steps,
       messages,
-      skippedImages,
       completed,
-      ownedMorarPublication,
+      ad,
     };
   });
 

@@ -7,6 +7,9 @@ import {
   usePropertySyncStatus,
 } from "@/hooks/usePropertySync";
 import { useServerFn } from "@tanstack/react-start";
+import { imobiIntegrationEnabled } from "@/lib/imobibrasil/integration-switch";
+import { retryApprovedImobiAd } from "@/lib/imoveis/registration-ad.functions";
+import { PUBLICATION_STATUS_LABEL } from "@/types/property";
 import {
   retryOwnedPublicationPhoto,
   type OwnedPublicationView,
@@ -45,6 +48,8 @@ export function PropertyPublishPanel({
   const legacy = usePropertySyncStatus(propertyId);
   const enqueue = useEnqueuePropertySync(propertyId);
   const retryPhoto = useServerFn(retryOwnedPublicationPhoto);
+  const retryApprovedAd = useServerFn(retryApprovedImobiAd);
+  const imobiOn = imobiIntegrationEnabled();
   const [retrying, setRetrying] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const byBrand = new Map((owned.data ?? []).map((row) => [row.brand, row]));
@@ -107,6 +112,23 @@ export function PropertyPublishPanel({
       await owned.refetch();
     } catch (error) {
       toast.error((error as Error)?.message ?? "Não foi possível repetir o tratamento.");
+    } finally {
+      setRetrying(null);
+    }
+  }
+
+  async function retryAd(provider: "cordial" | "morar", revision: number) {
+    setRetrying(provider);
+    try {
+      const { queued } = await retryApprovedAd({ data: { propertyId, brand: provider, revision } });
+      toast.info(
+        queued
+          ? "Nova tentativa encaminhada com o texto aprovado."
+          : "Nenhum envio pendente desta aprovação.",
+      );
+      await legacy.refetch();
+    } catch (error) {
+      toast.error((error as Error).message);
     } finally {
       setRetrying(null);
     }
@@ -255,20 +277,39 @@ export function PropertyPublishPanel({
 
       <details className="mt-3 rounded-2xl bg-foreground/5 p-3 text-[11px] text-foreground/65">
         <summary className="flex cursor-pointer items-center gap-1.5 font-semibold">
-          <PowerOff className="size-3" /> ImobiBrasil: OFF (histórico)
+          <PowerOff className="size-3" />{" "}
+          {imobiOn ? "Envios pela ImobiBrasil" : "ImobiBrasil: OFF (histórico)"}
         </summary>
         <div className="mt-2 space-y-1">
-          <p>
-            A integração está desligada. Nada é enviado nem consultado; o registro abaixo é só o
-            último estado conhecido.
-          </p>
+          {!imobiOn && (
+            <p>A integração está desligada. O registro abaixo mostra o último estado conhecido.</p>
+          )}
           {legacyRows.length === 0 && <p>Sem histórico neste imóvel.</p>}
           {legacyRows.map((row) => (
-            <p key={row.provider}>
-              {row.provider === "cordial" ? "Cordial" : "Morar"}: {row.status}
-              {row.externalPropertyId ? ` · anúncio #${row.externalPropertyId}` : ""}
-              {row.lastVerifiedAt ? ` · última confirmação ${fmt(row.lastVerifiedAt)}` : ""}
-            </p>
+            <div key={row.provider}>
+              <p>
+                {row.provider === "cordial" ? "Cordial" : "Morar"} ·{" "}
+                {PUBLICATION_STATUS_LABEL[row.status] ?? row.status}
+                {row.externalPropertyId ? ` · anúncio #${row.externalPropertyId}` : ""}
+                {row.lastVerifiedAt ? ` · última confirmação ${fmt(row.lastVerifiedAt)}` : ""}
+              </p>
+              {imobiOn && row.status === "error" && row.lastErrorMessage && (
+                <p>{row.lastErrorMessage}</p>
+              )}
+              {imobiOn &&
+                canPublish &&
+                row.status === "error" &&
+                row.cadastro.localRevision !== null && (
+                  <button
+                    type="button"
+                    disabled={retrying !== null}
+                    onClick={() => void retryAd(row.provider, row.cadastro.localRevision!)}
+                    className="mt-1 rounded-full bg-foreground/8 px-3 py-1.5 font-semibold disabled:opacity-50"
+                  >
+                    Retomar envio aprovado
+                  </button>
+                )}
+            </div>
           ))}
         </div>
       </details>

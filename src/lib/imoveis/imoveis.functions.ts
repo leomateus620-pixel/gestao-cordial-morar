@@ -724,6 +724,27 @@ export type UpdateImovelInput = {
 /** Erro de edição concorrente: a versão do imóvel mudou antes de salvar. */
 export const REVISION_CONFLICT = "REVISION_CONFLICT";
 
+/** Same column allowlist and normalization for the wizard and the property editor. */
+export async function prepareImovelUpdate(id: string, rest: Partial<PropertyWriteInput>) {
+  const payload = toDbPayload(rest);
+  await assertCodesFree(id, payload);
+  if (rest.localizacaoMapsUrl !== undefined) {
+    const { resolveMapsCoords } = await import("./maps-link.server");
+    payload["localizacao_maps_coords"] = await resolveMapsCoords(rest.localizacaoMapsUrl);
+  }
+  if (!Object.keys(payload).length) throw new Error("Nada para salvar.");
+  return payload;
+}
+
+export function registrationDraftValues(values: Partial<PropertyWriteInput>) {
+  return Object.fromEntries(
+    Object.keys(WRITE_COLUMNS)
+      .filter((key) => !["codigo", "codigoCordial", "codigoMorar", "descricaoImovel"].includes(key))
+      .map((key) => [key, values[key as keyof PropertyWriteInput]])
+      .filter(([, value]) => value !== undefined),
+  ) as Partial<PropertyWriteInput>;
+}
+
 /**
  * Salva a edição local, incrementa a revisão e enfileira `update` apenas para
  * provedores já vinculados — nunca cria publicação nova a partir da edição.
@@ -736,22 +757,19 @@ export async function updateImovelCore(
   data: UpdateImovelInput,
 ): Promise<{ property: PropertyDetail | null; queued: string[] }> {
     const { id, expectedRevision, changedFields, ...rest } = data;
-    const payload = toDbPayload(rest);
-    await assertCodesFree(id, payload);
-    if (rest.localizacaoMapsUrl !== undefined) {
-      const { resolveMapsCoords } = await import("./maps-link.server");
-      payload["localizacao_maps_coords"] = await resolveMapsCoords(rest.localizacaoMapsUrl);
-    }
-    if (!Object.keys(payload).length) throw new Error("Nada para salvar.");
+    const payload = await prepareImovelUpdate(id, rest);
 
     // Autorização: a leitura passa pelas regras de acesso do usuário.
     const { data: current, error: readError } = await context.supabase
       .from("properties")
-      .select("revision, numero")
+      .select("revision, numero, registration_ad, registration_completed_at")
       .eq("id", id)
       .maybeSingle();
     if (readError) throw new Error(readError.message);
     if (!current) throw new Error("Imóvel não encontrado ou sem permissão.");
+    if (current.registration_ad && !current.registration_completed_at) {
+      throw new Error("Abra Continuar cadastro para editar o rascunho em revisão.");
+    }
     // Registro legado: só valida o número quando ele foi alterado agora.
     if (rest.numero !== undefined && (rest.numero ?? "").trim() !== ((current as { numero?: string | null }).numero ?? "").trim()) {
       assertAddressNumber(rest.numero);

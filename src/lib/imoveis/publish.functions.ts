@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { AdContext } from "./registration-ad.server";
+import type { Database } from "@/integrations/supabase/types";
 import {
   IMOBI_PROVIDER_KEYS,
   isImobiProvider,
@@ -93,99 +95,162 @@ export type EnqueueSyncInput = {
   expectedRevision?: number | null;
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function enqueuePropertySyncCore(context: { supabase: any; userId: string }, data: EnqueueSyncInput) {
-    const providers = sanitizeProviders(data.providers);
-    if (!providers.length) throw new Error("Selecione ao menos um destino de publicação.");
-    const action: SyncAction = data.action ?? "publish";
-    const { assertProviderScope, kickWorker } = await import("@/lib/imoveis/sync-helpers.server");
+type PublicationProperty = Pick<
+  Database["public"]["Tables"]["properties"]["Row"],
+  | "id"
+  | "revision"
+  | "is_draft"
+  | "archived_at"
+  | "removal_state"
+  | "source"
+  | "registration_completed_at"
+> & { registration_ad: boolean };
+
+type RegistrationAdDispatch = { version: number; approvalId: string };
+
+async function publicationAgency(
+  propertyId: string,
+  userId: string,
+  providers: ImobiProvider[],
+): Promise<{ status: string; reason?: string }> {
+  try {
+    const { ensureAutoAgency } = await import("@/lib/imoveis/registration.server");
+    return await ensureAutoAgency({ propertyId, publisherId: userId, providers });
+  } catch (err) {
+    console.error("[auto-agency] falhou", propertyId, (err as Error)?.message);
+    return { status: "error", reason: (err as Error)?.message };
+  }
+}
+
+export async function enqueuePropertySyncCore(
+  context: AdContext,
+  data: EnqueueSyncInput,
+  registration?: RegistrationAdDispatch,
+) {
+  const providers = sanitizeProviders(data.providers);
+  if (!providers.length && !registration)
+    throw new Error("Selecione ao menos um destino de publicação.");
+  const action: SyncAction = data.action ?? "publish";
+  const { assertProviderScope, kickWorker } = await import("@/lib/imoveis/sync-helpers.server");
+  if (!registration)
     await assertProviderScope(context.supabase as never, context.userId, providers);
 
-    const { data: property, error: propertyError } = await context.supabase
-      .from("properties")
-      .select("id, revision, is_draft, archived_at, removal_state")
-      .eq("id", data.propertyId)
-      .maybeSingle();
-    if (propertyError) throw new Error(propertyError.message);
-    if (!property) throw new Error("Imóvel não encontrado.");
-    if ((action === "publish" || action === "update") &&
-        (property.archived_at || property.removal_state === "pending_archive" ||
-         property.removal_state === "archived")) {
-      throw new Error("Imóvel arquivado: reative o cadastro antes de publicar novamente.");
-    }
+  const { data: property, error: propertyError } = await context.supabase
+    .from("properties")
+    .select(
+      "id, revision, is_draft, archived_at, removal_state, source, registration_completed_at, registration_ad",
+    )
+    .eq("id", data.propertyId)
+    .maybeSingle<PublicationProperty>();
+  if (propertyError) throw new Error(propertyError.message);
+  if (!property) throw new Error("Imóvel não encontrado.");
+  if (
+    !registration &&
+    (action === "publish" || action === "update") &&
+    (property.is_draft || property.registration_ad) &&
+    property.source === "gestao_cordial" &&
+    !property.registration_completed_at
+  ) {
+    throw new Error("Abra Continuar cadastro para revisar e aprovar o anúncio.");
+  }
+  if (
+    (action === "publish" || action === "update") &&
+    (property.archived_at ||
+      property.removal_state === "pending_archive" ||
+      property.removal_state === "archived")
+  ) {
+    throw new Error("Imóvel arquivado: reative o cadastro antes de publicar novamente.");
+  }
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    if (!["publish", "update", "unpublish", "delete"].includes(action)) {
-      throw new Error("Ação de publicação inválida.");
-    }
-    const { imobiIntegrationEnabled } = await import("@/lib/imobibrasil/integration-switch");
-    if (!imobiIntegrationEnabled()) {
-      // Imobi OFF: a decisão vai só para o canal próprio de cada marca, sem fila externa.
-      const { requestOwnedPublication } = await import("@/lib/imoveis/owned-publication.server");
-      const publish = action === "publish" || action === "update";
-      const owned = await requestOwnedPublication(supabaseAdmin, {
-        propertyId: property.id,
-        userId: context.userId,
-        brands: providers,
-        publish,
-        // Versão que o usuário viu na tela; nunca a recém-lida aqui.
-        expectedRevision: data.expectedRevision ?? null,
-      });
-      const failed = owned.filter((r) => !r.ok);
-      const describe = (r: (typeof owned)[number]) =>
-        `${r.brand}: ${r.conflict ? "cadastro alterado por outra pessoa, recarregue a página" : r.error ?? "erro"}`;
-      if (failed.length === owned.length) {
-        throw new Error(failed.map(describe).join("; "));
-      }
-      const partial = failed.length > 0;
-      let agency: { status: string; reason?: string } | null = null;
-      if (action === "publish" && owned.some((r) => r.ok)) {
-        try {
-          const { ensureAutoAgency } = await import("@/lib/imoveis/registration.server");
-          agency = await ensureAutoAgency({ propertyId: property.id, publisherId: context.userId, providers });
-        } catch (err) {
-          console.error("[auto-agency] falhou", property.id, (err as Error)?.message);
-          agency = { status: "error", reason: (err as Error)?.message };
-        }
-      }
-      return {
-        enqueued: [] as string[], owned, durable: true, agency, partial,
-        failedBrands: failed.map((r) => r.brand),
-        partialMessage: partial ? failed.map(describe).join("; ") : null,
-      };
-    }
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  if (!["publish", "update", "unpublish", "delete"].includes(action)) {
+    throw new Error("Ação de publicação inválida.");
+  }
+  const { imobiIntegrationEnabled } = await import("@/lib/imobibrasil/integration-switch");
+  if (registration) {
+    const { adRpc } = await import("./registration-ad.server");
     const { buildExternalReference } = await import("@/lib/imobibrasil/serializers");
-    // Uma única transação fixa a decisão de disponibilidade, a revisão e as
-    // intenções por destino. O request HTTP abaixo só acelera o worker.
-    const { data: requested, error: requestError } = await supabaseAdmin.rpc(
-      "property_publication_request" as never,
-      {
-        _property_id: property.id,
-        _providers: providers,
-        _action: action,
-        _requested_by: context.userId,
-        _external_reference: buildExternalReference(property.id),
-        _expected_revision: null,
-      } as never,
-    );
-    if (requestError) throw new Error(requestError.message);
-    if (!(requested as { ok?: boolean } | null)?.ok) {
-      throw new Error("Não foi possível persistir a decisão de publicação.");
+    const { version, propertyRevision, approval } = await adRpc<{
+      version: number;
+      propertyRevision: number;
+      approval: import("./registration-ad").AdApprovalReceipt;
+    }>("property_registration_ad_request", {
+      _property_id: property.id,
+      _actor: context.userId,
+      _version: registration.version,
+      _approval_id: registration.approvalId,
+      _external_reference: imobiIntegrationEnabled() ? buildExternalReference(property.id) : null,
+    });
+    const accepted = approval.sends.filter((s) => s.accepted).map((s) => s.brand);
+    const agency = accepted.length
+      ? await publicationAgency(property.id, context.userId, accepted)
+      : null;
+    if (accepted.length && imobiIntegrationEnabled()) await kickWorker(supabaseAdmin as never);
+    return {
+      agency,
+      registrationAd: { version, propertyRevision, approval },
+      partial: approval.sends.some((s) => !s.accepted) || !!approval.pendingWithdrawals?.length,
+      enqueued: imobiIntegrationEnabled() ? accepted : [],
+      durable: true,
+    };
+  }
+  if (!imobiIntegrationEnabled()) {
+    // Imobi OFF: a decisão vai só para o canal próprio de cada marca, sem fila externa.
+    const { requestOwnedPublication } = await import("@/lib/imoveis/owned-publication.server");
+    const publish = action === "publish" || action === "update";
+    const owned = await requestOwnedPublication(supabaseAdmin, {
+      propertyId: property.id,
+      userId: context.userId,
+      brands: providers,
+      publish,
+      // Versão que o usuário viu na tela; nunca a recém-lida aqui.
+      expectedRevision: data.expectedRevision ?? null,
+    });
+    const failed = owned.filter((r) => !r.ok);
+    const describe = (r: (typeof owned)[number]) =>
+      `${r.brand}: ${r.conflict ? "cadastro alterado por outra pessoa, recarregue a página" : (r.error ?? "erro")}`;
+    if (failed.length === owned.length) {
+      throw new Error(failed.map(describe).join("; "));
     }
-    // Imóvel do Gestão publicado sem agenciamento: cria uma única vez, sem
-    // nunca sobrescrever. Falha aqui não bloqueia a publicação (fica pendente).
-    let agency: { status: string; reason?: string } | null = null;
-    if (action === "publish") {
-      try {
-        const { ensureAutoAgency } = await import("@/lib/imoveis/registration.server");
-        agency = await ensureAutoAgency({ propertyId: property.id, publisherId: context.userId, providers });
-      } catch (err) {
-        console.error("[auto-agency] falhou", property.id, (err as Error)?.message);
-        agency = { status: "error", reason: (err as Error)?.message };
-      }
-    }
-    await kickWorker(supabaseAdmin as never);
-    return { enqueued: providers, durable: true, agency };
+    const partial = failed.length > 0;
+    const agency =
+      action === "publish" && owned.some((r) => r.ok)
+        ? await publicationAgency(property.id, context.userId, providers)
+        : null;
+    return {
+      enqueued: [] as string[],
+      owned,
+      durable: true,
+      agency,
+      partial,
+      failedBrands: failed.map((r) => r.brand),
+      partialMessage: partial ? failed.map(describe).join("; ") : null,
+    };
+  }
+  const { buildExternalReference } = await import("@/lib/imobibrasil/serializers");
+  // Uma única transação fixa a decisão de disponibilidade, a revisão e as
+  // intenções por destino. O request HTTP abaixo só acelera o worker.
+  const { data: requested, error: requestError } = await supabaseAdmin.rpc(
+    "property_publication_request" as never,
+    {
+      _property_id: property.id,
+      _providers: providers,
+      _action: action,
+      _requested_by: context.userId,
+      _external_reference: buildExternalReference(property.id),
+      _expected_revision: null,
+    } as never,
+  );
+  if (requestError) throw new Error(requestError.message);
+  if (!(requested as { ok?: boolean } | null)?.ok) {
+    throw new Error("Não foi possível persistir a decisão de publicação.");
+  }
+  // Imóvel do Gestão publicado sem agenciamento: cria uma única vez, sem
+  // nunca sobrescrever. Falha aqui não bloqueia a publicação (fica pendente).
+  const agency =
+    action === "publish" ? await publicationAgency(property.id, context.userId, providers) : null;
+  await kickWorker(supabaseAdmin as never);
+  return { enqueued: providers, durable: true, agency };
 }
 
 export const enqueuePropertySync = createServerFn({ method: "POST" })

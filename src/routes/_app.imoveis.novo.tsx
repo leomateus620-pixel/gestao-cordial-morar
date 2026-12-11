@@ -1,6 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { useServerFn } from "@tanstack/react-start";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { RequireModuleAccess } from "@/components/auth/RequireModuleAccess";
 import {
@@ -28,6 +30,11 @@ import { usePropertyDrive } from "@/hooks/usePropertyDrive";
 import { useSession } from "@/lib/auth-mock";
 import { canAccessModule } from "@/lib/access-control";
 import { usePropertyCodeReservation } from "@/hooks/usePropertyCode";
+import { PropertyAdExtras, PropertyAdReview } from "@/components/imoveis/PropertyAdReview";
+import { getRegistrationAd, saveRegistrationAd } from "@/lib/imoveis/registration-ad.functions";
+import { normalizeDestinations } from "@/lib/imoveis/destinations";
+import type { AdDraftState } from "@/lib/imoveis/registration-ad";
+import { useRegistrationAd } from "@/hooks/useRegistrationAd";
 import type { PropertyCarteira, PropertyDetail } from "@/types/property";
 
 export const Route = createFileRoute("/_app/imoveis/novo")({
@@ -70,23 +77,72 @@ function toFormValues(detail: PropertyDetail): PropertyFormValues {
   return values;
 }
 
+const REVIEW_STEP = 8;
+
 /** "Concluir cadastro": reabre o assistente sobre o rascunho existente. */
 function NovoImovelEntry() {
   const { rascunho } = Route.useSearch();
-  const detail = usePropertyDetail(rascunho);
-  if (!rascunho) return <NovoImovelPage key="novo" />;
-  if (detail.isLoading) {
+  const navigate = useNavigate();
+  const session = useSession();
+  const [startedId, setStartedId] = useState<string | null>(null);
+  const resumeId = rascunho && rascunho !== startedId ? rascunho : undefined;
+  const detail = usePropertyDetail(resumeId);
+  const loadAd = useServerFn(getRegistrationAd);
+  const saved = useQuery({
+    queryKey: ["anuncio-cadastro", session?.id, resumeId],
+    queryFn: () => loadAd({ data: { propertyId: resumeId! } }),
+    enabled: !!resumeId && !!session,
+    staleTime: 0,
+  });
+
+  if (!resumeId)
+    return (
+      <NovoImovelPage
+        key="novo"
+        onDraftReady={(id) => {
+          setStartedId(id);
+          void navigate({
+            to: "/imoveis/novo",
+            search: { rascunho: id },
+            replace: true,
+            ignoreBlocker: true,
+          });
+        }}
+      />
+    );
+  if (detail.isLoading || saved.isLoading) {
     return (
       <div className="flex items-center gap-2 p-6 text-sm text-foreground/60">
         <Loader2 className="size-4 animate-spin" /> Abrindo o cadastro…
       </div>
     );
   }
-  if (!detail.data) return <NovoImovelPage key="novo" />;
-  return <NovoImovelPage key={detail.data.id} resume={detail.data} />;
+  if (!detail.data || !saved.data || saved.data.completed) {
+    return (
+      <div className="space-y-2 p-6 text-sm">
+        <p>
+          {saved.data?.completed
+            ? "Este cadastro já foi concluído."
+            : "Não foi possível abrir o rascunho."}
+        </p>
+        <Link className="font-semibold text-primary" to="/imoveis">
+          Voltar aos imóveis
+        </Link>
+      </div>
+    );
+  }
+  return <NovoImovelPage key={detail.data.id} resume={detail.data} savedReview={saved.data} />;
 }
 
-function NovoImovelPage({ resume }: { resume?: PropertyDetail } = {}) {
+function NovoImovelPage({
+  resume,
+  savedReview,
+  onDraftReady,
+}: {
+  resume?: PropertyDetail;
+  savedReview?: AdDraftState;
+  onDraftReady?: (id: string) => void;
+}) {
   const navigate = useNavigate();
   const create = useCreateImovel();
   const facets = useImoveisFacets();
@@ -97,7 +153,9 @@ function NovoImovelPage({ resume }: { resume?: PropertyDetail } = {}) {
   const placaPhoto = usePlacaPhotoActions();
   const canRegisterAgency = !!session && canAccessModule(session, "agenciamentos");
   const [agency, setAgency] = useState<AgencyStepState>(() => emptyAgencyStepState("venda"));
-  const [destinos, setDestinos] = useState<PropertyCarteira[]>([]);
+  const [destinos, setDestinos] = useState<PropertyCarteira[]>(() =>
+    normalizeDestinations(savedReview?.draft?.targets),
+  );
   // "Concluir cadastro": a etapa de agenciamento volta com o que já foi salvo.
   useEffect(() => {
     if (!resume?.id) return;
@@ -131,9 +189,17 @@ function NovoImovelPage({ resume }: { resume?: PropertyDetail } = {}) {
   const publicar = destinos.length > 0;
   // Rascunho criado sob demanda para que as fotos da etapa 6 tenham onde ser anexadas.
   const [draftId, setDraftId] = useState<string | null>(resume?.id ?? null);
-  const initialValues = useRef<PropertyFormValues>(
-    resume ? toFormValues(resume) : emptyPropertyValues(),
-  );
+  const [initialValues] = useState<PropertyFormValues>(() => ({
+    ...(resume ? toFormValues(resume) : emptyPropertyValues()),
+    ...savedReview?.draft?.values,
+  }));
+  const [formValues, setFormValues] = useState(initialValues);
+  const [step, setStep] = useState(savedReview?.draft ? REVIEW_STEP : 0);
+  const ad = useRegistrationAd(formValues, destinos, step, REVIEW_STEP, savedReview);
+  const loadDraft = useServerFn(getRegistrationAd);
+  const saveDraft = useServerFn(saveRegistrationAd);
+  const qc = useQueryClient();
+  const [savingDraft, setSavingDraft] = useState(false);
   /** Concluído: não avisa mais ao sair. */
   const finished = useRef(false);
   /** Chave da intenção de cadastro: vale para todo este formulário aberto. */
@@ -147,7 +213,7 @@ function NovoImovelPage({ resume }: { resume?: PropertyDetail } = {}) {
   const drive = usePropertyDrive(draftId ?? undefined);
   /** Uma reserva ativa por provedor: retry/duplo clique substitui, nunca duplica. */
   const reservationIds = useRef<Partial<Record<PropertyCarteira, string>>>({});
-  const latestValues = useRef<PropertyFormValues>(initialValues.current);
+  const latestValues = useRef<PropertyFormValues>(initialValues);
   /** Enquanto o imóvel não é salvo de verdade, as reservas continuam devolvíveis. */
   const committed = useRef(false);
   const releasePending = codes.releasePending;
@@ -185,11 +251,12 @@ function NovoImovelPage({ resume }: { resume?: PropertyDetail } = {}) {
           ...latestValues.current,
           codigoCordial: null,
           codigoMorar: null,
+          descricaoImovel: null,
           clientIntentKey: intentKey.current,
           asDraft: true,
         });
         setDraftId(property.id);
-        toast.info("Rascunho salvo para receber as fotos.");
+        onDraftReady?.(property.id);
         return property.id;
       } catch (err) {
         toast.error((err as Error)?.message ?? "Não foi possível salvar o rascunho.");
@@ -219,15 +286,56 @@ function NovoImovelPage({ resume }: { resume?: PropertyDetail } = {}) {
     );
   }
 
-  async function handleSubmit(values: PropertyFormValues) {
+  async function handleSaveDraft(values: PropertyFormValues) {
+    setSavingDraft(true);
     try {
-      // Uma única chamada no servidor, idempotente pela chave de intenção e
-      // pelo ID do rascunho: duplo clique/retry nunca duplica nada.
+      const propertyId = await ensureDraft();
+      if (!propertyId) return;
+      const state = ad.draftState ?? (await loadDraft({ data: { propertyId } }));
+      const draft = {
+        values,
+        targets: normalizeDestinations(destinos),
+        text: ad.text,
+        basedOn: ad.basedOn,
+      };
+      const saved = await saveDraft({
+        data: {
+          propertyId,
+          version: state.version,
+          propertyRevision: state.propertyRevision,
+          draft,
+        },
+      });
+      ad.setDraftState({ ...saved, draft, completed: false });
+      void qc.invalidateQueries({ queryKey: ["anuncio-cadastro", session?.id, propertyId] });
+      void qc.invalidateQueries({ queryKey: ["cadastros-nao-concluidos"] });
+      toast.success("Rascunho salvo. Você pode continuar a revisão depois.");
+    } catch (err) {
+      toast.error((err as Error)?.message ?? "Não foi possível salvar o rascunho.");
+    } finally {
+      setSavingDraft(false);
+    }
+  }
+
+  async function handleSubmit(values: PropertyFormValues) {
+    if (!ad.preview || !ad.canApprove) return;
+    setSavingDraft(true);
+    try {
+      const propertyId = await ensureDraft();
+      if (!propertyId) return;
+      const state = ad.draftState ?? (await loadDraft({ data: { propertyId } }));
       const result = await finalize.mutateAsync({
-        propertyId: draftId,
-        clientIntentKey: intentKey.current,
-        values: { ...values, clientIntentKey: intentKey.current },
-        reservationIds: Object.values(reservationIds.current).filter(Boolean) as string[],
+        propertyId,
+        values,
+        review: {
+          draftVersion: state.version,
+          propertyRevision: state.propertyRevision,
+          previewKey: ad.preview.key,
+          text: ad.text,
+        },
+        reservationIds: destinos.flatMap((brand) =>
+          reservationIds.current[brand] ? [reservationIds.current[brand]!] : [],
+        ),
         agency:
           agency.enabled && canRegisterAgency
             ? {
@@ -237,11 +345,11 @@ function NovoImovelPage({ resume }: { resume?: PropertyDetail } = {}) {
                 descricao: agency.descricao,
               }
             : null,
-        publishProviders: publicar ? destinos : [],
+        publishProviders: destinos,
       });
-      const propertyId = result.propertyId;
       committed.current = true;
-      setDraftId(propertyId);
+      ad.setDraftState({ ...result.ad, draft: null, completed: result.completed });
+      void qc.invalidateQueries({ queryKey: ["anuncio-cadastro", session?.id, propertyId] });
 
       if (result.agenciamentoId && agency.checklist.placaInstalada && agency.placaFile) {
         try {
@@ -254,38 +362,37 @@ function NovoImovelPage({ resume }: { resume?: PropertyDetail } = {}) {
       }
 
       for (const message of result.messages) toast.warning(message);
-      // Mesmo critério do servidor: falha só nos códigos não deixa "não concluído".
-      const ok = result.completed;
-      if (ok) {
+      if (result.completed) {
         finished.current = true;
         if (result.steps.agency === "ok")
           toast.success("Agenciamento registrado e vinculado ao imóvel.");
         toast.success(
-          result.ownedMorarPublication?.active
-            ? "Imóvel publicado no site próprio Morar."
-            : result.steps.publish === "ok"
-              ? `Imóvel enviado para publicação: ${destinosLabel(destinos)}.`
-              : "Imóvel cadastrado no catálogo.",
+          publicar
+            ? `Texto aprovado. Envio aceito em ${destinosLabel(destinos)}.`
+            : "Imóvel cadastrado no catálogo.",
         );
-        if ((result.skippedImages ?? 0) > 0) {
-          toast.warning(
-            `${result.skippedImages} foto(s) não subiram e ficaram de fora do envio. Reenvie na Etapa 6 — Fotos.`,
+        if (
+          result.ad.approval.integration === "own" &&
+          result.ad.approval.sends.some((send) => send.siteState !== "published")
+        ) {
+          toast.info(
+            "A disponibilização no site depende da elegibilidade e das fotos. Confira o estado na ficha.",
           );
         }
       } else {
-        toast.warning(
-          'Cadastro salvo, mas ainda não concluído. Use "Concluir cadastro" na ficha do imóvel.',
-        );
+        toast.warning("Cadastro pendente. Confira o estado de cada destino na revisão.");
       }
       // Drive roda em segundo plano: nunca segura a saída da tela de cadastro.
       void drive.sync.mutateAsync().catch(() => {
         // a fila persistente retoma sozinha
       });
 
-      finished.current = true;
-      navigate({ to: "/imoveis/$imovelId", params: { imovelId: propertyId } });
+      if (result.completed)
+        void navigate({ to: "/imoveis/$imovelId", params: { imovelId: propertyId } });
     } catch (err) {
       toast.error((err as Error)?.message ?? "Não foi possível salvar o imóvel.");
+    } finally {
+      setSavingDraft(false);
     }
   }
 
@@ -343,9 +450,23 @@ function NovoImovelPage({ resume }: { resume?: PropertyDetail } = {}) {
       ) : null}
 
       <PropertyForm
-        initial={initialValues.current}
-        submitLabel={publicar ? "Publicar imóvel" : "Salvar imóvel"}
-        pending={create.isPending || finalize.isPending}
+        initial={initialValues}
+        submitLabel={
+          ad.retry
+            ? "Retomar envio pendente"
+            : publicar
+              ? "Aprovar e encaminhar para publicação"
+              : "Salvar no catálogo"
+        }
+        pending={create.isPending || finalize.isPending || savingDraft}
+        adReview={{
+          startAtReview: !!savedReview?.draft,
+          ready: ad.canApprove,
+          listingFields: <PropertyAdExtras value={ad.extras} onChange={ad.setExtras} />,
+          factualPreview: ad.factualPreview,
+          onStepChange: setStep,
+          onSaveDraft: handleSaveDraft,
+        }}
         extraSteps={[
           {
             label: "Agenciamento",
@@ -372,6 +493,16 @@ function NovoImovelPage({ resume }: { resume?: PropertyDetail } = {}) {
               />
             ),
           },
+          {
+            label: "Revisar anúncio",
+            render: ({ goToStep }) => (
+              <PropertyAdReview
+                ad={ad}
+                goToStep={goToStep}
+                pending={savingDraft || finalize.isPending}
+              />
+            ),
+          },
         ]}
         destinos={destinos}
         onDestinosChange={setDestinos}
@@ -379,6 +510,7 @@ function NovoImovelPage({ resume }: { resume?: PropertyDetail } = {}) {
         onRequestSave={ensureDraft}
         onValuesChange={(values) => {
           latestValues.current = values;
+          setFormValues(values);
         }}
         onCodeReserved={(reservationId, provider) => {
           reservationIds.current = { ...reservationIds.current, [provider]: reservationId };
