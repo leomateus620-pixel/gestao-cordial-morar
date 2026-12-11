@@ -15,6 +15,7 @@ import {
   chooseBest,
   chooseCandidate,
   isLandscape,
+  liveWeek,
   planWorker,
   type Candidate,
   type ShowcaseSchedule,
@@ -23,6 +24,13 @@ import {
 } from "./showcase";
 import { showcaseAdapter } from "@/lib/site-showcase/brand-adapter";
 import type { SiteBrand } from "./brand";
+import {
+  OWNED_PHOTO_BUCKET,
+  publicationAsset,
+  readStoredPhoto,
+} from "@/lib/imoveis/owned-photo-storage.server";
+import { decodeRaster } from "@/lib/imoveis/watermark-purejs.server";
+import { detectImageType } from "@/lib/imoveis/watermark.server";
 
 const GATEWAY = "https://ai.gateway.lovable.dev";
 // Tabelas novas ainda não usadas em tipos gerados por todo o projeto: cliente sem tipos estritos.
@@ -116,6 +124,30 @@ async function sha(bytes: Uint8Array) {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
 }
 
+const showcaseMaxBytes = 10 * 1024 * 1024;
+
+/** Published legacy and treated photos live in different private buckets. */
+export function showcasePhotoLocation(brand: SiteBrand, storagePath: string | null, size: "card" | "full") {
+  if (!storagePath) return null;
+  if (storagePath.startsWith("owned-photos/")) {
+    return publicationAsset(brand, storagePath)
+      ? { bucket: OWNED_PHOTO_BUCKET, path: `${storagePath}/${size}.jpg` }
+      : null;
+  }
+  return { bucket: "property-images", path: storagePath };
+}
+
+export function bannerDimensions(bytes: Uint8Array) {
+  if (bytes.length > showcaseMaxBytes || detectImageType(bytes) !== "image/jpeg") return null;
+  try {
+    const { width, height } = decodeRaster(bytes, "image/jpeg", 2);
+    // The vendor can round dimensions. The site still needs a horizontal banner.
+    return width >= 960 && height >= 500 && isLandscape({ width, height }) ? { width, height } : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function readSchedule(db: Db, brand: SiteBrand = "cordial"): Promise<ShowcaseSchedule & { paused: boolean }> {
   const A = showcaseAdapter(brand);
   const { data } = await db.from(A.settings).select("*").eq("id", true).maybeSingle();
@@ -155,7 +187,8 @@ export async function scoreCandidates(db: Db, cands: Candidate[], brand: SiteBra
   const urls = await Promise.all(
     list.map(async (c) => {
       const p = paths?.find((x) => x.id === c.mediaId && x.version === c.mediaVersion)?.storage_path;
-      return p ? (await db.storage.from("property-images").createSignedUrl(p, 600)).data?.signedUrl ?? null : null;
+      const source = p ? showcasePhotoLocation(brand, p, "card") : null;
+      return source ? (await db.storage.from(source.bucket).createSignedUrl(source.path, 600)).data?.signedUrl ?? null : null;
     }),
   );
   const content: unknown[] = [{
@@ -322,30 +355,37 @@ export async function generate(db: Db, weekId: string, requestedBy?: string, bra
   if (attErr) return { ok: false, message: "Pedido duplicado bloqueado." };
 
   const finish = async (patch: Record<string, unknown>, outcome: string, message: string | null) => {
-    await db.from(A.weeks).update({ ...patch, lease: null, lease_until: null, updated_at: new Date().toISOString() }).eq("id", weekId).eq("lease", lease);
-    await db.from(A.attempts).update({ outcome, message, finished_at: new Date().toISOString() }).eq("week_id", weekId).eq("attempt_no", attemptNo);
+    const { data, error } = await db.from(A.weeks)
+      .update({ ...patch, lease: null, lease_until: null, updated_at: new Date().toISOString() })
+      .eq("id", weekId).eq("lease", lease).select("id");
+    if (error || !data?.length) return false;
+    await db.from(A.attempts).update({ outcome, message, finished_at: new Date().toISOString() })
+      .eq("week_id", weekId).eq("attempt_no", attemptNo);
+    return true;
   };
   const failState = isLive ? {} : { state: "falhou" };
-
-  const { data: media } = await db
-    .from(A.media)
-    .select("storage_path")
-    .eq("id", row.media_id)
-    .eq("version", row.media_version)
-    .maybeSingle();
-  if (!media) {
+  const authorizedMedia = () => db.from(A.media).select("storage_path")
+    .eq("id", row.media_id).eq("version", row.media_version).eq("public_id",row.public_id).maybeSingle();
+  const { data: media } = await authorizedMedia();
+  if (!media?.storage_path) {
     await finish({ ...failState, error: "A foto escolhida não está mais publicada." }, "falhou", "foto indisponível");
     return { ok: false, message: "A foto escolhida não está mais publicada." };
   }
-  const { data: blob, error: dlErr } = await db.storage.from("property-images").download(media.storage_path);
-  if (dlErr || !blob || blob.size > 25 * 1024 * 1024) {
+  const source = showcasePhotoLocation(brand, media.storage_path, "full");
+  const src = source ? await readStoredPhoto(db, source.bucket, source.path, 25 * 1024 * 1024).catch(() => null) : null;
+  const mime = src ? detectImageType(src) : null;
+  if (!src || !mime) {
     await finish({ ...failState, error: "Não foi possível ler a foto original." }, "falhou", "original ilegível");
     return { ok: false, message: "Não foi possível ler a foto original." };
   }
-  const src = new Uint8Array(await blob.arrayBuffer());
-  const mime = src[0] === 0x89 && src[1] === 0x50 ? "image/png" : "image/jpeg";
   const out = await editPhoto(src, mime);
   if (out.kind === "ok") {
+    const dimensions = bannerDimensions(out.bytes);
+    if (!dimensions) {
+      const message = "O resultado recebido não é um banner JPEG válido.";
+      await finish({ ...failState, error: message }, "falhou", message);
+      return { ok: false, message };
+    }
     const checksum = await sha(out.bytes);
     const path = `${weekId}/${checksum}.jpg`;
     const { error: upErr } = await db.storage.from(A.bucket).upload(path, new Blob([out.bytes as BlobPart], { type: "image/jpeg" }), { upsert: true, contentType: "image/jpeg" });
@@ -353,23 +393,30 @@ export async function generate(db: Db, weekId: string, requestedBy?: string, bra
       await finish({ ...failState, error: "A edição ficou pronta, mas não foi salva." }, "falhou", "upload");
       return { ok: false, message: "A edição ficou pronta, mas não foi salva." };
     }
-    await finish(
+    if (!(await authorizedMedia()).data) {
+      const message = "O imóvel ou a foto deixou de estar disponível.";
+      await finish({ ...failState, error: message }, "falhou", message);
+      return { ok: false, message };
+    }
+    const saved = await finish(
       {
-        state: isLive ? "ativo" : "aguardando_revisao",
-        use_original: true,
-        approved_at: null,
+        state: isLive ? "ativo" : "pronto",
+        use_original: false,
+        // Timestamp used by the public contract; an automatic release has no reviewer.
+        approved_at: new Date().toISOString(),
         approved_by: null,
         storage_path: path,
         checksum,
-        width: SHOWCASE_SIZE.width,
-        height: SHOWCASE_SIZE.height,
+        ...dimensions,
         model: SHOWCASE_MODEL,
         prompt_version: SHOWCASE_PROMPT_VERSION,
       },
       "ok",
       null,
     );
-    return { ok: true, message: "Edição pronta para revisão." };
+    return saved
+      ? { ok: true, message: isLive ? "Edição disponibilizada na abertura." : "Edição pronta para a troca semanal." }
+      : { ok: false, message: "Não foi possível confirmar a edição no cadastro da semana." };
   }
   if (out.kind === "uncertain") {
     await finish(isLive ? { error: out.message } : { state: "incerto", error: out.message }, "incerto", out.message);
@@ -380,6 +427,25 @@ export async function generate(db: Db, weekId: string, requestedBy?: string, bra
   }
   await finish({ ...failState, error: out.message }, out.kind === "fail" && out.pause ? "pausado" : "falhou", out.message);
   return { ok: false, message: out.message, paused: out.kind === "fail" && out.pause };
+}
+
+/** Release saved editions from the former workflow, once, while their source is authorized. */
+async function releasePreparedBanner(db: Db, brand: SiteBrand, id: string) {
+  const A = showcaseAdapter(brand);
+  const { data: row } = await db.from(A.weeks)
+    .select("id,media_id,media_version,public_id,storage_path,checksum")
+    .eq("id", id).eq("state", "aguardando_revisao").maybeSingle();
+  if (!row?.storage_path || !row.checksum) return false;
+  const { data: source } = await db.from(A.media).select("id").eq("id", row.media_id)
+    .eq("version", row.media_version).eq("public_id", row.public_id).maybeSingle();
+  if (!source) return false;
+  const bytes = await readStoredPhoto(db, A.bucket, row.storage_path, showcaseMaxBytes).catch(() => null);
+  if (!bytes || await sha(bytes) !== row.checksum || !bannerDimensions(bytes)) return false;
+  const now = new Date().toISOString();
+  const { data: updated } = await db.from(A.weeks).update({
+    state: "pronto", use_original: false, approved_at: now, approved_by: null, updated_at: now,
+  }).eq("id", row.id).eq("state", "aguardando_revisao").eq("checksum", row.checksum).is("lease", null).select("id");
+  return !!updated?.length;
 }
 
 /** Rotina horária: ativa a semana, prepara a próxima, troca imóvel retirado. Uma geração por execução. */
@@ -397,15 +463,18 @@ export async function runShowcase(db: Db, now = new Date(), brand: SiteBrand = "
       .select("id,state")
       .lt("lease_until", now.toISOString());
     for (const s of stale ?? []) {
-      await db.from(A.weeks).update(s.state === "gerando" ? { state: "incerto", lease: null, lease_until: null, error: "A geração foi interrompida." } : { lease: null, lease_until: null }).eq("id", s.id);
+      const { data: expired } = await db.from(A.weeks)
+        .update(s.state === "gerando" ? { state: "incerto", lease: null, lease_until: null, error: "A geração foi interrompida." } : { lease: null, lease_until: null })
+        .eq("id", s.id).lt("lease_until", now.toISOString()).select("id");
+      if (!expired?.length) continue;
       await db.from(A.attempts).update({ outcome: "incerto", message: "interrompida", finished_at: now.toISOString() }).eq("week_id", s.id).is("finished_at", null);
       log.push("geração interrompida marcada como incerta");
     }
     // Imóvel ativo saiu do site ou a foto foi revogada: troca para o próximo válido.
     const { data: activeRows } = await db.from(A.weeks).select("id,week_start").eq("state", "ativo");
     if (activeRows?.length) {
-      const { data: valid } = await db.rpc(A.rpc.active);
-      if (!valid?.length) {
+      const { data: valid, error } = await db.rpc(A.rpc.active);
+      if (!error && !valid?.length) {
         for (const r of activeRows) await db.from(A.weeks).update({ state: "substituido", active_until: now.toISOString(), error: "Imóvel ou foto saiu do site." }).eq("id", r.id);
         log.push("imóvel da semana retirado; substituído");
       }
@@ -413,29 +482,44 @@ export async function runShowcase(db: Db, now = new Date(), brand: SiteBrand = "
     const { data: rows } = await db
       .from(A.weeks)
       .select("id,week_start,state,approved_at,use_original")
-      .gte("week_start", addWeeks(new Date().toISOString().slice(0, 10), -3))
+      .gte("week_start", addWeeks(liveWeek(now, sched), -3))
       .order("created_at");
-    const actions = planWorker(now, sched, (rows ?? []) as WeekRow[], sched.paused);
+    const weeks = (rows ?? []) as WeekRow[];
+    if (!sched.paused) {
+      const live = liveWeek(now, sched);
+      const prepared = weeks.find((row) => row.state === "aguardando_revisao" &&
+        [live, addWeeks(live, 1)].includes(row.week_start));
+      if (prepared && await releasePreparedBanner(db, brand, prepared.id)) {
+        Object.assign(prepared, { state: "pronto", approved_at: now.toISOString(), use_original: false });
+        log.push("edição preparada liberada");
+      }
+    }
+    const actions = planWorker(now, sched, weeks, sched.paused);
     let generated = false;
     for (const a of actions) {
       if (a.kind === "create-and-activate") {
         const id = await createWeek(db, a.week, { activate: true }, brand);
         log.push(id ? "semana ativada com foto original" : "sem imóvel elegível; abertura neutra");
+        if (id && !generated) {
+          generated = true;
+          const r = await generate(db, id, undefined, brand);
+          log.push(r.message);
+        }
       } else if (a.kind === "activate") {
-        await activate(db, a.weekId, a.withOriginal, brand);
-        log.push(a.withOriginal ? "semana ativada com foto original" : "semana ativada com edição aprovada");
+        const switched = await activate(db, a.weekId, a.withOriginal, brand);
+        if (switched) log.push(a.withOriginal ? "semana ativada com foto original" : "semana ativada com a edição");
       } else if (a.kind === "create") {
         const id = await createWeek(db, a.week, {}, brand);
         log.push(id ? "próxima semana agendada" : "sem imóvel elegível para a próxima semana");
         if (id && !generated) {
           generated = true;
           const r = await generate(db, id, undefined, brand);
-          log.push(r.ok ? "edição gerada, aguardando aprovação" : `edição: ${r.message}`);
+          log.push(r.message);
         }
       } else if (a.kind === "generate" && !generated) {
         generated = true;
         const r = await generate(db, a.weekId, undefined, brand);
-        log.push(r.ok ? "edição gerada, aguardando aprovação" : `edição: ${r.message}`);
+        log.push(r.message);
       }
     }
     if (sched.paused) log.push("automação pausada");

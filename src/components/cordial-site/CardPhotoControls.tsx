@@ -9,6 +9,7 @@ export function CardPhotoControls({
   failed,
   onMove,
   onPrepare,
+  announce = true,
 }: {
   reference: string;
   index: number;
@@ -17,6 +18,7 @@ export function CardPhotoControls({
   failed: boolean;
   onMove: (delta: number) => void;
   onPrepare: (direction: -1 | 1) => void;
+  announce?: boolean;
 }) {
   return (
     <>
@@ -43,7 +45,7 @@ export function CardPhotoControls({
       <span
         className={`cs-card-photo-count ${switching ? "is-switching" : ""}`}
         role="status"
-        aria-live="polite"
+        aria-live={announce ? "polite" : "off"}
       >
         {failed ? "Falhou · toque na seta" : `${index + 1} / ${count}`}
       </span>

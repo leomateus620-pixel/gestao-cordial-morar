@@ -36,12 +36,17 @@ export const showcaseSnapshot = createServerFn({ method: "GET" })
     ]);
     const sign = async (bucket: string, path: string | null | undefined) =>
       path ? (await sa.storage.from(bucket).createSignedUrl(path, 900)).data?.signedUrl ?? null : null;
+    const { showcasePhotoLocation } = await import("./showcase.server");
     const previews = await Promise.all(
-      top.map(async (w) => ({
-        id: w.id,
-        original: await sign("property-images", media.data?.find((m) => m.id === w.media_id && m.version === w.media_version)?.storage_path),
-        edited: await sign(A.bucket, w.storage_path),
-      })),
+      top.map(async (w) => {
+        const path = media.data?.find((m) => m.id === w.media_id && m.version === w.media_version)?.storage_path;
+        const source = path ? showcasePhotoLocation(input.brand, path, "full") : null;
+        return {
+          id: w.id,
+          original: source ? await sign(source.bucket, source.path) : null,
+          edited: await sign(A.bucket, w.storage_path),
+        };
+      }),
     );
     const { data: active } = await sa.rpc(A.rpc.active);
     return {
@@ -67,24 +72,27 @@ export const searchShowcaseCandidates = createServerFn({ method: "GET" })
     const { data: props } = await sa.from(A.eligible).select("public_id,property_id,public_reference,tipo,bairro,published_at").ilike("public_reference", `%${data.reference}%`).limit(5);
     const pids = (props ?? []).map((p) => p.public_id);
     const { data: media } = pids.length ? await sa.from(A.media).select("id,public_id,version,width,height,position,storage_path").in("public_id", pids).order("position").limit(120) : { data: [] };
+    const { showcasePhotoLocation } = await import("./showcase.server");
     return Promise.all(
       (props ?? []).map(async (p) => ({
         ...p,
         photos: await Promise.all(
-          (media ?? []).filter((m) => m.public_id === p.public_id).slice(0, 12).map(async (m) => ({
-            id: m.id,
-            version: m.version,
-            width: m.width,
-            height: m.height,
-            url: (await sa.storage.from("property-images").createSignedUrl(m.storage_path, 900)).data?.signedUrl ?? null,
-          })),
+          (media ?? []).filter((m) => m.public_id === p.public_id).slice(0, 12).map(async (m) => {
+            const source = showcasePhotoLocation(data.brand, m.storage_path, "card");
+            return {
+              id: m.id,
+              version: m.version,
+              width: m.width,
+              height: m.height,
+              url: source ? (await sa.storage.from(source.bucket).createSignedUrl(source.path, 900)).data?.signedUrl ?? null : null,
+            };
+          }),
         ),
       })),
     );
   });
 
 const actionKinds = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("approve"), weekId: z.string().uuid() }),
   z.object({ action: z.literal("use_original"), weekId: z.string().uuid() }),
   z.object({ action: z.literal("reject"), weekId: z.string().uuid() }),
   z.object({ action: z.literal("regenerate"), weekId: z.string().uuid() }),
@@ -111,27 +119,17 @@ export const showcaseAction = createServerFn({ method: "POST" })
     const row = "weekId" in data ? (await sa.from(A.weeks).select("*").eq("id", data.weekId).maybeSingle()).data : null;
     if ("weekId" in data && !row) throw new Error("Semana não encontrada.");
     switch (data.action) {
-      case "approve": {
-        if (!row.storage_path) throw new Error("Ainda não há edição para aprovar.");
-        if (!["aguardando_revisao", "pronto", "ativo"].includes(row.state)) throw new Error("Esta edição não pode ser aprovada agora.");
-        const live = row.state === "ativo";
-        await weeks.update({ approved_by: context.userId, approved_at: now, use_original: false, state: live ? "ativo" : "pronto", updated_at: now }).eq("id", row.id);
-        // Aprovar a semana em vigor coloca a edição no ar imediatamente.
-        const sched = await srv.readSchedule(sa, brand);
-        if (!live && row.week_start === liveWeek(new Date(), sched)) await srv.activate(sa, row.id, false, brand);
-        return { message: live || row.week_start === liveWeek(new Date(), sched) ? "Edição aprovada e no ar." : "Edição aprovada. Entra no ar na troca da semana." };
-      }
       case "use_original":
-        await weeks.update({ use_original: true, approved_at: row.state === "ativo" ? row.approved_at : null, state: row.state === "ativo" ? "ativo" : row.state === "agendado" ? "agendado" : "pronto", updated_at: now }).eq("id", row.id);
-        return { message: "A abertura usará a foto original." };
-      case "reject":
-        if (row.state === "ativo") {
-          await weeks.update({ use_original: true, approved_at: null, updated_at: now }).eq("id", row.id);
-          return { message: "Edição recusada. A abertura segue com a foto original." };
-        }
-        if (row.state === "gerando") throw new Error("Aguarde a edição terminar.");
-        await weeks.update({ state: "recusado", updated_at: now }).eq("id", row.id);
-        return { message: "Semana recusada. A rotina escolherá outro imóvel." };
+      case "reject": {
+        const live = row.state === "ativo";
+        const rejectWeek = data.action === "reject" && !live;
+        const { data: changed, error } = await weeks.update({
+          state: rejectWeek ? "recusado" : live ? "ativo" : "pronto",
+          use_original: true, approved_at: null, approved_by: null, updated_at: now,
+        }).eq("id", row.id).eq("state", row.state).is("lease", null).select("id");
+        if (error || !changed?.length) throw new Error("A vitrine mudou ou está gerando uma edição. Atualize o painel.");
+        return { message: rejectWeek ? "Semana recusada. A rotina escolherá outro imóvel." : "A abertura usará a foto original." };
+      }
       case "regenerate": {
         const { data: s } = await sa.from(A.settings).select("paused").eq("id", true).single();
         if (s?.paused) throw new Error("A automação está pausada. Retome antes de gerar.");

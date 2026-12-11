@@ -22,7 +22,7 @@ test("escolhe imóvel horizontal mais recente que não apareceu nas últimas sem
   assert.equal(chooseCandidate([c("b", 900, 1600, "x")], []), null);
 });
 
-test("sem aprovação, a semana entra no ar com a foto original", () => {
+test("sem edição liberada, a semana entra no ar com a foto original", () => {
   const now = new Date("2026-11-09T09:30:00Z");
   const a = planWorker(now, S, [{ id: "w", week_start: "2026-11-09", state: "aguardando_revisao", approved_at: null, use_original: true }], false);
   assert.deepEqual(a[0], { kind: "activate", weekId: "w", withOriginal: true });
@@ -64,4 +64,45 @@ test("escolhe a foto com maior nota estética, sem repetir imóvel recente", () 
   assert.equal(chooseBest([s("a", 6), s("b", 9), s("d", 8)], [])?.propertyId, "b");
   assert.equal(chooseBest([s("a", 6), s("b", 9), s("d", 8)], ["b"])?.propertyId, "d");
   assert.equal(chooseBest([s("b", 9)], ["b"]), null);
+});
+
+test("ativa no horário a edição liberada automaticamente e respeita a escolha pela original", () => {
+  const now = new Date("2026-11-09T09:30:00Z");
+  const ready = {
+    id: "week",
+    week_start: "2026-11-09",
+    state: "pronto" as const,
+    use_original: false,
+    approved_at: "2026-11-08T23:00:00Z",
+  };
+  assert.deepEqual(planWorker(now, S, [ready], false), [
+    { kind: "activate", weekId: "week", withOriginal: false },
+  ]);
+  assert.deepEqual(planWorker(now, S, [{ ...ready, use_original: true }], false), [
+    { kind: "activate", weekId: "week", withOriginal: true },
+  ]);
+});
+
+test("uma semana em vigor ainda agendada ganha original enquanto prepara o realce", () => {
+  const now = new Date("2026-11-09T09:30:00Z");
+  assert.deepEqual(
+    planWorker(
+      now,
+      S,
+      [
+        {
+          id: "week",
+          week_start: "2026-11-09",
+          state: "agendado",
+          approved_at: null,
+          use_original: true,
+        },
+      ],
+      false,
+    ),
+    [
+      { kind: "activate", weekId: "week", withOriginal: true },
+      { kind: "generate", weekId: "week" },
+    ],
+  );
 });

@@ -27,7 +27,7 @@ it("retains the actual outgoing DOM image until the replacement loads and its sh
   act(() => vi.advanceTimersByTime(500));
   expect(original.isConnected).toBe(true);
   fireEvent.load(view.container.querySelector(".cs-featured-photo-current")!);
-  act(() => vi.advanceTimersByTime(150));
+  act(() => vi.advanceTimersByTime(360));
   expect(original.isConnected).toBe(false);
   expect(view.container.querySelectorAll("img")).toHaveLength(1);
 });
@@ -58,7 +58,7 @@ it("returning to the still-mounted outgoing photo does not wait for a second loa
   view.rerender(<FeaturedPhoto {...props} media={media("cover")} />);
   expect(view.container.querySelector(".cs-featured-photo-current")).toBe(cover);
   expect(view.container.querySelector(".cs-featured-photo-outgoing")).toBeNull();
-  act(() => vi.advanceTimersByTime(150));
+  act(() => vi.advanceTimersByTime(360));
   expect(view.container.querySelectorAll("img")).toHaveLength(1);
   expect(view.container.querySelector("img")).toBe(cover);
 });
