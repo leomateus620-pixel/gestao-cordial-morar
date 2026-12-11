@@ -7659,6 +7659,7 @@ export type Database = {
           recent_sort_at: string | null
           referencia: string | null
           regiao: string | null
+          registration_ad: boolean
           registration_completed_at: string | null
           removal_state: string | null
           revision: number
@@ -7705,6 +7706,7 @@ export type Database = {
           morar_site_content_hash: string | null
           morar_site_public_features: string[] | null
           morar_site_snapshot_hash: string | null
+          property_registration_ad_content: Json | null
           shared_selection_property_eligible: boolean | null
         }
         ComputedFields:
@@ -7713,6 +7715,7 @@ export type Database = {
           | "morar_site_content_hash"
           | "morar_site_public_features"
           | "morar_site_snapshot_hash"
+          | "property_registration_ad_content"
           | "shared_selection_property_eligible"
         Insert: {
           aceita_financiamento?: boolean | null
@@ -7803,6 +7806,7 @@ export type Database = {
           recent_sort_at?: never
           referencia?: string | null
           regiao?: string | null
+          registration_ad?: boolean
           registration_completed_at?: string | null
           removal_state?: string | null
           revision?: number
@@ -7934,6 +7938,7 @@ export type Database = {
           recent_sort_at?: never
           referencia?: string | null
           regiao?: string | null
+          registration_ad?: boolean
           registration_completed_at?: string | null
           removal_state?: string | null
           revision?: number
@@ -7975,6 +7980,25 @@ export type Database = {
           valor_taxas?: number | null
           video?: string | null
           zona?: string | null
+        }
+        Relationships: []
+      }
+      property_ad_ai_limits: {
+        Row: {
+          actor: string
+          attempts: number
+          usage_day: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor: string
+          attempts: number
+          usage_day: string
+        }
+        Update: {
+          actor?: string
+          attempts?: number
+          usage_day?: string
         }
         Relationships: []
       }
@@ -10226,6 +10250,90 @@ export type Database = {
           rate_limited_until?: string | null
         }
         Relationships: []
+      }
+      property_registration_ads: {
+        Row: {
+          approval: Json | null
+          approved_content: Json | null
+          approved_imobi: Json | null
+          approved_revision: number | null
+          draft: Json | null
+          draft_property_revision: number | null
+          property_id: string
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          approval?: Json | null
+          approved_content?: Json | null
+          approved_imobi?: Json | null
+          approved_revision?: number | null
+          draft?: Json | null
+          draft_property_revision?: number | null
+          property_id: string
+          version?: number
+        }
+        Update: {
+          approval?: Json | null
+          approved_content?: Json | null
+          approved_imobi?: Json | null
+          approved_revision?: number | null
+          draft?: Json | null
+          draft_property_revision?: number | null
+          property_id?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "property_registration_ads_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: true
+            referencedRelation: "cordial_site_documents"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "property_registration_ads_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: true
+            referencedRelation: "cordial_site_eligible"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "property_registration_ads_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: true
+            referencedRelation: "morar_site_admin_catalog"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "property_registration_ads_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: true
+            referencedRelation: "morar_site_documents"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "property_registration_ads_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: true
+            referencedRelation: "morar_site_eligible"
+            referencedColumns: ["property_id"]
+          },
+          {
+            foreignKeyName: "property_registration_ads_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: true
+            referencedRelation: "properties"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "property_registration_ads_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: true
+            referencedRelation: "properties_catalog"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       property_sync_attempts: {
         Row: {
@@ -15957,6 +16065,17 @@ export type Database = {
         Returns: string[]
       }
       phone_key: { Args: { _v: string }; Returns: string }
+      property_ad_ai_claim: { Args: { _actor: string }; Returns: boolean }
+      property_ad_description: {
+        Args: {
+          _brand: string
+          p: Omit<
+            Database["public"]["Tables"]["properties"]["Row"],
+            Database["public"]["Tables"]["properties"]["ComputedFields"]
+          >
+        }
+        Returns: string
+      }
       property_archive_finalize: {
         Args: { _expected_revision?: number; _property_id: string }
         Returns: Json
@@ -16342,6 +16461,90 @@ export type Database = {
           _publication_id: string
         }
         Returns: boolean
+      }
+      property_registration_ad_can_edit: {
+        Args: {
+          _actor: string
+          p: Omit<
+            Database["public"]["Tables"]["properties"]["Row"],
+            Database["public"]["Tables"]["properties"]["ComputedFields"]
+          >
+        }
+        Returns: boolean
+      }
+      property_registration_ad_complete: {
+        Args: {
+          _actor: string
+          _approval_id: string
+          _property_id: string
+          _version: number
+        }
+        Returns: boolean
+      }
+      property_registration_ad_content: {
+        Args: {
+          p: Omit<
+            Database["public"]["Tables"]["properties"]["Row"],
+            Database["public"]["Tables"]["properties"]["ComputedFields"]
+          >
+        }
+        Returns: Json
+      }
+      property_registration_ad_current: {
+        Args: {
+          _actor: string
+          _approval_id: string
+          _version: number
+          a: Omit<
+            Database["public"]["Tables"]["property_registration_ads"]["Row"],
+            Database["public"]["Tables"]["property_registration_ads"]["ComputedFields"]
+          >
+          p: Omit<
+            Database["public"]["Tables"]["properties"]["Row"],
+            Database["public"]["Tables"]["properties"]["ComputedFields"]
+          >
+        }
+        Returns: boolean
+      }
+      property_registration_ad_imobi_retry: {
+        Args: {
+          _actor: string
+          _brand: string
+          _property_id: string
+          _revision: number
+        }
+        Returns: boolean
+      }
+      property_registration_ad_imobi_text: {
+        Args: { _brand: string; _property_id: string; _revision: number }
+        Returns: Json
+      }
+      property_registration_ad_preview: {
+        Args: { _input: Json }
+        Returns: Json
+      }
+      property_registration_ad_request: {
+        Args: {
+          _actor: string
+          _approval_id: string
+          _external_reference?: string
+          _property_id: string
+          _version: number
+        }
+        Returns: Json
+      }
+      property_registration_ad_save: {
+        Args: {
+          _actor: string
+          _approval: Json
+          _draft: Json
+          _expected_revision: number
+          _imobi: Json
+          _payload: Json
+          _property_id: string
+          _version: number
+        }
+        Returns: Json
       }
       property_remote_merge: {
         Args: {

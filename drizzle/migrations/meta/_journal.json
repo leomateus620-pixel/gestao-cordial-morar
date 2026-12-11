@@ -1072,6 +1072,13 @@
       "when": 1796995595778,
       "tag": "0152_property_registration_ad",
       "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1797000800127,
+      "tag": "0153_verify_property_registration_ad",
+      "breakpoints": true
     }
   ]
 }
