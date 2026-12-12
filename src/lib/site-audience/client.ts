@@ -81,9 +81,16 @@ export function registerDocumentController(brand: SiteBrand, controller: Audienc
   controllers.set(brand, controller);
 }
 
+// The early document script may arrive before or after the contact component.
+// Use its existing controller until the router takes ownership.
+function currentController(brand: SiteBrand) {
+  const early = typeof window !== "undefined" && window.__publicSiteDocumentAudience;
+  return early && early.brand === brand ? early.controller : controllers.get(brand);
+}
+
 export function measureAudienceAction(brand: SiteBrand, action: AudienceAction) {
   try {
-    controllers.get(brand)?.action(action);
+    currentController(brand)?.action(action);
   } catch {
     /* A measurement failure cannot interrupt navigation or contact. */
   }
@@ -110,17 +117,23 @@ export function audienceContactLink(
   return {
     "data-site-audience-link": JSON.stringify(action),
     onClick: () => {
-      measureAudienceAction(brand, action);
+      // Outside the router, the document already measures the marked link once.
+      if (typeof window === "undefined" || window.__publicSiteDocumentAudience?.brand !== brand)
+        measureAudienceAction(brand, action);
       afterClick?.();
     },
     onAuxClick: (event: { button: number }) => {
-      if (event.button === 1) measureAudienceAction(brand, action);
+      if (
+        event.button === 1 &&
+        (typeof window === "undefined" || window.__publicSiteDocumentAudience?.brand !== brand)
+      )
+        measureAudienceAction(brand, action);
     },
   };
 }
 
 export function prepareAudienceForm(brand: SiteBrand) {
-  const controller = controllers.get(brand);
+  const controller = currentController(brand);
   if (!controller?.eligible()) return null;
   return {
     policyVersion: controller.policyVersion,

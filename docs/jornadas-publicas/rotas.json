@@ -1,0 +1,37 @@
+{
+  "cordial": {
+    "home": "/",
+    "alugar": "/buscar?finalidade=aluguel",
+    "comprar": "/buscar?finalidade=venda",
+    "locacao": "/imovel/apartamento-para-alugar-2-quartos-bairro-timbauva-santa-rosa-ref-1459-0cf655ea-a785-47a0-91f1-715813311795",
+    "venda": "/imovel/apartamento-a-venda-2-quartos-bairro-central-santa-rosa-ref-1461-8a7dd5e4-2116-4acd-ae09-2dfe4a81fd83",
+    "bairros": "/bairros",
+    "favoritos": "/favoritos",
+    "selecao": "/selecao",
+    "contato": "/contato",
+    "anuncie": "/anuncie",
+    "sobre": "/sobre",
+    "financiamento": "/financiamento",
+    "correspondente": "/correspondente",
+    "noticias": "/noticias",
+    "busca": "/buscar",
+    "privacidade": "/privacidade"
+  },
+  "morar": {
+    "home": "/",
+    "alugar": "/buscar?finalidade=aluguel",
+    "comprar": "/buscar?finalidade=venda",
+    "locacao": "/imovel/apartamento-para-alugar-2-quartos-bairro-timbauva-santa-rosa-ref-3455-f81966e3-050a-4da3-81eb-d89b76981b87",
+    "venda": "/imovel/apartamento-a-venda-2-quartos-bairro-centro-santa-rosa-ref-3454-c5383892-3dd1-44c0-adad-2ba93c852d6b",
+    "bairros": "/bairros",
+    "favoritos": "/favoritos",
+    "contato": "/contato",
+    "anuncie": "/anuncie",
+    "sobre": "/sobre",
+    "financiamento": "/financiamento",
+    "correspondente": "/correspondente",
+    "noticias": "/noticias",
+    "busca": "/buscar",
+    "privacidade": "/privacidade"
+  }
+}

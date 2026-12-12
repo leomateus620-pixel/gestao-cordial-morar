@@ -1,6 +1,6 @@
 import type { PublicProperty } from "./contract";
 import type { SiteBrand } from "./brand";
-import { propertyPath } from "./presentation";
+import { propertyPath } from "./site-path";
 import { parsePropertyParam, type SlugInput } from "./property-slug";
 import { SITE_PUBLIC_HOSTS } from "./domains";
 import { rewritePublicInput, rewritePublicOutput } from "./routing";

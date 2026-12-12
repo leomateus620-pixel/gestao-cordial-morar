@@ -3,23 +3,22 @@
   --cs-title: "Cordial Manrope", Arial, sans-serif;
   --cs-title-weight: 800;
   --cs-corner: 18px;
-  --cs-focus: #a73c00;
+  --cs-focus: #303942;
   --cs-space: clamp(32px, 4vw, 56px);
-  --ms-orange: #ff923f;
   --cs-ink: #2a2f35;
   --cs-muted: #58616b;
-  --cs-accent: #9c3a09;
+  --cs-accent: #343b43;
   --cs-dark: #20262c;
   --cs-highlight: #d7dde3;
-  --cs-paper: #fffaf3;
-  --cs-soft: #f8eee3;
-  --cs-line: #dfd6cb;
+  --cs-paper: #f7f8fa;
+  --cs-soft: #e9edf1;
+  --cs-line: #c9d0d7;
   --ms-surface: #ffffff;
   --ms-control: #f0f3f6;
   --ms-control-line: #7c8793;
   --ms-hover: #dfe5eb;
-  --ms-action: #ac410b;
-  --ms-action-hover: #862e05;
+  --ms-action: #2a3036;
+  --ms-action-hover: #141a20;
   --ms-on-dark: #f5f7fa;
   --ms-silver: #dce2e8;
   --ms-glass-solid: #343a41;
@@ -34,7 +33,7 @@
   background: var(--cs-paper);
 }
 body:has(.morar-site) {
-  background: #fffaf3;
+  background: #f7f8fa;
 }
 .morar-site :is(a, button, input, select, textarea, summary):focus-visible {
   outline-color: var(--cs-accent);
@@ -687,21 +686,21 @@ body:has(.morar-site) {
 .morar-site .ms-panorama {
   position: relative;
   isolation: isolate;
-  background: #322b25;
+  background: var(--cs-dark);
   color: #fff;
 }
 .ms-panorama .cs-hx-hero-media {
   position: absolute;
   z-index: -2;
   inset: 0;
-  background: #342e29;
+  background: var(--ms-glass-solid);
 }
 .ms-panorama::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: #1b181690;
+  background: rgba(15, 20, 26, 0.58);
 }
 .ms-panorama .cs-container {
   padding-block: clamp(48px, 5.6vw, 90px) clamp(95px, 9vw, 134px);
@@ -713,7 +712,7 @@ body:has(.morar-site) {
   font-weight: 800;
 }
 .ms-panorama h1 span {
-  color: var(--ms-orange);
+  color: var(--ms-silver);
 }
 .ms-panorama a {
   display: inline-flex;
@@ -723,7 +722,7 @@ body:has(.morar-site) {
   font-weight: 700;
   font-size: 16px;
   min-height: 44px;
-  border-bottom: 2px solid var(--ms-orange);
+  border-bottom: 2px solid var(--ms-silver);
 }
 .ms-panorama a:focus-visible {
   outline-color: white;
@@ -734,7 +733,8 @@ body:has(.morar-site) {
   margin-top: -75px;
 }
 .morar-site .ms-search-strip .hs-form {
-  background: #fff;
+  background: var(--ms-glass-solid);
+  color: var(--ms-on-dark);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
@@ -742,7 +742,17 @@ body:has(.morar-site) {
   padding: 24px 32px 30px;
   border-radius: 23px;
   border: 1px solid var(--cs-line);
-  box-shadow: 0 10px 24px #4920000d;
+  box-shadow: 0 10px 24px rgba(15, 19, 24, 0.08);
+}
+.morar-site .ms-search-strip .hs-form :is(.cs-field > span, .hs-count, .ms-more-filters) {
+  color: var(--ms-on-dark);
+}
+.morar-site .ms-search-strip .hs-form :focus-visible {
+  outline-color: white;
+}
+.morar-site .ms-search-strip .hs-form :is(.hs-budget-trigger, input, select) {
+  background: var(--ms-surface);
+  color: var(--cs-ink);
 }
 .morar-site .hs-form .hs-purpose {
   grid-row: 1;
@@ -761,8 +771,8 @@ body:has(.morar-site) {
   color: var(--cs-ink);
 }
 .morar-site .hs-purpose :is([aria-pressed="true"], label:has(:checked)) {
-  background: var(--ms-orange);
-  color: #261a10;
+  background: var(--ms-action);
+  color: var(--ms-on-dark);
 }
 .morar-site .hs-purpose :is([aria-pressed="true"], label:has(:checked))::after {
   display: none;
@@ -776,7 +786,7 @@ body:has(.morar-site) {
   grid-template-columns: 1.35fr 1fr 1fr 0.85fr;
 }
 .morar-site .hs-form .hs-grid :is(input, select, .hs-budget-trigger) {
-  border-color: #998b81;
+  border-color: var(--ms-control-line);
   border-radius: 12px;
 }
 .morar-site .hs-actions,
@@ -793,8 +803,11 @@ body:has(.morar-site) {
   grid-row: 2;
   border-radius: 14px;
   min-width: 175px;
-  background: #af4208;
-  color: white;
+  background: var(--ms-silver);
+  color: var(--cs-dark) !important;
+}
+.morar-site .hs-actions .cs-button:hover {
+  background: var(--ms-surface);
 }
 .morar-site .hs-action-items :is(.cs-text-link, .hs-count) {
   grid-column: 1;
@@ -803,7 +816,7 @@ body:has(.morar-site) {
   align-self: center;
 }
 .morar-site .ms-team {
-  background: #ffebda;
+  background: var(--cs-soft);
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
   gap: 48px;
@@ -853,7 +866,7 @@ body:has(.morar-site) {
 }
 .morar-site .cs-listing-finance {
   border: 0;
-  border-left: 4px solid var(--ms-orange);
+  border-left: 4px solid var(--ms-action);
   padding: 8px 0 8px 20px;
 }
 .morar-site .cs-listing-title h1 {
@@ -870,11 +883,11 @@ body:has(.morar-site) {
   border-radius: 20px;
 }
 .morar-site .cs-filter-chips button {
-  border: 1px solid #b75b22;
+  border: 1px solid var(--ms-control-line);
 }
 @keyframes ms-confirm {
   from {
-    outline-color: var(--ms-orange);
+    outline-color: var(--ms-action);
     outline-offset: 1px;
   }
   to {

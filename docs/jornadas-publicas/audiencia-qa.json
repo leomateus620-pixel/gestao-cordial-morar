@@ -1,0 +1,129 @@
+{
+  "ambiente": "QA local em 12/12/2026",
+  "events": [
+    {
+      "brand": "cordial",
+      "kind": "active_time",
+      "total": 7
+    },
+    {
+      "brand": "cordial",
+      "kind": "favorite_change",
+      "total": 3
+    },
+    {
+      "brand": "cordial",
+      "kind": "form_received",
+      "total": 4
+    },
+    {
+      "brand": "cordial",
+      "kind": "gallery_open",
+      "total": 3
+    },
+    {
+      "brand": "cordial",
+      "kind": "menu_click",
+      "total": 3
+    },
+    {
+      "brand": "cordial",
+      "kind": "page_view",
+      "total": 21
+    },
+    {
+      "brand": "cordial",
+      "kind": "property_click",
+      "total": 10
+    },
+    {
+      "brand": "cordial",
+      "kind": "property_view",
+      "total": 14
+    },
+    {
+      "brand": "cordial",
+      "kind": "quick_view",
+      "total": 3
+    },
+    {
+      "brand": "cordial",
+      "kind": "search",
+      "total": 3
+    },
+    {
+      "brand": "cordial",
+      "kind": "selection_change",
+      "total": 3
+    },
+    {
+      "brand": "cordial",
+      "kind": "session_start",
+      "total": 6
+    },
+    {
+      "brand": "cordial",
+      "kind": "whatsapp_click",
+      "total": 3
+    },
+    {
+      "brand": "morar",
+      "kind": "active_time",
+      "total": 6
+    },
+    {
+      "brand": "morar",
+      "kind": "favorite_change",
+      "total": 3
+    },
+    {
+      "brand": "morar",
+      "kind": "form_received",
+      "total": 4
+    },
+    {
+      "brand": "morar",
+      "kind": "gallery_open",
+      "total": 3
+    },
+    {
+      "brand": "morar",
+      "kind": "menu_click",
+      "total": 3
+    },
+    {
+      "brand": "morar",
+      "kind": "page_view",
+      "total": 21
+    },
+    {
+      "brand": "morar",
+      "kind": "property_click",
+      "total": 10
+    },
+    {
+      "brand": "morar",
+      "kind": "property_view",
+      "total": 14
+    },
+    {
+      "brand": "morar",
+      "kind": "search",
+      "total": 3
+    },
+    {
+      "brand": "morar",
+      "kind": "session_start",
+      "total": 6
+    },
+    {
+      "brand": "morar",
+      "kind": "whatsapp_click",
+      "total": 3
+    }
+  ],
+  "persistedLeads": {
+    "cordial": 4,
+    "morar": 4
+  }
+}

@@ -50,3 +50,16 @@ export function saveContactDraft(key: string, draft: ContactDraft) {
 export function clearContactDraft(key: string) {
   drafts.delete(key);
 }
+
+// Read only known fields from the initial visit form. Never persist a draft to disk.
+export function readInitialVisit(fields: Element): ContactDraft["values"] {
+  const next = initialContactValues();
+  for (const key of ["name", "phone", "email", "message", "day", "shift", "website"] as const) {
+    const control = fields.querySelector<
+      HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+    >('[data-visit-field="' + key + '"]');
+    if (control?.value) next[key] = control.value;
+  }
+  next.consent = fields.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked ?? false;
+  return next;
+}

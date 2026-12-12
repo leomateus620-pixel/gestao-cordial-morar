@@ -31,3 +31,5 @@ jobs:
           bun run test:public-bot-insights:ui
       - name: Build
         run: bun run build
+      - name: JavaScript inicial dos sites públicos até 150 KiB gzip
+        run: node tests/site-audience/public-bundle.cjs

@@ -23,7 +23,7 @@ export function SiteAudienceSection() {
         (brand): brand is SiteBrand => brand === "cordial" || brand === "morar",
       );
     },
-    refetchInterval: 20_000,
+    refetchOnWindowFocus: true,
   });
   if (!session || !eligible) return null;
   if (access.isError)
@@ -44,7 +44,7 @@ export function SiteAudienceSection() {
       key={scope}
       scope={scope}
       brands={[first, ...others]}
-      loadReport={(data) => getReport({ data })}
+      loadReport={(data, signal) => getReport({ data, signal })}
     />
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
+import { Link, Outlet, useRouter, useRouterState, useHydrated } from "@tanstack/react-router";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   ArrowUpRight,
@@ -30,6 +30,7 @@ import {
   trackSiteEvent,
   whatsappNumber,
 } from "@/lib/cordial-site/experience";
+import { CardLinkContext } from "@/lib/cordial-site/card-link-context";
 import { SitePerformance } from "./SitePerformance";
 import { WhatsAppFloat } from "./WhatsAppFloat";
 import { PublicPropertyBotLauncher } from "@/components/public-property-bot/Launcher";
@@ -139,6 +140,11 @@ export function SiteShell({
   preview?: boolean;
   children?: ReactNode;
 }) {
+  const hydrated = useHydrated();
+  useEffect(() => {
+    // The document's early controls relinquish ownership after hydration.
+    if (hydrated) window.dispatchEvent(new Event("site:interactive"));
+  }, [hydrated]);
   const config = getSiteBrand(brand);
   const destinations = destinationsFor(config.shortName);
   const pathFor = (path = "") => sitePath(path, brand);
@@ -222,9 +228,11 @@ export function SiteShell({
     };
     const timer = window.setInterval(refresh, 45_000);
     window.addEventListener("focus", refresh);
+    window.addEventListener("site:refresh", refresh);
     return () => {
       clearInterval(timer);
       window.removeEventListener("focus", refresh);
+      window.removeEventListener("site:refresh", refresh);
       bootstrapAbort?.abort();
     };
   }, [router, path, config.basePath, brand, preview]);
@@ -237,6 +245,9 @@ export function SiteShell({
       root.dataset.light = "true";
   }, []);
   const { settings } = currentData;
+  const observed =
+    typeof document !== "undefined" &&
+    document.querySelector('[data-site-shell][data-observed="true"]');
   const floatContact =
     !["", "/", "/buscar", "/contato", "/anuncie", "/favoritos", "/selecao"].includes(
       path.slice(config.basePath.length),
@@ -244,7 +255,24 @@ export function SiteShell({
   return (
     <SiteBrandContext.Provider value={brand}>
       <SiteContext.Provider value={currentData}>
-        <div className={config.themeClass} data-site-shell="">
+        <div
+          className={config.themeClass}
+          data-site-shell={brand}
+          data-card-settings={JSON.stringify({
+            canonicalOrigin: data.canonicalOrigin,
+            settings: { whatsapp: data.settings.whatsapp },
+          })}
+          data-measurement={
+            !preview
+              ? JSON.stringify({
+                  analyticsMeasurementId: settings.analyticsMeasurementId,
+                  analyticsManualEventsOnly: settings.analyticsManualEventsOnly,
+                  gtmContainerId: settings.gtmContainerId,
+                  privacy: settings.privacy?.trim() ? "available" : "",
+                })
+              : undefined
+          }
+        >
           {!preview && (
             <SiteAudience
               key={brand}
@@ -253,7 +281,7 @@ export function SiteShell({
               hasPrivacy={Boolean(settings.privacy?.trim())}
             />
           )}
-          {!preview && brand === "cordial" && <SitePerformance />}
+          {!preview && !observed && brand === "cordial" && <SitePerformance />}
           <a className="cs-skip" href="#conteudo">
             Ir para o conteúdo
           </a>
@@ -478,7 +506,9 @@ export function SiteShell({
             </div>
           </header>
           <main id="conteudo" tabIndex={-1}>
-            {children ?? <Outlet />}
+            <CardLinkContext.Provider value={SiteLink}>
+              {children ?? <Outlet />}
+            </CardLinkContext.Provider>
           </main>
           <footer className="cs-footer">
             <div className="cs-container">
@@ -560,7 +590,7 @@ export function SiteShell({
                   © {new Date().getFullYear()} {settings.brand}
                 </span>
                 <SiteLink to={pathFor("/privacidade")}>Privacidade</SiteLink>
-                {!preview && <SiteAnalytics settings={settings} brand={brand} />}
+                {!preview && !observed && <SiteAnalytics settings={settings} brand={brand} />}
                 {(
                   [
                     ["instagram", "Instagram"],

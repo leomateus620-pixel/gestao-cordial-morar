@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Search } from "lucide-react";
+import { Search, House, KeyRound, SlidersHorizontal } from "lucide-react";
 import { useSite, useSiteBrand } from "@/lib/cordial-site/context";
 import { morarLocations } from "@/lib/cordial-site/morar-search";
-import { requestedSiteSearch } from "@/lib/cordial-site/search-settings";
+import { allowedTypes, requestedSiteSearch } from "@/lib/cordial-site/search-settings";
 import { sitePath } from "@/lib/cordial-site/presentation";
-import type { SiteSearch } from "@/lib/cordial-site/contract";
+import { defaultSearch, type SiteSearch } from "@/lib/cordial-site/contract";
 import { CatalogSearchForm } from "./CatalogSearchForm";
 import { measureAudienceAction } from "@/lib/site-audience/client";
 import { SiteLink } from "./SiteShell";
@@ -13,7 +13,11 @@ import { SiteLink } from "./SiteShell";
 // native interaction intact and transfer the exact criteria to the enhanced form.
 export function HomeSearch() {
   const brand = useSiteBrand();
-  const { facets } = useSite();
+  const { facets, settings } = useSite();
+  const types = {
+    venda: new Set(allowedTypes(facets.types, "venda", settings)),
+    aluguel: new Set(allowedTypes(facets.types, "aluguel", settings)),
+  };
   const rent = brand === "morar";
   const form = useRef<HTMLFormElement>(null);
   const [enhanced, setEnhanced] = useState<Partial<SiteSearch> | null>(null);
@@ -43,12 +47,14 @@ export function HomeSearch() {
       method="get"
       action="buscar"
       data-site-search={brand}
+      data-defaults={JSON.stringify({ ...defaultSearch, ordem: undefined })}
       onSubmit={() => measureAudienceAction(brand, { kind: "search", placement: "home" })}
     >
       <div className="hs-purpose">
         {(rent ? ["aluguel", "venda"] : ["venda", "aluguel"]).map((op, i) => (
           <label key={op}>
             <input type="radio" name="finalidade" value={op} defaultChecked={!i} />
+            {op === "venda" ? <House size={18} /> : <KeyRound size={18} />}
             {op === "venda" ? "Comprar" : "Alugar"}
           </label>
         ))}
@@ -70,7 +76,13 @@ export function HomeSearch() {
           <select name="tipo">
             <option value="">Todos os tipos</option>
             {facets.types.map((item) => (
-              <option key={item.value}>{item.value}</option>
+              <option
+                key={item.value}
+                data-venda={types.venda.has(item)}
+                data-aluguel={types.aluguel.has(item)}
+              >
+                {item.value}
+              </option>
             ))}
           </select>
         </label>
@@ -92,7 +104,7 @@ export function HomeSearch() {
       </div>
       <div className="hs-actions">
         <SiteLink to={sitePath("/buscar", brand)} className="ms-more-filters">
-          Mais filtros
+          <SlidersHorizontal size={18} /> Mais filtros
         </SiteLink>
         <div className="hs-action-items">
           <button type="submit" className="cs-button">

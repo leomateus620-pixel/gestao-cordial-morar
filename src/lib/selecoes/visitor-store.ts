@@ -39,6 +39,13 @@ function write(ids: readonly string[]) {
 }
 
 export const visitorSelection = {
+  subscribe(listener: () => void) {
+    initialize();
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  },
   toggle(id: string): boolean {
     initialize();
     if (state.includes(id)) {
@@ -72,13 +79,7 @@ export const visitorSelection = {
 
 export function useVisitorSelection(): { ids: readonly string[] } {
   const ids = useSyncExternalStore(
-    (listener) => {
-      initialize();
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    visitorSelection.subscribe,
     () => state,
     () => EMPTY,
   );

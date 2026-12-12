@@ -99,6 +99,15 @@ function HomeCard({
   const photos = useCardPhotos(p, brand, photoRoot, sizes, galleryHint, true, false);
   const [nearViewport, setNearViewport] = useState(false);
   const showPhoto = nearViewport || renderOffscreenImages || !p.cover;
+  const deferred = !showPhoto &&
+    p.cover && {
+      src: mediaPath(p.cover, "card", brand),
+      srcSet: cardSrcSet(p.cover, brand),
+      sizes,
+      width: p.cover.width ?? 960,
+      height: p.cover.height ?? 640,
+      alt: title,
+    };
   useEffect(() => {
     const target = photoRoot.current;
     if (!target || showPhoto) return;
@@ -148,18 +157,9 @@ function HomeCard({
               fetchPriority={variant === "lg" ? "auto" : "low"}
             />
           ) : (
-            p.cover && (
-              <noscript>
-                <img
-                  src={mediaPath(p.cover, "card", brand)}
-                  srcSet={cardSrcSet(p.cover, brand)}
-                  sizes={sizes}
-                  width={p.cover.width ?? 960}
-                  height={p.cover.height ?? 640}
-                  alt={title}
-                  loading="lazy"
-                  decoding="async"
-                />
+            deferred && (
+              <noscript data-lazy-photo={JSON.stringify(deferred)}>
+                <img {...deferred} loading="lazy" decoding="async" />
               </noscript>
             )
           )}

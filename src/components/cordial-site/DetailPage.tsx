@@ -30,7 +30,7 @@ import {
   propertyPath,
   sitePath,
 } from "@/lib/cordial-site/presentation";
-import { ContactForm } from "./ContactForm";
+import { ContactDialog, InitialVisit } from "./ContactDialog";
 import { SiteLink } from "./SiteShell";
 import { getSiteBrand, type SiteBrand } from "@/lib/cordial-site/brand";
 import { WhatsAppIcon } from "./SocialIcons";
@@ -99,6 +99,11 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
   useEffect(() => {
     setReturnTo(readSearchOrigin(p.id, brand));
     if (brand !== "cordial") return;
+    const shell = document.querySelector<HTMLElement>("[data-site-shell]");
+    if (shell?.dataset.opened === p.id) {
+      delete shell.dataset.opened;
+      return;
+    }
     rememberPublicProperty(p.id, brand);
     trackSiteEvent("property_open", { propertyId: p.id, reference: p.reference, source: "detail" });
   }, [p.id, p.city, p.type, p.operation, p.reference, brand]);
@@ -179,6 +184,7 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
       type="button"
       className="cs-button"
       aria-haspopup="dialog"
+      data-request-visit=""
       disabled={!hydrated}
       aria-busy={!hydrated}
       onClick={(event) => {
@@ -221,7 +227,10 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
   );
   return (
     <>
-      <div className="cs-container cs-detail-page">
+      <div
+        className="cs-container cs-detail-page"
+        data-listing={JSON.stringify({ id: p.id, reference: p.reference, operation: p.operation })}
+      >
         <nav className="cs-breadcrumb" aria-label="Caminho">
           <SiteLink to={sitePath("/", brand)}>Início</SiteLink>
           <span>/</span>
@@ -232,6 +241,7 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
         <div className="cs-detail-top">
           <SiteLink
             className="cs-text-link"
+            data-search-return=""
             to={returnTo}
             onClick={(event) => {
               if (
@@ -652,6 +662,7 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
                 {canSubmit && (
                   <button
                     className="cs-button cs-button-light"
+                    data-request-message=""
                     onClick={(event) => {
                       returnFocus.current = event.currentTarget;
                       setContactOpen("message");
@@ -667,6 +678,7 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
             </aside>
           )}
         </div>
+        <div data-related-listings="" aria-hidden="true" />
         {recommendations &&
           recommendations.items.filter((x) => x.id !== p.id && x.operation === p.operation).length >
             0 && (
@@ -695,42 +707,17 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
           {visit}
         </div>
       )}
+      {import.meta.env.PROD && !hydrated && showContact && canSubmit && (
+        <InitialVisit brand={brand} property={p} />
+      )}
       {showContact && canSubmit && (
-        <Dialog.Root
-          open={!!contactOpen}
-          onOpenChange={(open) => {
-            if (!open) setContactOpen(null);
-          }}
-        >
-          <Dialog.Portal>
-            <Dialog.Overlay className={`${config.themeClass} cs-dialog-overlay`} />
-            <Dialog.Content
-              className={`${config.themeClass} cs-drawer cs-contact-drawer`}
-              onCloseAutoFocus={(event) => {
-                event.preventDefault();
-                returnFocus.current?.focus();
-              }}
-            >
-              <Dialog.Title>
-                {contactOpen === "visit" ? "Solicitar visita" : "Enviar mensagem"}
-              </Dialog.Title>
-              <Dialog.Description>
-                {config.shortName} · Ref. {p.reference} · {rent ? "Aluguel" : "Venda"}
-                <br />
-                {contactOpen === "visit"
-                  ? "Indique sua preferência. O horário será combinado pela equipe."
-                  : "A equipe vai entrar em contato contigo."}
-              </Dialog.Description>
-              <Dialog.Close
-                className="cs-icon-button cs-dialog-close"
-                aria-label="Fechar formulário"
-              >
-                <X />
-              </Dialog.Close>
-              <ContactForm kind="interesse" property={p} visit={contactOpen === "visit"} />
-            </Dialog.Content>
-          </Dialog.Portal>
-        </Dialog.Root>
+        <ContactDialog
+          brand={brand}
+          property={p}
+          purpose={contactOpen}
+          onClose={() => setContactOpen(null)}
+          returnFocus={returnFocus}
+        />
       )}
     </>
   );

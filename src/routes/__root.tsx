@@ -8,13 +8,17 @@ import {
   useRouter,
   useRouterState,
   HeadContent,
+  Asset,
+  useTags,
   Scripts,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
-import { Toaster } from "@/components/ui/sonner";
+const Toaster = lazy(() =>
+  import("@/components/ui/sonner").then(({ Toaster }) => ({ default: Toaster })),
+);
 
 function NotFoundComponent() {
   return (
@@ -137,7 +141,20 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: ErrorComponent,
 });
 
+function PublicHead() {
+  const nonce = useRouter().options.ssr?.nonce;
+  const tags = useTags();
+  return tags.map((tag) =>
+    tag.tag === "link" && tag.attrs?.rel === "modulepreload" ? null : (
+      <Asset {...tag} key={`tsr-meta-${JSON.stringify(tag)}`} nonce={nonce} />
+    ),
+  );
+}
+
 function RootShell({ children }: { children: ReactNode }) {
+  const publicSite = useRouterState({
+    select: (s) => s.matches.some((m) => m.routeId === "/site" || m.routeId === "/site-morar"),
+  });
   // Decided server-side by the /site loader (Cordial public host only); stable across navigation.
   const gtmId = useRouterState({
     select: (state) => {
@@ -146,8 +163,8 @@ function RootShell({ children }: { children: ReactNode }) {
       return gtm && isGtmId(gtm.id) ? gtm.id : null;
     },
   });
-  return (
-    <html lang="pt-BR">
+  const sections = (
+    <>
       <head>
         {gtmId ? (
           <script
@@ -156,7 +173,7 @@ function RootShell({ children }: { children: ReactNode }) {
             dangerouslySetInnerHTML={{ __html: gtmHeadScript(gtmId) }}
           />
         ) : null}
-        <HeadContent />
+        {import.meta.env.PROD && publicSite ? <PublicHead /> : <HeadContent />}
       </head>
       <body>
         {gtmId ? (
@@ -173,18 +190,39 @@ function RootShell({ children }: { children: ReactNode }) {
         {children}
         <Scripts />
       </body>
+    </>
+  );
+  // The public client hydrates the children of <html>. This keeps event
+  // delegation separate from any contact form already mounted on the page.
+  if (
+    import.meta.env.PROD &&
+    typeof document !== "undefined" &&
+    document.documentElement.hasAttribute("data-public-site")
+  )
+    return sections;
+  return (
+    <html lang="pt-BR" data-public-site={publicSite ? "" : undefined}>
+      {sections}
     </html>
   );
 }
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const publicSite = useRouterState({
+    select: (state) =>
+      state.matches.some((m) => m.routeId === "/site" || m.routeId === "/site-morar"),
+  });
 
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
-      <Toaster position="bottom-center" richColors closeButton />
+      {!publicSite && (
+        <Suspense fallback={null}>
+          <Toaster position="bottom-center" richColors closeButton />
+        </Suspense>
+      )}
     </QueryClientProvider>
   );
 }

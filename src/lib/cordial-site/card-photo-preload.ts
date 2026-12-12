@@ -1,6 +1,6 @@
 import type { PublicMedia } from "./contract";
 import type { SiteBrand } from "./brand";
-import { mediaPath } from "./presentation";
+import { mediaPath } from "./card-format";
 import { dropSpeculativeGalleries } from "./card-gallery";
 
 export const DEFAULT_CARD_SIZES = "(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw";

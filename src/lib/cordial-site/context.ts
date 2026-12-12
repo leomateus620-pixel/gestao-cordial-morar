@@ -9,3 +9,15 @@ export function useSite() {
   if (!value) throw new Error("Site context missing");
   return value;
 }
+
+type CardSettings = Pick<SiteBootstrap, "canonicalOrigin"> & {
+  settings: Pick<SiteBootstrap["settings"], "whatsapp">;
+};
+export const SavedCardContext = createContext<CardSettings | null>(null);
+export function useCardSettings() {
+  const site = useContext(SiteContext);
+  const saved = useContext(SavedCardContext);
+  const value = site ?? saved;
+  if (!value) throw new Error("Missing public card settings");
+  return value;
+}

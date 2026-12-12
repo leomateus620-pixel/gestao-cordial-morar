@@ -5,6 +5,7 @@ import {
   clearContactDraft,
   contactDraftKey,
   initialContactValues,
+  readInitialVisit,
 } from "@/lib/cordial-site/contact-draft";
 import { ArrowUpRight, CheckCircle2 } from "lucide-react";
 import {
@@ -14,11 +15,12 @@ import {
   type PublicProperty,
   type SiteLead,
 } from "@/lib/cordial-site/contract";
-import { sitePath } from "@/lib/cordial-site/presentation";
-import { SiteLink } from "./SiteShell";
+import { sitePath } from "@/lib/cordial-site/site-path";
+import { externalSitePath } from "@/lib/cordial-site/routing";
 import { getSiteBrand } from "@/lib/cordial-site/brand";
 import { useSite, useSiteBrand } from "@/lib/cordial-site/context";
 import { trackSiteEvent } from "@/lib/cordial-site/experience";
+import { acceptLeadResponse } from "@/lib/cordial-site/lead-receipt";
 import { prepareAudienceForm } from "@/lib/site-audience/client";
 export function ContactForm({
   kind = "contato",
@@ -31,17 +33,50 @@ export function ContactForm({
 }) {
   const { settings } = useSite();
   const brand = useSiteBrand();
-  const config = getSiteBrand(brand);
   const id = useId();
+  const enabled = Boolean(settings.privacy?.trim());
+  return (
+    <div
+      data-contact-root={kind}
+      data-contact-id={id}
+      data-privacy-ready={enabled ? "true" : "false"}
+      style={{ display: "contents" }}
+    >
+      <ContactFields {...{ brand, kind, visit, property, id, enabled }} />
+    </div>
+  );
+}
+
+export type ContactListing = Pick<PublicProperty, "id" | "reference" | "operation">;
+export function ContactFields({
+  brand,
+  kind,
+  visit = false,
+  property,
+  id,
+  enabled,
+  earlyVisit = false,
+}: {
+  brand: ReturnType<typeof useSiteBrand>;
+  kind: SiteLead["kind"];
+  visit?: boolean;
+  property?: ContactListing;
+  id: string;
+  enabled: boolean;
+  earlyVisit?: boolean;
+}) {
+  const config = getSiteBrand(brand);
   const sending = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
   const draftKey = contactDraftKey(visit ? "visita" : kind, property?.id, brand);
-  // Server HTML and the first client render are identical. Restore private browser
-  // drafts only after hydration, before making any field interactive or autosaving.
+  // During a cold start the native visit dialog accepts typing ahead of React.
+  // Read the live controls before enabling submission or autosaving.
   const [requestId, setRequestId] = useState("");
-  const [values, setValues] = useState(() => initialContactValues(property?.reference));
+  const reference = visit ? undefined : property?.reference;
+  const [values, setValues] = useState(() => initialContactValues(reference));
   const [readyKey, setReadyKey] = useState<string | null>(null);
   const ready = readyKey === draftKey && !!requestId;
-  const visibleValues = ready ? values : initialContactValues(property?.reference);
+  const visibleValues = ready ? values : initialContactValues(reference);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState(false);
@@ -49,12 +84,16 @@ export function ContactForm({
   useEffect(() => {
     const saved = readContactDraft(draftKey);
     setRequestId(saved?.requestId ?? crypto.randomUUID());
-    setValues(saved?.values ?? initialContactValues(visit ? undefined : property?.reference));
+    setValues(
+      earlyVisit && form.current
+        ? readInitialVisit(form.current)
+        : (saved?.values ?? initialContactValues(reference)),
+    );
     setReadyKey(draftKey);
     setDone(false);
     setFailure("");
     setErrors({});
-  }, [draftKey, property?.reference, visit]);
+  }, [draftKey, earlyVisit, reference]);
   useEffect(() => {
     if (ready && !done) saveContactDraft(draftKey, { requestId, values });
   }, [draftKey, requestId, values, done, ready]);
@@ -71,6 +110,7 @@ export function ContactForm({
       </span>
       <input
         id={`${id}-${key}`}
+        data-visit-field={earlyVisit ? key : undefined}
         type={type}
         required={required}
         autoComplete={
@@ -118,11 +158,12 @@ export function ContactForm({
     );
   return (
     <form
+      ref={form}
       className="cs-contact-form"
       aria-busy={!ready || pending}
       onSubmit={async (e) => {
         e.preventDefault();
-        if (!ready || sending.current || !settings.privacy?.trim()) return;
+        if (!ready || sending.current || !enabled) return;
         setFailure("");
         const url = new URL(location.href);
         const campaign = Object.fromEntries(
@@ -174,14 +215,12 @@ export function ContactForm({
             credentials: "same-origin",
             signal: AbortSignal.timeout?.(20000),
           });
-          const result = await response.json();
-          if (response.status !== 201 || result.ok !== true)
-            throw new Error(result.error || "Não foi possível enviar.");
+          await acceptLeadResponse(response, (proof) =>
+            recordAudienceForm?.record(proof, property?.id),
+          );
           clearContactDraft(draftKey);
           setDone(true);
-          if (response.status === 201 && typeof result.audienceProof === "string")
-            recordAudienceForm?.record(result.audienceProof, property?.id);
-          if (brand === "cordial" && response.status === 201)
+          if (brand === "cordial")
             trackSiteEvent("form_persisted", {
               propertyId: property?.id,
               reference: property?.reference,
@@ -199,7 +238,7 @@ export function ContactForm({
         }
       }}
     >
-      <fieldset className="cs-contact-fieldset" disabled={!ready || pending}>
+      <fieldset className="cs-contact-fieldset" disabled={(!ready && !earlyVisit) || pending}>
         <div className="cs-contact-fields">
           {field("name", "Seu nome")}
           {field("phone", "Telefone / WhatsApp", "tel")}
@@ -227,6 +266,7 @@ export function ContactForm({
               <label className="cs-field">
                 <span>Dia preferido (opcional)</span>
                 <select
+                  data-visit-field={earlyVisit ? "day" : undefined}
                   value={visibleValues.day ?? ""}
                   onChange={(e) => setValues((v) => ({ ...v, day: e.target.value }))}
                 >
@@ -239,6 +279,7 @@ export function ContactForm({
               <label className="cs-field">
                 <span>Turno (opcional)</span>
                 <select
+                  data-visit-field={earlyVisit ? "shift" : undefined}
                   value={visibleValues.shift ?? ""}
                   onChange={(e) => setValues((v) => ({ ...v, shift: e.target.value }))}
                 >
@@ -264,6 +305,7 @@ export function ContactForm({
               minLength={10}
               maxLength={visit ? 2700 : 3000}
               rows={visit ? 2 : 4}
+              data-visit-field={earlyVisit ? "message" : undefined}
               value={visibleValues.message}
               onChange={(e) => setValues((v) => ({ ...v, message: e.target.value }))}
               aria-invalid={!!errors.message}
@@ -282,6 +324,7 @@ export function ContactForm({
             <input
               tabIndex={-1}
               autoComplete="off"
+              data-visit-field={earlyVisit ? "website" : undefined}
               value={visibleValues.website}
               onChange={(e) => setValues((v) => ({ ...v, website: e.target.value }))}
             />
@@ -296,7 +339,14 @@ export function ContactForm({
           />
           <span>
             Autorizo o uso dos meus dados para responder a este contato, conforme a{" "}
-            <SiteLink to={sitePath("/privacidade")}>Política de Privacidade</SiteLink>.
+            <a
+              target="_blank"
+              rel="noopener noreferrer"
+              href={externalSitePath(sitePath("/privacidade", brand), brand)}
+            >
+              Política de Privacidade
+            </a>
+            .
           </span>
         </label>
         {failure && (
@@ -304,17 +354,13 @@ export function ContactForm({
             {failure}
           </p>
         )}
-        {!settings.privacy && (
+        {!enabled && (
           <p className="cs-form-error">
             O formulário está temporariamente indisponível. Use os canais de contato disponíveis
             nesta página.
           </p>
         )}
-        <button
-          className="cs-button"
-          type="submit"
-          disabled={!ready || pending || !settings.privacy}
-        >
+        <button className="cs-button" type="submit" disabled={!ready || pending || !enabled}>
           {!ready
             ? "Preparando formulário…"
             : pending

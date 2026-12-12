@@ -66,7 +66,19 @@ export type AudienceOrigin = {
   contactSessions: number | null;
 };
 
+export type AudienceJourney = {
+  entries: number;
+  searches: number;
+  first: number;
+  second: number;
+  contacts: number;
+  whatsappClicks: number;
+  forms: number;
+};
+
 export type AudienceOverview = {
+  /** Absent on pre-0154 deployments, null below the reporting threshold. */
+  journey?: AudienceJourney | null;
   totals: AudienceTotals;
   previous: AudienceTotals | null;
   today: AudienceTotals | null;

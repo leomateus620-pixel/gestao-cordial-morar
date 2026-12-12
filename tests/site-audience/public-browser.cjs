@@ -174,20 +174,26 @@ async function verifyNoticeOnly(browser, settings) {
   }
 }
 async function submitFixtureLead(page, brand) {
-  if (brand === "cordial")
-    await page.getByRole("button", { name: "Prefiro enviar uma mensagem" }).click();
+  await page.getByRole("button", { name: "Solicitar visita", exact: true }).click();
   const form = page.locator(".cs-contact-form");
   await form.getByLabel("Seu nome").fill("Validação Audiência");
   await form.getByLabel("Telefone / WhatsApp").fill("55999999999");
   await form
-    .getByLabel("Como podemos ajudar?")
+    .getByLabel(/Mensagem \(opcional/)
     .fill("Teste local de formulário persistido para a audiência.");
+  await form.getByLabel(/Dia preferido/).selectOption("Terça-feira");
+  await form.getByLabel(/Turno/).selectOption("Manhã");
   await form.getByRole("checkbox").check();
   const lead = page.waitForResponse(
     (r) => r.url().endsWith("/leads") && r.request().method() === "POST",
   );
   await form.getByRole("button", { name: /Enviar/ }).click();
   const response = await lead;
+  const payload = response.request().postDataJSON();
+  assert.deepEqual(payload.visit, { day: "Terça-feira", shift: "Manhã" });
+  assert.equal(payload.reference, brand === "cordial" ? "1001" : "2001");
+  assert.equal(payload.operation, "venda");
+  await page.getByText("Pedido recebido. A equipe vai combinar o horário contigo").waitFor();
   assert.equal(response.status(), 201);
   const body = await response.json();
   assert.equal(body.ok, true);
@@ -277,11 +283,18 @@ async function walk(browser, settings, brand, extended) {
     await nav.getByRole("link", { name: "Comprar", exact: true }).click();
     await page.waitForURL(/\/buscar\?finalidade=venda/);
     await totals(before, brand, { session_start: 1, page_view: 2, menu_click: 1 }, "Comprar");
+    await page.getByRole("button", { name: /Filtros \(/ }).click();
+    await page.locator('input[name="dormitorios"]').fill("2");
+    await page.getByRole("button", { name: /Ver resultados/ }).click();
+    await page.waitForURL(/dormitorios=2/);
+    await page.locator(".cs-results-toolbar [aria-busy=false]").waitFor();
+    await totals(before, brand, { search: 1, page_view: 2, menu_click: 1 }, "explicit search");
     const listingA = page
       .locator(".cs-property-card")
       .filter({ hasText: brand === "cordial" ? "1001" : "2001" })
       .first();
     await listingA.getByRole("button", { name: "Salvar nos favoritos" }).click();
+    await listingA.getByRole("button", { name: "Remover dos favoritos" }).waitFor();
     await totals(before, brand, { favorite_change: 1, property_click: 0 }, "favorite");
     if (brand === "cordial") {
       await listingA.getByRole("button", { name: "Adicionar à minha seleção" }).click();
@@ -320,8 +333,8 @@ async function walk(browser, settings, brand, extended) {
     const currentProperty = page.url();
     const popupEvent = context.waitForEvent("page");
     await page
-      .locator("aside#fale-sobre-imovel")
-      .getByRole("link", { name: "Conversar pelo WhatsApp" })
+      .locator(".cs-listing-actions")
+      .getByRole("link", { name: "Conversar no WhatsApp" })
       .click();
     const popup = await popupEvent;
     await popup.close();

@@ -63,6 +63,12 @@ test("audience migration records known journeys and gives only authorized aggreg
         "utf8",
       ),
     );
+    await db.exec(
+      await readFile(
+        new URL("../../drizzle/migrations/0154_site_audience_journey.sql", import.meta.url),
+        "utf8",
+      ),
+    );
     const configure = (brand: string, env: string, enabled: boolean) =>
       db.query("SELECT public.site_audience_configure($1,$2,'qa-v1',$3)", [brand, env, enabled]);
     const report = async (
@@ -161,6 +167,15 @@ test("audience migration records known journeys and gives only authorized aggreg
     });
     assert.equal(snapshot.overview.previous, null);
     assert.equal(snapshot.overview.behavior.activeTime, null);
+    assert.deepEqual(snapshot.overview.journey, {
+      entries: 1,
+      searches: 1,
+      first: 1,
+      second: 1,
+      contacts: 1,
+      whatsappClicks: 1,
+      forms: 1,
+    });
     assert.deepEqual(snapshot.overview.behavior.searchToSecondProperty, { count: 1, sample: 1 });
     assert.deepEqual(snapshot.overview.behavior.propertyToWhatsapp, { count: 1, sample: 1 });
     assert.deepEqual(snapshot.overview.behavior.forms, { count: 1, sample: 1 });
@@ -255,6 +270,43 @@ test("audience migration records known journeys and gives only authorized aggreg
     assert.equal(new Date(`${saoPauloKeyOf(startOfWeek)}T00:00:00Z`).getUTCDay(), 1);
     assert.equal(saoPauloClock.format(startOfMonth), "00:00:00");
     assert.match(saoPauloKeyOf(startOfMonth), /-01$/);
+    // The same listing opened twice and a reload of another listing must not
+    // advance the funnel. A receipt in a session opened yesterday still counts.
+    const previousDay = id();
+    await ingest(
+      [
+        event("session_start", "property"),
+        page("property"),
+        event("form_received", "property", { propertyId: listingB }),
+      ],
+      previousDay,
+      id(),
+    );
+    await db.query(
+      "UPDATE site_audience.events SET happened_at = happened_at - interval '1 day' WHERE session_id = $1 AND kind <> 'form_received'",
+      [previousDay],
+    );
+    await ingest(
+      [
+        event("session_start", "home"),
+        page("home"),
+        event("search", "home"),
+        page("property"),
+        view(listingB),
+        view(listingB),
+        view(listingA, "reload"),
+        event("phone_click", "contact"),
+      ],
+      id(),
+      id(),
+    );
+    await db.query("SELECT pg_sleep(0.01)");
+    const boundary = await report("cordial", "overview");
+    assert.ok(boundary.status === "ready" && boundary.view === "overview");
+    assert.equal(boundary.overview.journey?.entries, 4);
+    assert.equal(boundary.overview.journey?.second, 1);
+    assert.equal(boundary.overview.journey?.contacts, 1);
+    assert.equal(boundary.overview.journey?.forms, 2);
     await configure("cordial", "qa", false);
     assert.equal(await ingest([page("home")]), "disabled");
     assert.equal((await report("cordial", "overview")).status, "ready");
@@ -292,6 +344,7 @@ test("audience migration records known journeys and gives only authorized aggreg
         forms: null,
       },
     ]);
+    assert.equal(smallOverview.overview.journey, null);
     assert.deepEqual(smallOverview.overview.pages, []);
     assert.equal(smallOverview.overview.behavior.multipleProperties, null);
     const smallOrigin = await report("cordial", "origins", "day", 0, "production");
@@ -327,6 +380,8 @@ test("audience migration records known journeys and gives only authorized aggreg
       "production",
     );
     await ingest(singleSessionActions, actionSession, actionVisitor, "", "production");
+    // The aggregate has an exclusive upper bound. PGlite can run both statements in the same millisecond.
+    await db.query("SELECT pg_sleep(0.01)");
     const details = await report("cordial", "pages", "day", 0, "production");
     assert.ok(details.status === "ready" && details.view === "pages");
     assert.deepEqual(
@@ -342,6 +397,9 @@ test("audience migration records known journeys and gives only authorized aggreg
     );
     await ingest(clicks, actionSession, actionVisitor, "", "production");
     await ingest(clicks, actionSession, actionVisitor, "", "production");
+    // The last accepted batch must be strictly before stop_at, even with a
+    // millisecond-resolution clock in the in-memory database.
+    await db.query("SELECT pg_sleep(0.01)");
     for (const period of ["day", "week", "month"]) {
       const ranked = await report("cordial", "overview", period, 0, "production");
       assert.ok(ranked.status === "ready" && ranked.view === "overview");

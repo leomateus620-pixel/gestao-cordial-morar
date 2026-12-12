@@ -3,14 +3,13 @@ import { ArrowDown, ArrowUp, ArrowRight, Copy, ListPlus, Share2, Trash2 } from "
 import { loadSummaries } from "@/lib/cordial-site/data";
 import type { PublicProperty } from "@/lib/cordial-site/contract";
 import { visitorSelection, useVisitorSelection } from "@/lib/selecoes/visitor-store";
-import {
-  createVisitorSelection,
-  type VisitorPublicSelection,
-} from "@/lib/selecoes/visitor.functions";
+import { type VisitorPublicSelection } from "@/lib/selecoes/visitor.functions";
 import { visitorSelectionFingerprint, VISITOR_SELECTION_LIMIT } from "@/lib/selecoes/visitor-rules";
 import { PropertyCard } from "./PropertyCard";
-import { SiteLink } from "./SiteShell";
-import { PageIntro } from "./ContentPages";
+import { CardLink as SiteLink } from "./CardLink";
+import { useCardSettings } from "@/lib/cordial-site/context";
+import { publicSiteUrl } from "@/lib/cordial-site/experience";
+import { PageIntro } from "./PageIntro";
 import "./visitor-selection.css";
 
 function SelectionShare({ url }: { url: string }) {
@@ -68,6 +67,7 @@ function SelectionShare({ url }: { url: string }) {
 
 export function VisitorSelectionPage() {
   const { ids } = useVisitorSelection();
+  const { canonicalOrigin } = useCardSettings();
   const fingerprint = visitorSelectionFingerprint([...ids]);
   const [items, setItems] = useState<PublicProperty[]>([]);
   const [missing, setMissing] = useState<string[]>([]);
@@ -146,7 +146,7 @@ export function VisitorSelectionPage() {
           </button>
         )}
       </div>
-      {pending && <p role="status">Atualizando disponibilidade…</p>}
+      {pending && ids.length > 0 && <p role="status">Atualizando disponibilidade…</p>}
       {failed && (
         <p role="alert">
           Não foi possível atualizar sua seleção.{" "}
@@ -233,12 +233,17 @@ export function VisitorSelectionPage() {
               try {
                 if (request.current?.fingerprint !== fingerprint)
                   request.current = { fingerprint, id: crypto.randomUUID() };
+                const { createVisitorSelection } = await import("@/lib/selecoes/visitor.functions");
                 const result = await createVisitorSelection({
                   data: { ids: [...ids], requestId: request.current.id },
                 });
                 if (result.ok)
                   setSaved({
-                    url: new URL(`/site/selecao/${result.token}`, window.location.origin).href,
+                    url: publicSiteUrl(
+                      `/site/selecao/${result.token}`,
+                      canonicalOrigin ?? window.location.origin,
+                      "cordial",
+                    ),
                     expiresAt: result.expiresAt,
                     fingerprint: submitted,
                   });

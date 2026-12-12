@@ -1,6 +1,7 @@
 import { propertySlug } from "./property-slug";
 import { z } from "zod";
 import { leadSchema } from "./contract";
+import { receivedLead } from "./lead-receipt.server";
 import { visitForQueue } from "./visit";
 import { readSite, summaries, siteDb, siteEnvironment, SiteUnavailable } from "./service.server";
 import type { SiteBrand } from "./brand";
@@ -423,53 +424,37 @@ export async function handleSiteRequest(
       _fingerprint: fingerprint,
     });
     if (error || data !== "received") throw new SiteUnavailable();
-    let audienceProof: string | undefined;
-    if (request.headers.get("X-Site-Audience") === "1") {
-      try {
-        const {
-          audienceEnvironment,
-          audienceRequestIp,
-          isAudienceHost,
-          makeAudienceFormProof,
-          resolveAudienceSettings,
-        } = await import("../site-audience/privacy.server");
-        const settings =
-          isAudienceHost(request, brand, "leads") &&
-          audienceRequestIp(request, audienceEnvironment())
-            ? await resolveAudienceSettings(brand)
-            : null;
-        if (
-          settings &&
-          request.headers.get("X-Site-Audience-Policy") === settings.config.policyVersion
-        ) {
-          // The existing RPC also reports success when a matching message was
-          // deduplicated under a different nonce, which adds no audience event.
-          const persisted = await db
-            .from(`${channel.namespace}_leads`)
-            .select("request_id")
-            .eq("request_id", lead.requestId)
-            .abortSignal(AbortSignal.timeout(1000))
-            .maybeSingle();
-          if (!persisted.error && persisted.data) {
-            audienceProof = await makeAudienceFormProof(
-              settings,
-              persisted.data.request_id,
-              lead.propertyId,
-            );
-          }
+    if (request.headers.get("X-Site-Audience") !== "1") return receivedLead(headers);
+    return receivedLead(headers, async () => {
+      const {
+        audienceEnvironment,
+        audienceRequestIp,
+        isAudienceHost,
+        makeAudienceFormProof,
+        resolveAudienceSettings,
+      } = await import("../site-audience/privacy.server");
+      const settings =
+        isAudienceHost(request, brand, "leads") && audienceRequestIp(request, audienceEnvironment())
+          ? await resolveAudienceSettings(brand)
+          : null;
+      if (
+        settings &&
+        request.headers.get("X-Site-Audience-Policy") === settings.config.policyVersion
+      ) {
+        // The existing RPC also reports success when a matching message was
+        // deduplicated under a different nonce, which adds no audience event.
+        const persisted = await db
+          .from(`${channel.namespace}_leads`)
+          .select("request_id")
+          .eq("request_id", lead.requestId)
+          .abortSignal(AbortSignal.timeout(1000))
+          .maybeSingle();
+        if (!persisted.error && persisted.data) {
+          return makeAudienceFormProof(settings, persisted.data.request_id, lead.propertyId);
         }
-      } catch {
-        // Measurement is optional. A confirmed lead keeps its original 201 response.
       }
-    }
-    return json(
-      {
-        ok: true,
-        message: "Recebemos sua mensagem. Nossa equipe dará continuidade ao contato.",
-        ...(audienceProof ? { audienceProof } : {}),
-      },
-      201,
-    );
+      return undefined;
+    });
   } catch (error) {
     if (error instanceof PayloadTooLarge) return json({ error: "Mensagem muito longa." }, 413);
     if (error instanceof z.ZodError || error instanceof SyntaxError)
