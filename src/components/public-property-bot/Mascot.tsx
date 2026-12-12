@@ -34,6 +34,8 @@ export function Mascot({
         alt=""
         draggable={false}
         decoding="async"
+        fetchPriority="low"
+        loading="lazy"
       />
       {state !== "neutral" && (
         <span className="ppb-mascot-signal">

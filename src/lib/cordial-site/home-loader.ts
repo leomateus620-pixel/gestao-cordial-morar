@@ -11,7 +11,8 @@ import {
 } from "./home-selection";
 
 const MAX_PAGES = 4;
-const publicReads = { loadCatalog, loadShowcase, loadSummaries, loadGallery, loadFeatured };
+// Home only needs the cover. Gallery metadata is fetched by the card on interaction.
+const publicReads = { loadCatalog, loadShowcase, loadSummaries, loadFeatured };
 
 export type HomeHeroData = {
   property: PublicProperty;
@@ -24,6 +25,7 @@ type HomeListings = { featured: PublicProperty[]; more: PublicProperty[] };
 export type HomeData = {
   hero: Promise<HomeHeroData | null>;
   listings: Promise<HomeListings | null>;
+  rentals?: Promise<PublicProperty[] | null>;
   featuredGalleries: Promise<Record<string, Promise<CardGalleryHint | null>>>;
 };
 
@@ -32,8 +34,10 @@ export function loadHome(
   settings: Promise<SiteSettings | undefined>,
   signal: AbortSignal,
   brand: SiteBrand,
-  reads: Omit<typeof publicReads, "loadGallery" | "loadFeatured"> &
-    Partial<Pick<typeof publicReads, "loadGallery" | "loadFeatured">> = publicReads,
+  reads: Omit<typeof publicReads, "loadGallery" | "loadFeatured"> & {
+    loadGallery?: typeof loadGallery;
+    loadFeatured?: typeof loadFeatured;
+  } = publicReads,
 ): HomeData {
   const catalog = (pagina: number) =>
     reads.loadCatalog({ ordem: "recentes", pagina }, signal, brand).catch(() => null);
@@ -47,7 +51,7 @@ export function loadHome(
       resolve([]);
     }, 1_000);
     void reads
-      .loadFeatured(AbortSignal.any([signal, controller.signal]), brand)
+      .loadFeatured(AbortSignal.any?.([signal, controller.signal]) ?? signal, brand)
       .then(resolve, () => resolve([]))
       .finally(() => clearTimeout(timer));
   });
@@ -161,6 +165,7 @@ export function loadHome(
         !reads.loadGallery ||
         connection?.saveData ||
         connection?.effectiveType === "2g" ||
+        connection?.effectiveType === "3g" ||
         connection?.effectiveType === "slow-2g" ||
         signal.aborted
       )
@@ -189,5 +194,20 @@ export function loadHome(
     })
     .catch(() => ({}));
 
-  return { hero, listings, featuredGalleries };
+  // Separate editorial shelf. Never displace a configured featured property.
+  const rentals =
+    brand === "morar"
+      ? settings
+          .then(async (config) => {
+            if (config?.visibility?.home.more === false || signal.aborted) return [];
+            const page = await reads.loadCatalog(
+              { finalidade: "aluguel", ordem: config?.searchDefaultOrder ?? "recentes", pagina: 1 },
+              signal,
+              brand,
+            );
+            return page.items.filter((item) => item.operation === "aluguel").slice(0, 3);
+          })
+          .catch(() => null)
+      : undefined;
+  return { hero, listings, featuredGalleries, rentals };
 }

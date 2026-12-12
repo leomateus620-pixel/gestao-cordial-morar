@@ -73,7 +73,8 @@ export const Route = createFileRoute("/site")({
     </div>
   ),
   pendingComponent: SitePending,
-  staleTime: 0,
+  // Only layout settings and facets. Catalog and detail always read the channel.
+  staleTime: 30_000,
   headers: ({ loaderData }) => ({
     "Cache-Control": "no-store",
     ...(!loaderData?.indexable ? { "X-Robots-Tag": "noindex, nofollow" } : {}),

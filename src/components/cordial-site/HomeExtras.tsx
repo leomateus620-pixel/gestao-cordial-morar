@@ -8,7 +8,8 @@ import { SiteLink } from "./SiteShell";
 export function HomeExtras() {
   const { settings } = useSite();
   const brand = useSiteBrand();
-  const banners = settings.visibility?.home.banners === false ? [] : activeBanners(settings.banners);
+  const banners =
+    settings.visibility?.home.banners === false ? [] : activeBanners(settings.banners);
   const quick = settings.quickSearches ?? [];
   if (!banners.length && !quick.length) return null;
   return (
@@ -33,7 +34,7 @@ export function HomeExtras() {
       )}
       {banners.length > 0 && (
         <section className="cs-container cs-banners" aria-label="Campanhas">
-          {banners.map((b, i) => {
+          {banners.map((b) => {
             const img = (
               <picture>
                 {b.mobileImageUrl && (
@@ -42,7 +43,7 @@ export function HomeExtras() {
                 <img
                   src={b.imageUrl}
                   alt={b.alt}
-                  loading={i === 0 ? "eager" : "lazy"}
+                  loading="lazy"
                   decoding="async"
                   width={1600}
                   height={500}

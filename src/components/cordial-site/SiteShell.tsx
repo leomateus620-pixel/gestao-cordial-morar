@@ -108,7 +108,6 @@ export function SiteLink({
         rest.onClick?.(event);
         measureLink(event);
         if (
-          brand === "cordial" &&
           searchOrigin &&
           !event.defaultPrevented &&
           event.button === 0 &&
@@ -230,40 +229,30 @@ export function SiteShell({
     };
   }, [router, path, config.basePath, brand, preview]);
   useEffect(() => {
-    if (preview) return;
-    const nodes = document.querySelectorAll(".cs-reveal");
-    if (
-      !("IntersectionObserver" in window) ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    )
-      return;
-    const observer = new IntersectionObserver(
-      (entries) =>
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add("cs-in-view");
-            observer.unobserve(entry.target);
-          }
-        }),
-      { threshold: 0.08 },
-    );
-    nodes.forEach((node) => {
-      node.classList.add("cs-observed");
-      observer.observe(node);
-    });
-    return () => observer.disconnect();
-  }, [path, preview]);
+    const connection = (
+      navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }
+    ).connection;
+    const root = document.querySelector<HTMLElement>("[data-site-shell]");
+    if (root && (connection?.saveData || /^(slow-2g|2g|3g)$/.test(connection?.effectiveType ?? "")))
+      root.dataset.light = "true";
+  }, []);
   const { settings } = currentData;
+  const floatContact =
+    !["", "/", "/buscar", "/contato", "/anuncie", "/favoritos", "/selecao"].includes(
+      path.slice(config.basePath.length),
+    ) && !path.includes("/imovel/");
   return (
     <SiteBrandContext.Provider value={brand}>
       <SiteContext.Provider value={currentData}>
-        <div className={config.themeClass}>
-          {!preview && <SiteAudience
-            key={brand}
-            brand={brand}
-            initialConfig={data.audience}
-            hasPrivacy={Boolean(settings.privacy?.trim())}
-          />}
+        <div className={config.themeClass} data-site-shell="">
+          {!preview && (
+            <SiteAudience
+              key={brand}
+              brand={brand}
+              initialConfig={data.audience}
+              hasPrivacy={Boolean(settings.privacy?.trim())}
+            />
+          )}
           {!preview && brand === "cordial" && <SitePerformance />}
           <a className="cs-skip" href="#conteudo">
             Ir para o conteúdo
@@ -280,6 +269,8 @@ export function SiteShell({
               >
                 <img
                   src={brand === "cordial" ? cordialLogo.url : morarLogo.url}
+                  fetchPriority="low"
+                  decoding="async"
                   width={brand === "cordial" ? 936 : 641}
                   height={brand === "cordial" ? 160 : 200}
                   alt={config.name}
@@ -293,15 +284,13 @@ export function SiteShell({
                   {brand === "cordial" && <KeyRound size={16} strokeWidth={1.8} aria-hidden />}
                   Alugar
                 </SiteLink>
-                {brand === "cordial" && (
-                  <SiteLink to={pathFor("/bairros")} audienceMenu>
-                    <MapPin size={16} strokeWidth={1.8} aria-hidden />
-                    Bairros
-                  </SiteLink>
-                )}
+                <SiteLink to={pathFor("/bairros")} audienceMenu>
+                  <MapPin size={16} strokeWidth={1.8} aria-hidden />
+                  Bairros
+                </SiteLink>
                 <SiteLink to={pathFor("/anuncie")} audienceMenu>
                   {brand === "cordial" && <HousePlus size={16} strokeWidth={1.8} aria-hidden />}
-                  Anunciar meu imóvel
+                  Anuncie seu imóvel
                 </SiteLink>
                 <details
                   className="cs-menu"
@@ -317,19 +306,41 @@ export function SiteShell({
                     {config.shortName} <ChevronDown size={14} />
                   </summary>
                   <div>
-                    {destinations.map(([label, to]) => (
-                      <SiteLink
-                        key={to}
-                        to={pathFor(to)}
-                        audienceMenu
-                        onClick={(e) => {
-                          const details = e.currentTarget.closest("details");
-                          if (details) details.open = false;
-                        }}
+                    {destinations
+                      .filter(([, to]) => to !== "/bairros")
+                      .map(([label, to]) => (
+                        <SiteLink
+                          key={to}
+                          to={pathFor(to)}
+                          audienceMenu
+                          onClick={(e) => {
+                            const details = e.currentTarget.closest("details");
+                            if (details) details.open = false;
+                          }}
+                        >
+                          {label}
+                        </SiteLink>
+                      ))}
+                    {settings.instagram && (
+                      <a
+                        className="cs-social-backup"
+                        href={settings.instagram}
+                        target="_blank"
+                        rel="noopener noreferrer"
                       >
-                        {label}
-                      </SiteLink>
-                    ))}
+                        Instagram <ArrowUpRight size={16} />
+                      </a>
+                    )}
+                    {settings.facebook && (
+                      <a
+                        className="cs-social-backup"
+                        href={settings.facebook}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Facebook <ArrowUpRight size={16} />
+                      </a>
+                    )}
                   </div>
                 </details>
                 <SiteLink to={pathFor("/contato")} audienceMenu>
@@ -404,7 +415,7 @@ export function SiteShell({
                         {[
                           ["Comprar", "/buscar?finalidade=venda"],
                           ["Alugar", "/buscar?finalidade=aluguel"],
-                          ["Anunciar meu imóvel", "/anuncie"],
+                          ["Anuncie seu imóvel", "/anuncie"],
                           ...destinations,
                           ["Contato", "/contato"],
                           ["Favoritos", "/favoritos"],
@@ -420,10 +431,10 @@ export function SiteShell({
                             <ArrowUpRight size={18} />
                           </SiteLink>
                         ))}
-                        {brand === "morar" && settings.whatsapp && (
+                        {whatsappNumber(settings.whatsapp) && (
                           <a
                             className="ms-nav-whatsapp"
-                            href={`https://wa.me/${settings.whatsapp}`}
+                            href={`https://wa.me/${whatsappNumber(settings.whatsapp)}`}
                             target="_blank"
                             rel="noopener noreferrer"
                             {...audienceContactLink(brand, "whatsapp_click", "header")}
@@ -475,6 +486,9 @@ export function SiteShell({
                 <div>
                   <img
                     src={config.logo}
+                    loading="lazy"
+                    decoding="async"
+                    fetchPriority="low"
                     width={config.logoWidth}
                     height={config.logoHeight}
                     alt={config.name}
@@ -567,7 +581,7 @@ export function SiteShell({
               </div>
             </div>
           </footer>
-          {brand === "morar" && whatsappNumber(settings.whatsapp) && (
+          {brand === "morar" && floatContact && whatsappNumber(settings.whatsapp) && (
             <WhatsAppFloat
               number={whatsappNumber(settings.whatsapp)!}
               brandName={config.name}
@@ -575,24 +589,22 @@ export function SiteShell({
               isProperty={path.includes("/imovel/")}
             />
           )}
-          {brand !== "morar" &&
-            whatsappNumber(settings.whatsapp) &&
-            !path.startsWith(`${config.basePath}/imovel/`) && (
-              <a
-                className="cs-whatsapp"
-                href={`https://wa.me/${whatsappNumber(settings.whatsapp)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={`Conversar com a ${config.shortName} no WhatsApp`}
-                {...audienceContactLink(brand, "whatsapp_click", "floating", undefined, () => {
-                  if (brand === "cordial")
-                    trackSiteEvent("whatsapp_click", { source: "institutional" });
-                })}
-              >
-                <WhatsAppIcon width={23} height={23} />
-                <span>Vamos conversar</span>
-              </a>
-            )}
+          {brand !== "morar" && whatsappNumber(settings.whatsapp) && floatContact && (
+            <a
+              className="cs-whatsapp"
+              href={`https://wa.me/${whatsappNumber(settings.whatsapp)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Conversar com a ${config.shortName} no WhatsApp`}
+              {...audienceContactLink(brand, "whatsapp_click", "floating", undefined, () => {
+                if (brand === "cordial")
+                  trackSiteEvent("whatsapp_click", { source: "institutional" });
+              })}
+            >
+              <WhatsAppIcon width={23} height={23} />
+              <span>Vamos conversar</span>
+            </a>
+          )}
         </div>
       </SiteContext.Provider>
     </SiteBrandContext.Provider>

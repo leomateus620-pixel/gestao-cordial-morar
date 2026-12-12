@@ -1,10 +1,14 @@
 import { propertySlug } from "./property-slug";
 import { z } from "zod";
 import { leadSchema } from "./contract";
-import { readSite, siteDb, siteEnvironment, SiteUnavailable } from "./service.server";
+import { visitForQueue } from "./visit";
+import { readSite, summaries, siteDb, siteEnvironment, SiteUnavailable } from "./service.server";
 import type { SiteBrand } from "./brand";
 import { siteChannel } from "./channel.server";
-import { publicationAsset, publicationPhotoResponse } from "@/lib/imoveis/owned-photo-storage.server";
+import {
+  publicationAsset,
+  publicationPhotoResponse,
+} from "@/lib/imoveis/owned-photo-storage.server";
 import {
   derivativeKey,
   derivativeOptions,
@@ -101,13 +105,24 @@ export async function mediaResponse(
   if (data.storage_path?.startsWith("owned-photos/")) {
     const asset = publicationAsset(brand, data.storage_path);
     if (!asset) return json({ error: "Imagem não disponível." }, 404);
-    return publicationPhotoResponse(db, data.storage_path, asset, brand, size as MediaSize, async () => {
-      const { data: current, error: readError } = await db
-        .from(`${siteChannel(brand).namespace}_authorized_media`).select("id")
-        .eq("id", id).eq("version", version).maybeSingle();
-      if (readError) throw new SiteUnavailable();
-      return Boolean(current);
-    }, request);
+    return publicationPhotoResponse(
+      db,
+      data.storage_path,
+      asset,
+      brand,
+      size as MediaSize,
+      async () => {
+        const { data: current, error: readError } = await db
+          .from(`${siteChannel(brand).namespace}_authorized_media`)
+          .select("id")
+          .eq("id", id)
+          .eq("version", version)
+          .maybeSingle();
+        if (readError) throw new SiteUnavailable();
+        return Boolean(current);
+      },
+      request,
+    );
   }
   const etag = `"${version}-${size}-purejs-v2"`;
   // Versioned URL (id/version/size): bytes never change for the same address,
@@ -383,9 +398,22 @@ export async function handleSiteRequest(
       return json({ error: "Mensagem muito longa." }, 413);
     const body = await readBoundedBody(request);
     if (body.length > 10000) return json({ error: "Mensagem muito longa." }, 413);
-    const lead = leadSchema.parse(JSON.parse(body));
+    let lead = leadSchema.parse(JSON.parse(body));
     if (!(await limit(request, "lead", 5, brand)))
       return json({ error: "Aguarde um minuto antes de tentar novamente." }, 429);
+    if (lead.visit && lead.propertyId) {
+      const { items } = await summaries([lead.propertyId], brand, request.signal);
+      const resolved = visitForQueue(lead, items[0], brand);
+      if (!resolved)
+        return json(
+          {
+            error:
+              "O anúncio mudou ou saiu do catálogo. Confira a ficha antes de solicitar uma visita.",
+          },
+          409,
+        );
+      lead = resolved;
+    }
     const fingerprint = await digest(
       `${process.env[`${channel.envPrefix}_RATE_SECRET`]}:${lead.phone.replace(/\D/g, "")}:${lead.kind}:${lead.propertyId ?? ""}:${lead.message}`,
     );

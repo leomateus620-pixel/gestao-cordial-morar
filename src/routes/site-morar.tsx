@@ -28,8 +28,12 @@ export const Route = createFileRoute("/site-morar")({
       meta: [
         ...base.meta.filter(
           (m) =>
-            !("property" in m && ["og:url", "og:image", "og:image:alt", "og:image:width", "og:image:height"].includes(String(m.property))) &&
-            !("name" in m && m.name === "twitter:image"),
+            !(
+              "property" in m &&
+              ["og:url", "og:image", "og:image:alt", "og:image:width", "og:image:height"].includes(
+                String(m.property),
+              )
+            ) && !("name" in m && m.name === "twitter:image"),
         ),
         ...layout.meta,
       ],
@@ -39,7 +43,12 @@ export const Route = createFileRoute("/site-morar")({
     return {
       meta: head.meta,
       scripts: agent
-        ? [{ type: "application/ld+json", children: JSON.stringify(agent).replace(/</g, "\\u003c") }]
+        ? [
+            {
+              type: "application/ld+json",
+              children: JSON.stringify(agent).replace(/</g, "\\u003c"),
+            },
+          ]
         : [],
       links: [
         ...head.links,
@@ -77,7 +86,8 @@ export const Route = createFileRoute("/site-morar")({
       </div>
     </SiteBrandContext.Provider>
   ),
-  staleTime: 0,
+  // Only layout settings and facets. Catalog and detail always read the channel.
+  staleTime: 30_000,
   headers: ({ loaderData }) => ({
     "Cache-Control": "no-store",
     ...(!loaderData?.indexable ? { "X-Robots-Tag": "noindex, nofollow" } : {}),

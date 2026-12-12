@@ -15,6 +15,8 @@ export type ContactDraft = {
     city: string;
     website: string;
     consent: boolean;
+    day?: string;
+    shift?: string;
   };
 };
 export function initialContactValues(reference?: string): ContactDraft["values"] {

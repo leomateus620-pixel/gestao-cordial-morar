@@ -49,7 +49,17 @@ export function startDocumentAudience(
       /* Optional measurement. */
     }
   };
+  const onSearch = (event: SubmitEvent) => {
+    if (
+      !event.defaultPrevented &&
+      event.target instanceof HTMLFormElement &&
+      event.target.dataset.siteSearch === brand &&
+      !marker.dataset.attached
+    )
+      controller.action({ kind: "search", placement: "home" });
+  };
   const detach = () => {
+    window.removeEventListener("submit", onSearch);
     window.removeEventListener("click", onLink);
     window.removeEventListener("auxclick", onLink);
   };
@@ -57,6 +67,7 @@ export function startDocumentAudience(
   const documentAudience: DocumentAudience = { brand, controller, detach, onDisabled: detach };
   window.__publicSiteDocumentAudience = documentAudience;
   controller.updateView(view);
+  window.addEventListener("submit", onSearch);
   window.addEventListener("click", onLink);
   window.addEventListener("auxclick", onLink);
 }

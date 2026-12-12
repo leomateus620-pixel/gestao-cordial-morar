@@ -1,19 +1,25 @@
 /* Morar owns these neutral roles, including on independently portalled surfaces. */
 .cordial-site.morar-site {
+  --cs-title: "Cordial Manrope", Arial, sans-serif;
+  --cs-title-weight: 800;
+  --cs-corner: 18px;
+  --cs-focus: #a73c00;
+  --cs-space: clamp(32px, 4vw, 56px);
+  --ms-orange: #ff923f;
   --cs-ink: #2a2f35;
   --cs-muted: #58616b;
-  --cs-accent: #343b43;
+  --cs-accent: #9c3a09;
   --cs-dark: #20262c;
   --cs-highlight: #d7dde3;
-  --cs-paper: #f7f8fa;
-  --cs-soft: #e9edf1;
-  --cs-line: #c9d0d7;
+  --cs-paper: #fffaf3;
+  --cs-soft: #f8eee3;
+  --cs-line: #dfd6cb;
   --ms-surface: #ffffff;
   --ms-control: #f0f3f6;
   --ms-control-line: #7c8793;
   --ms-hover: #dfe5eb;
-  --ms-action: #2a3036;
-  --ms-action-hover: #141a20;
+  --ms-action: #ac410b;
+  --ms-action-hover: #862e05;
   --ms-on-dark: #f5f7fa;
   --ms-silver: #dce2e8;
   --ms-glass-solid: #343a41;
@@ -28,7 +34,7 @@
   background: var(--cs-paper);
 }
 body:has(.morar-site) {
-  background: #f7f8fa;
+  background: #fffaf3;
 }
 .morar-site :is(a, button, input, select, textarea, summary):focus-visible {
   outline-color: var(--cs-accent);
@@ -140,134 +146,6 @@ body:has(.morar-site) {
 }
 .morar-site .ms-nav-whatsapp svg:last-child {
   margin-left: auto;
-}
-
-/* Home, hero and weekly property: only these two cards use backdrop blur. */
-.morar-site .cs-hx-hero {
-  background: var(--cs-soft);
-}
-.morar-site .cs-hx-hero-media {
-  background: var(--cs-dark);
-}
-.morar-site .cs-hx-hero-light {
-  display: none;
-}
-.morar-site .cs-hx-hero:not(.is-neutral)::before {
-  background: linear-gradient(
-    90deg,
-    rgba(20, 25, 31, 0.88),
-    rgba(20, 25, 31, 0.58) 40%,
-    rgba(20, 25, 31, 0.05) 78%
-  );
-}
-.morar-site .cs-hx-hero-grid {
-  grid-template-columns: minmax(0, 680px) minmax(0, 330px);
-  gap: 40px;
-  padding-block: 32px;
-}
-.morar-site .cs-hx-hero-copy h1 {
-  font-size: clamp(34px, 3.5vw, 50px);
-}
-.morar-site .cs-hx-hero-copy h1 em {
-  color: var(--ms-silver);
-}
-.morar-site .cs-hx-hero-copy > p {
-  color: var(--ms-on-dark);
-  max-width: none;
-}
-.morar-site .cs-hx-hero.is-neutral h1 em {
-  color: var(--cs-accent);
-}
-.morar-site .cs-hx-hero.is-neutral .cs-hx-hero-copy > p {
-  color: var(--cs-muted);
-}
-.morar-site .cs-hx-search {
-  background: transparent;
-  box-shadow: none;
-  border: 0;
-  border-radius: 22px;
-}
-.morar-site .cs-home-loading {
-  padding-block: 24px;
-  color: var(--cs-muted);
-}
-.morar-site .cs-hx-hero .cs-hx-hero-card {
-  background: var(--ms-control);
-  border: 1px solid var(--cs-line);
-  border-radius: 22px;
-  box-shadow: var(--ms-glass-shadow);
-  color: var(--cs-ink);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-.morar-site .cs-hx-hero-card .cs-hx-kicker {
-  color: var(--cs-accent);
-  background: var(--ms-hover);
-}
-.morar-site .cs-hx-hero-card :is(h2, .cs-hx-price, .cs-hx-place) {
-  color: var(--cs-ink);
-}
-.morar-site .cs-hx-hero-card .cs-hx-attrs {
-  border-color: var(--cs-line);
-}
-.morar-site .cs-hx-hero-card .cs-hx-attrs li {
-  background: var(--ms-surface);
-  border-color: var(--cs-line);
-  color: var(--cs-ink);
-}
-.morar-site .cs-hx-hero-card .cs-hx-wa {
-  color: var(--cs-ink);
-  background: var(--ms-surface);
-  border-color: var(--ms-control-line);
-}
-.morar-site .cs-hx-hero-card .cs-hx-wa:hover {
-  background: var(--ms-hover);
-}
-.morar-site .cs-hx-card {
-  border-color: var(--cs-line);
-  border-radius: 14px;
-}
-.morar-site .cs-hx-card:hover {
-  box-shadow: 0 12px 28px rgba(15, 19, 24, 0.12);
-}
-.morar-site .cs-hx-card-media {
-  background: var(--cs-soft);
-}
-.morar-site .cs-hx-badge {
-  background: var(--ms-surface);
-  color: var(--cs-accent);
-}
-.morar-site .cs-hx-districts {
-  background: var(--cs-soft);
-  border-color: var(--cs-line);
-}
-.morar-site .cs-hx-districts :is(em, a:hover) {
-  background: var(--ms-hover);
-  color: var(--cs-ink);
-}
-.morar-site .cs-hx-districts li em {
-  background: var(--ms-surface);
-  color: var(--cs-accent);
-}
-.morar-site .cs-hx-districts li a:hover {
-  background: var(--ms-surface);
-}
-.morar-site .cs-hx-input {
-  background: var(--ms-surface);
-  border-color: var(--ms-control-line);
-}
-.morar-site .cs-about-band {
-  background: var(--cs-soft);
-  border-color: var(--cs-line);
-}
-.morar-site .cs-services article {
-  border-color: var(--cs-line);
-}
-.morar-site .cs-services article > svg {
-  color: var(--cs-accent);
-}
-.morar-site .cs-services a {
-  color: var(--cs-accent);
 }
 
 /* The form is always the same mounted set of direct controls. */
@@ -678,53 +556,6 @@ body:has(.morar-site) {
     -webkit-backdrop-filter: blur(12px);
   }
 }
-@media (min-width: 1001px) and (max-height: 800px) {
-  .morar-site .cs-hx-hero-grid {
-    padding-block: 24px;
-  }
-  .morar-site .cs-hx-hero-copy h1 {
-    font-size: 36px;
-  }
-  .morar-site .cs-hx-hero-copy > p {
-    font-size: 14px;
-    margin-bottom: 12px;
-  }
-  .morar-site .ms-search.is-compact {
-    padding: 18px;
-  }
-  .morar-site .ms-search-purpose {
-    margin-bottom: 16px;
-  }
-  .morar-site .ms-search-grid {
-    gap: 16px 24px;
-  }
-  .morar-site .ms-search-group legend {
-    margin-bottom: 8px;
-  }
-  .morar-site .ms-more-filters {
-    margin-top: 6px;
-  }
-  .morar-site .ms-search-actions {
-    margin-top: 8px;
-  }
-}
-@media (max-width: 520px) {
-  .morar-site .ms-advanced-fields {
-    grid-template-columns: 1fr;
-  }
-}
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .morar-site .ms-search.is-compact {
-    background: var(--ms-glass-solid);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-  .morar-site .cs-hx-hero .cs-hx-hero-card {
-    background: var(--ms-control);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-}
 @media (forced-colors: active) {
   .morar-site .ms-search.is-compact {
     background: Canvas;
@@ -763,12 +594,14 @@ body:has(.morar-site) {
   padding: 0 16px;
   border: 0;
   border-radius: 999px;
-  background: #25d366;
+  background: #136047;
   color: #fff;
   cursor: pointer;
   box-shadow: 0 10px 28px rgba(18, 140, 70, 0.35);
-  animation: ms-wa-pulse 2.2s ease-out 3;
-  transition: gap 0.25s ease, transform 0.2s ease;
+
+  transition:
+    gap 0.25s ease,
+    transform 0.2s ease;
 }
 .morar-site .ms-wa-button:hover,
 .morar-site .ms-wa-button:focus-visible {
@@ -791,205 +624,377 @@ body:has(.morar-site) {
 .morar-site .ms-wa-button:focus-visible .ms-wa-label {
   max-width: 180px;
 }
-.morar-site .ms-wa-bubble {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  max-width: 250px;
-  padding: 12px 12px 12px 15px;
-  border-radius: 16px 16px 4px 16px;
-  background: var(--ms-surface, #fff);
-  color: var(--cs-ink);
-  border: 1px solid var(--cs-line);
-  box-shadow: var(--ms-shadow);
-  font-size: 13px;
-  line-height: 1.4;
-  animation: ms-wa-in 0.3s ease-out;
-}
-.morar-site .ms-wa-bubble button {
-  border: 0;
-  background: none;
-  color: var(--cs-muted);
-  cursor: pointer;
-  padding: 2px;
-}
-@keyframes ms-wa-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(37, 211, 102, 0.55), 0 10px 28px rgba(18, 140, 70, 0.35); }
-  100% { box-shadow: 0 0 0 18px rgba(37, 211, 102, 0), 0 10px 28px rgba(18, 140, 70, 0.35); }
-}
-@keyframes ms-wa-in {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .morar-site .ms-wa-button,
-  .morar-site .ms-wa-bubble { animation: none; transition: none; }
-}
 @media (max-width: 760px) {
-  .morar-site .ms-wa-float { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
-  .morar-site .ms-wa-button { height: 50px; min-width: 50px; padding: 0 12px; }
-  .morar-site .ms-wa-bubble { display: none; }
-  .morar-site:has(dialog[open], .cs-hx-search :focus) .ms-wa-float { display: none; }
-  .morar-site:has(.cs-mobile-contact) .ms-wa-float { bottom: calc(86px + env(safe-area-inset-bottom)); }
-}
-
-/* ===== Home Morar · celular e tablet (≤1179px). Única sequência; desktop ≥1180 e Cordial intactos. =====
-   Decisões: bairros em gaveta ≤1100 (painel esmagava os cards); busca direta em 2 colunas no celular
-   e 3–4 no tablet; imóvel da semana como faixa curta; mosaico 1 horizontal + 2×2; adicionais 2 col até 341px. */
-.morar-site .ms-legend-unit { display: none; }
-.morar-site .cs-hx-drawer::backdrop { background: rgba(20, 25, 31, 0.55); }
-.morar-site .cs-hx-drawer-body li em { background: var(--ms-surface); color: var(--cs-accent); }
-html:has(.morar-site .cs-hx-drawer[open]) { overflow: hidden; }
-
-@media (max-width: 1179px) {
-  .morar-site .cs-hx-hero { min-height: 0; }
-  .morar-site .cs-hx-hero-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 250px); gap: 20px; padding-block: 28px;
+  .morar-site .ms-wa-float {
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
   }
-  .morar-site .cs-hx-hero-copy { position: relative; z-index: 2; min-width: 0; }
-  .morar-site .cs-hx-hero-card .cs-hx-attrs,
-  .morar-site .cs-hx-hero-card .cs-hx-wa { display: none; }
-  .morar-site .ms-search.is-compact { padding: 16px; }
-  .morar-site .ms-search-purpose { margin-bottom: 12px; }
-  .morar-site .ms-search-grid { gap: 12px 16px; }
-  .morar-site .ms-search-group legend { margin-bottom: 6px; font-size: 14px; line-height: 20px; gap: 8px; }
-  .morar-site .ms-search-group legend svg { width: 18px; height: 18px; }
-  .morar-site .ms-legend-unit { display: inline; font-weight: 400; opacity: 0.85; }
-  .morar-site .ms-search-group .ms-field-help {
-    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  .morar-site .ms-wa-button {
+    height: 50px;
+    min-width: 50px;
+    padding: 0 12px;
   }
-  .morar-site .ms-search .cs-field > span { font-size: 13px; line-height: 1.3; }
-  .morar-site .ms-search :is(input, select) { min-height: 44px; }
-  .morar-site .ms-search-actions { grid-template-columns: auto 1fr; margin-top: 4px; }
-  .morar-site .ms-search-count { justify-content: flex-end; text-align: right; }
-  .morar-site .ms-search-actions .cs-button { grid-column: 1 / -1; min-height: 48px; }
+  .morar-site .ms-wa-bubble {
+    display: none;
+  }
+  .morar-site:has(dialog[open], .cs-hx-search :focus) .ms-wa-float {
+    display: none;
+  }
+  .morar-site:has(.cs-mobile-contact) .ms-wa-float {
+    bottom: calc(86px + env(safe-area-inset-bottom));
+  }
 }
-@media (min-width: 761px) and (max-width: 1179px) {
-  /* tablet: Tipo · Onde morar · Orçamento lado a lado; Espaços na segunda linha */
-  .morar-site .ms-search-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .morar-site .ms-search-grid > :nth-child(n + 3) { grid-column: 1 / -1; }
-}
-@media (min-width: 900px) and (max-width: 1179px) {
-  .morar-site .ms-search-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.3fr); }
-  .morar-site .ms-search-grid > :nth-child(3) { grid-column: auto; }
-  .morar-site .ms-search-grid > :last-child { grid-column: 1 / -1; }
-  .morar-site .ms-search-grid > :last-child .ms-space-fields { max-width: 520px; }
-}
-
 @media (max-width: 1100px) {
-  .morar-site .cs-hx-featured-layout > .cs-hx-districts { display: none; }
-  .morar-site .cs-hx-heading { flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-  .morar-site .cs-hx-heading h2 { flex: 1 1 auto; }
-  .morar-site .cs-hx-heading > .cs-text-link { order: 3; }
-  .morar-site .cs-hx-districts-trigger {
-    display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px;
-    border: 1px solid var(--cs-line); border-radius: 999px; background: var(--ms-surface);
-    color: var(--cs-ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+  .morar-site .cs-hx-featured-layout > .cs-hx-districts {
+    display: none;
   }
-  .morar-site .cs-hx-districts-trigger:focus-visible { outline: 2px solid var(--cs-ink); outline-offset: 2px; }
-  .morar-site .cs-hx-more-grid { gap: 12px; }
+  .morar-site .cs-hx-heading {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+  .morar-site .cs-hx-heading h2 {
+    flex: 1 1 auto;
+  }
+  .morar-site .cs-hx-heading > .cs-text-link {
+    order: 3;
+  }
+  .morar-site .cs-hx-districts-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 14px;
+    border: 1px solid var(--cs-line);
+    border-radius: 999px;
+    background: var(--ms-surface);
+    color: var(--cs-ink);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .morar-site .cs-hx-districts-trigger:focus-visible {
+    outline: 2px solid var(--cs-ink);
+    outline-offset: 2px;
+  }
+  .morar-site .cs-hx-more-grid {
+    gap: 12px;
+  }
 }
 
+/* Morar. Wide local photograph, solid search strip and rental shelf. */
+.morar-site .ms-panorama {
+  position: relative;
+  isolation: isolate;
+  background: #322b25;
+  color: #fff;
+}
+.ms-panorama .cs-hx-hero-media {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  background: #342e29;
+}
+.ms-panorama::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: #1b181690;
+}
+.ms-panorama .cs-container {
+  padding-block: clamp(48px, 5.6vw, 90px) clamp(95px, 9vw, 134px);
+}
+.morar-site .ms-panorama h1 {
+  font-size: clamp(44px, 5vw, 76px);
+  line-height: 1.06;
+  letter-spacing: -0.055em;
+  font-weight: 800;
+}
+.ms-panorama h1 span {
+  color: var(--ms-orange);
+}
+.ms-panorama a {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 18px;
+  font-weight: 700;
+  font-size: 16px;
+  min-height: 44px;
+  border-bottom: 2px solid var(--ms-orange);
+}
+.ms-panorama a:focus-visible {
+  outline-color: white;
+}
+.ms-search-strip {
+  position: relative;
+  z-index: 2;
+  margin-top: -75px;
+}
+.morar-site .ms-search-strip .hs-form {
+  background: #fff;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 14px 24px;
+  padding: 24px 32px 30px;
+  border-radius: 23px;
+  border: 1px solid var(--cs-line);
+  box-shadow: 0 10px 24px #4920000d;
+}
+.morar-site .hs-form .hs-purpose {
+  grid-row: 1;
+  grid-column: 1;
+  border: 0;
+  gap: 4px;
+  width: fit-content;
+  background: var(--cs-soft);
+  border-radius: 30px;
+  padding: 4px;
+}
+.morar-site .hs-purpose :is(button, label) {
+  border-radius: 30px;
+  padding: 0 22px;
+  min-height: 44px;
+  color: var(--cs-ink);
+}
+.morar-site .hs-purpose :is([aria-pressed="true"], label:has(:checked)) {
+  background: var(--ms-orange);
+  color: #261a10;
+}
+.morar-site .hs-purpose :is([aria-pressed="true"], label:has(:checked))::after {
+  display: none;
+}
+.morar-site .hs-house-tag svg:last-child {
+  background: inherit;
+}
+.morar-site .hs-grid {
+  grid-column: 1;
+  grid-row: 2;
+  grid-template-columns: 1.35fr 1fr 1fr 0.85fr;
+}
+.morar-site .hs-form .hs-grid :is(input, select, .hs-budget-trigger) {
+  border-color: #998b81;
+  border-radius: 12px;
+}
+.morar-site .hs-actions,
+.morar-site .hs-action-items {
+  display: contents;
+}
+.morar-site .hs-form .ms-more-filters {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+}
+.morar-site .hs-actions .cs-button {
+  grid-column: 2;
+  grid-row: 2;
+  border-radius: 14px;
+  min-width: 175px;
+  background: #af4208;
+  color: white;
+}
+.morar-site .hs-action-items :is(.cs-text-link, .hs-count) {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: end;
+  align-self: center;
+}
+.morar-site .ms-team {
+  background: #ffebda;
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 48px;
+  align-items: center;
+  margin-top: var(--cs-space);
+  border-radius: 24px;
+  padding: clamp(22px, 4vw, 58px);
+}
+.ms-team h2 {
+  margin: 6px 0 14px;
+}
+.ms-team > div:first-child a {
+  display: inline-flex;
+  gap: 12px;
+  align-items: center;
+  color: var(--cs-accent);
+  font-weight: 800;
+  margin-top: 12px;
+  min-height: 44px;
+}
+.ms-team .cs-weekly {
+  display: grid;
+  gap: 6px;
+  align-items: start;
+  padding: 24px;
+  border-radius: 17px;
+  background: white;
+}
+.morar-site .cs-hx-card-media {
+  aspect-ratio: 5/3;
+}
+.morar-site .cs-hx-price {
+  color: var(--cs-ink);
+  order: 2;
+}
+.morar-site .cs-hx-meta {
+  order: 3;
+  margin-top: 8px;
+}
+.morar-site .cs-hx-place {
+  font-weight: 700;
+  color: var(--cs-ink);
+}
+.morar-site .cs-listing-summary {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(220px, 0.8fr);
+  align-items: center;
+}
+.morar-site .cs-listing-finance {
+  border: 0;
+  border-left: 4px solid var(--ms-orange);
+  padding: 8px 0 8px 20px;
+}
+.morar-site .cs-listing-title h1 {
+  font-size: clamp(30px, 3vw, 43px);
+}
+.morar-site .cs-listing-actions {
+  justify-self: end;
+}
+.morar-site .cs-amount {
+  color: var(--cs-ink);
+}
+.morar-site .cs-listing-lead .cs-gallery {
+  height: clamp(360px, 38vw, 580px);
+  border-radius: 20px;
+}
+.morar-site .cs-filter-chips button {
+  border: 1px solid #b75b22;
+}
+@keyframes ms-confirm {
+  from {
+    outline-color: var(--ms-orange);
+    outline-offset: 1px;
+  }
+  to {
+    outline-color: transparent;
+    outline-offset: 5px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .morar-site:not([data-light]) .cs-filter-chips button {
+    outline: 2px solid transparent;
+    animation: ms-confirm 180ms var(--cs-ease);
+  }
+}
+@media (max-width: 1179px) {
+  .morar-site .ms-search-strip .hs-form {
+    padding: 18px;
+    gap: 14px;
+  }
+  .morar-site .hs-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .morar-site .hs-action-items .hs-count {
+    font-size: 12px;
+  }
+  .morar-site .cs-listing-summary {
+    grid-template-columns: 1fr 1fr;
+  }
+  .morar-site .cs-listing-actions {
+    grid-column: 1/-1;
+    justify-self: start;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 6px 24px;
+  }
+}
+@media (max-width: 900px) {
+  .morar-site .ms-search-strip .hs-form {
+    display: flex;
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .morar-site .hs-form .hs-purpose {
+    align-self: center;
+  }
+  .morar-site .hs-actions {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 8px;
+  }
+  .morar-site .hs-form .ms-more-filters {
+    grid-column: 1;
+    justify-self: start;
+  }
+  .morar-site .hs-action-items :is(.cs-text-link, .hs-count) {
+    grid-column: 2;
+  }
+  .morar-site .hs-actions .cs-button {
+    grid-column: 1/-1;
+  }
+  .morar-site .ms-team {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+  }
+}
 @media (max-width: 760px) {
-  .morar-site .cs-header-inner { height: 60px; min-height: 60px; gap: 8px; }
-  .morar-site .cs-header-actions { gap: 4px; flex: 0 0 auto; }
-  .morar-site .cs-header-actions > .cs-header-social { display: none; }
-  .morar-site .cs-brand { flex: 0 1 118px; min-width: 0; width: 118px; max-width: 118px; }
-  .morar-site .cs-brand img { flex: 0 1 auto; width: 100%; max-width: 118px; height: auto; }
-  .morar-site .cs-hx-short { display: inline; }
-  .morar-site .cs-hx-long { display: none; }
-  /* abertura única: foto ao fundo da mesma seção do título e da busca */
-  .morar-site .cs-hx-hero:not(.is-neutral) { display: block; background: var(--cs-paper); position: relative; isolation: isolate; }
-  .morar-site .cs-hx-hero:not(.is-neutral) .cs-hx-hero-media {
-    position: absolute; inset: 0 0 auto; height: 300px; z-index: -2;
+  .morar-site .cs-header-inner {
+    height: 64px;
+    min-height: 64px;
+    gap: 8px;
   }
-  .morar-site .cs-hx-hero:not(.is-neutral)::before {
-    display: block; inset: 0 0 auto; height: 300px; z-index: -1;
-    background: linear-gradient(180deg, rgba(20, 25, 31, 0.72) 0%, rgba(20, 25, 31, 0.28) 42%, rgba(20, 25, 31, 0) 64%);
+  .morar-site .cs-header .cs-brand {
+    flex: 0 1 122px;
   }
-  .morar-site .cs-hx-hero-grid { grid-template-columns: minmax(0, 1fr); padding: 18px 14px 4px; gap: 10px; }
-  .morar-site .cs-hx-hero-copy h1 { font-size: clamp(26px, 7.4vw, 30px); line-height: 1.14; margin-bottom: 4px; }
-  .morar-site .cs-hx-hero:not(.is-neutral) .cs-hx-hero-copy h1 { color: var(--ms-on-dark); text-shadow: 0 1px 12px rgba(20, 25, 31, 0.45); }
-  .morar-site .cs-hx-hero:not(.is-neutral) .cs-hx-hero-copy h1 em { color: var(--ms-silver); }
-  .morar-site .cs-hx-hero:not(.is-neutral) .cs-hx-hero-copy > p { color: var(--ms-on-dark); text-shadow: 0 1px 8px rgba(20, 25, 31, 0.6); }
-  .morar-site .cs-hx-hero-copy > p { margin: 0 0 120px; font-size: 14px; }
-  .morar-site .cs-hx-hero.is-neutral .cs-hx-hero-copy > p { margin-bottom: 12px; }
-  /* busca direta: purpose · Tipo+Onde · Mín+Máx · Dorm+Banh+Vagas · contagem · secundária · CTA */
-  .morar-site .cs-hx-search:has(.hs-form) { width: min(560px, calc(100% + 28px)); margin-inline: -14px; }
-  .morar-site .hs-grid { gap: 8px; }
-  .morar-site .hs-form :is(input,select) { font-size: 16px; }
-  .morar-site .ms-search.is-compact { padding: 12px; border-radius: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
-  .morar-site .ms-search.is-compact > * { flex: 1 1 100%; min-width: 0; }
-  .morar-site .ms-search-purpose { margin-bottom: 10px; }
-  .morar-site .ms-search-purpose button { min-height: 40px; padding-block: 6px; }
-  .morar-site .ms-search-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 8px; }
-  .morar-site .ms-search-grid > :nth-child(n + 3) { grid-column: 1 / -1; }
-  .morar-site .ms-search-group legend { font-size: 13px; margin-bottom: 4px; }
-  .morar-site .ms-budget-fields,
-  .morar-site .ms-space-fields { gap: 8px; }
-  .morar-site .ms-search .cs-field { gap: 2px; }
-  .morar-site .ms-search .cs-field > span { font-size: 12px; }
-  .morar-site .ms-count-mode { margin-top: 4px; gap: 6px; }
-  .morar-site .ms-count-mode select { min-height: 40px; }
-  /* faixa secundária: Mais filtros · Limpar · contagem na mesma linha quando couber */
-  .morar-site .ms-search.is-compact > .ms-more-filters { flex: 0 0 auto; margin-top: 2px; font-size: 13px; }
-  .morar-site .ms-search.is-compact > .ms-search-actions { display: contents; }
-  .morar-site .ms-search.is-compact > .ms-search-actions > .cs-text-link { flex: 0 0 auto; font-size: 13px; }
-  .morar-site .ms-search.is-compact > .ms-search-actions > .ms-search-count { flex: 1 1 0; min-width: 0; min-height: 44px; }
-  .morar-site .ms-search.is-compact > .ms-search-actions > .cs-button { flex: 1 1 100%; margin-top: 4px; }
-  /* imóvel da semana: faixa compacta */
-  .morar-site .cs-hx-hero .cs-hx-hero-card {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
-    gap: 2px 10px; padding: 10px 12px; border-radius: 14px;
+  .morar-site .ms-panorama .cs-container {
+    padding-block: 38px 70px;
   }
-  .morar-site .cs-hx-hero-card > * { grid-column: 1; }
-  .morar-site .cs-hx-hero-card .cs-hx-kicker { margin: 0; font-size: 10px; }
-  .morar-site .cs-hx-hero-card h2 { font-size: 15px; }
-  .morar-site .cs-hx-hero-card .cs-hx-place { font-size: 13px; }
-  .morar-site .cs-hx-hero-card .cs-hx-price { font-size: 17px; margin: 0; }
-  .morar-site .cs-hx-hero-card .cs-hx-hero-actions { grid-column: 2; grid-row: 1 / span 4; margin: 0; }
-  .morar-site .cs-hx-hero-card .cs-hx-hero-actions > * { min-height: 44px; font-size: 14px; }
-  /* destaques: 1 horizontal + 2×2 */
-  .morar-site .cs-hx-featured,
-  .morar-site .cs-hx-more { padding-block: 16px 4px; }
-  .morar-site .cs-hx-heading h2 { font-size: 21px; }
-  .morar-site .cs-hx-heading > .cs-text-link { flex-basis: 100%; min-height: 32px; }
-  .morar-site .cs-hx-mosaic { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; height: auto; }
-  .morar-site .cs-hx-mosaic > .cs-hx-card-lg { grid-column: span 2; display: grid; grid-template-columns: 45% minmax(0, 1fr); }
-  .morar-site .cs-hx-mosaic > .cs-hx-card-lg .cs-hx-card-media { aspect-ratio: auto; min-height: 150px; height: 100%; }
-  .morar-site .cs-hx-mosaic .cs-hx-card-sm .cs-hx-card-media { aspect-ratio: 3 / 2; }
-  .morar-site .cs-hx-mosaic > .cs-hx-card-lg .cs-hx-price { font-size: 18px; }
-  .morar-site .cs-hx-mosaic > .cs-hx-card-lg .cs-hx-card-body h3 { font-size: 15px; }
-  .morar-site .cs-hx-card-body { padding: 8px 10px 10px; }
-  .morar-site :is(.cs-hx-card-sm, .cs-hx-card-compact) .cs-hx-price { font-size: 15px; }
-  .morar-site .cs-hx-fav .cs-favorite { min-width: 44px; min-height: 44px; }
-  .morar-site :is(.cs-hx-card, .cs-hx-hero-card) .cs-hx-place {
-    white-space: normal; text-overflow: clip; align-items: flex-start;
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  .morar-site .ms-panorama h1 {
+    font-size: clamp(31px, 8.4vw, 54px);
+    line-height: 1.12;
   }
-  .morar-site :is(.cs-hx-card, .cs-hx-hero-card) .cs-hx-place svg { display: none; }
-  .morar-site .cs-whatsapp { display: none; }
-  .morar-site .cs-desktop-filter-panel { display: block; padding: 18px; }
+  .morar-site .ms-panorama a {
+    font-size: 15px;
+    margin-top: 8px;
+  }
+  .morar-site .ms-search-strip {
+    margin-top: -44px;
+  }
+  .morar-site .ms-search-strip .hs-form {
+    padding: 16px;
+    gap: 16px;
+  }
+  .morar-site .hs-form .hs-purpose {
+    width: 100%;
+  }
+  .morar-site .hs-purpose :is(button, label) {
+    flex: 1;
+    min-width: 0;
+    padding: 0 8px;
+    font-size: 15px;
+  }
+  .morar-site .cs-listing-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .morar-site .cs-listing-lead .cs-gallery {
+    height: auto;
+    aspect-ratio: 1.25;
+  }
+  .morar-site .cs-listing-title h1 {
+    font-size: 28px;
+  }
+  .morar-site .cs-listing-finance {
+    padding-block: 2px;
+  }
+  .morar-site .cs-listing-actions {
+    display: grid;
+    gap: 0;
+  }
 }
-@media (max-width: 560px) {
-  .morar-site .cs-hx-more-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-}
-@media (max-width: 380px) {
-  .morar-site .cs-hx-mosaic > .cs-hx-card-lg { grid-template-columns: minmax(0, 1fr); }
-  .morar-site .cs-hx-mosaic > .cs-hx-card-lg .cs-hx-card-media { aspect-ratio: 21 / 9; min-height: 0; }
-  .morar-site.ms-drawer { padding-inline: 18px; }
-  .morar-site .ms-drawer-footer { margin-inline: -18px; padding-inline: 18px; gap: 10px; }
-}
-/* 320 px / texto ampliado: lista compacta e espaços em 2 linhas */
-@media (max-width: 341px) {
-  .morar-site :is(.cs-hx-more-grid, .cs-hx-mosaic) { grid-template-columns: minmax(0, 1fr); }
-  .morar-site .cs-hx-mosaic > .cs-hx-card-lg { grid-column: auto; }
-  .morar-site :is(.cs-hx-card-compact, .cs-hx-card-sm) { display: grid; grid-template-columns: 116px minmax(0, 1fr); }
-  .morar-site :is(.cs-hx-card-compact, .cs-hx-card-sm) .cs-hx-card-media { aspect-ratio: auto; height: 100%; min-height: 96px; }
-  .morar-site .ms-search-grid > :first-child,
-  .morar-site .ms-search-grid > :nth-child(2) { grid-column: 1 / -1; }
-}
-@media (max-width: 760px) and (prefers-reduced-motion: no-preference) and (pointer: coarse) {
-  .morar-site .cs-hx-hero-media.is-moving .cs-hx-hero-layer img,
-  .morar-site .cs-hx-hero-media.is-moving .cs-hx-hero-light { animation: none; }
+@media (max-width: 359px) {
+  .morar-site .hs-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

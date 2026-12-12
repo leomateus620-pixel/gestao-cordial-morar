@@ -11,7 +11,8 @@ export const mediaPath = (
   m: PublicMedia,
   size: "thumb" | "card" | "full" = "card",
   brand: SiteBrand = "cordial",
-) => `${getSiteBrand(brand).apiBase}/media/${m.id}/${m.version}/${size}${m.enhancement ? `?enhancement=${m.enhancement}` : ""}`;
+) =>
+  `${getSiteBrand(brand).apiBase}/media/${m.id}/${m.version}/${size}${m.enhancement ? `?enhancement=${m.enhancement}` : ""}`;
 export const money = (value: number) =>
   value.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 export function priceLabel(p: Pick<PublicProperty, "price" | "priceMode" | "operation">) {
@@ -29,6 +30,14 @@ export const areaLabels = {
   construida: "Área construída",
   terreno: "Área do terreno",
 };
+/** The first positive public measurement always travels with its basis. */
+export function displayArea(p: Pick<PublicProperty, "areas">) {
+  const key = (["construida", "util", "terreno", "total"] as const).find(
+    (k) => (p.areas[k] ?? 0) > 0,
+  );
+  if (!key) return null;
+  return { label: areaLabels[key], value: p.areas[key]!, text: areaLabel(p.areas[key]!) };
+}
 export const areaLabel = (n: number) =>
   `${n.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} m²`;
 export function plainText(input: unknown): string {

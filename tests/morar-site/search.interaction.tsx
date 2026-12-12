@@ -215,27 +215,30 @@ describe("Morar direct search", () => {
       resolve = done;
     });
     const user = userEvent.setup();
-    render(
-      <SiteBrandContext.Provider value="morar">
-        <SiteContext.Provider
-          value={{
-            facets,
-            settings: settingsSchema.parse({}),
-            available: true,
-            canonicalOrigin: null,
-            indexable: false,
-          }}
-        >
-          <HomeHero hero={hero} />
-        </SiteContext.Provider>
-      </SiteBrandContext.Provider>,
-    );
+    await act(async () => {
+      render(
+        <SiteBrandContext.Provider value="morar">
+          <SiteContext.Provider
+            value={{
+              facets,
+              settings: settingsSchema.parse({}),
+              available: true,
+              canonicalOrigin: null,
+              indexable: false,
+            }}
+          >
+            <HomeHero hero={hero} />
+          </SiteContext.Provider>
+        </SiteBrandContext.Provider>,
+      );
+    });
+    await user.click(await screen.findByRole("button", { name: "Comprar" }));
     await user.click(screen.getByRole("button", { name: /Faixa de valor/ }));
     const min = screen.getByRole("textbox", { name: "Mínimo em reais" });
     await user.type(min, "500.000");
     await user.click(screen.getByRole("button", { name: "Concluir" }));
-    await user.selectOptions(screen.getByRole("combobox", { name: "Dormitórios" }), "2");
     await user.click(screen.getByRole("button", { name: "Mais filtros" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Dormitórios" }), "2");
     await user.selectOptions(screen.getByLabelText("Mobiliado"), "sim");
     await act(async () => {
       resolve(null);

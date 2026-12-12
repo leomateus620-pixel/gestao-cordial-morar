@@ -21,5 +21,6 @@ export const searchLabels: Record<string, string> = {
   fotos: "Com fotos",
   estagio: "Estágio",
   valorModo: "Forma do preço",
+  destaque: "Destaque",
   exata: "Correspondência da referência",
 };

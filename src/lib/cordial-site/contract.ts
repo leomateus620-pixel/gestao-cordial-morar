@@ -177,7 +177,11 @@ export const publicTourSchema = z.object({
   ),
 });
 export type PublicTour = z.infer<typeof publicTourSchema>;
-export type PublicDetail = PublicProperty & { images: PublicMedia[]; videos?: PublicVideo[] };
+export type PublicDetail = PublicProperty & {
+  images: PublicMedia[];
+  videos?: PublicVideo[];
+  galleryUnavailable?: boolean;
+};
 const publicFacet = z.object({ value: z.string().max(100), count: z.number().int().nonnegative() });
 export const publicFacetsSchema = z.object({
   types: z.array(publicFacet),
@@ -392,6 +396,16 @@ export type SiteBootstrap = {
   canonicalOrigin: string | null;
   indexable: boolean;
 };
+export const visitDays = [
+  "Segunda-feira",
+  "Terça-feira",
+  "Quarta-feira",
+  "Quinta-feira",
+  "Sexta-feira",
+  "Sábado",
+  "Domingo",
+] as const;
+export const visitShifts = ["Manhã", "Tarde", "Noite"] as const;
 export const leadSchema = z
   .object({
     requestId: z.string().uuid(),
@@ -404,6 +418,10 @@ export const leadSchema = z
     email: z.union([z.string().email().max(200), z.literal("")]).default(""),
     message: z.string().trim().min(10).max(3000),
     kind: z.enum(["contato", "interesse", "captacao"]),
+    reference: z.string().max(80).optional(),
+    visit: z
+      .strictObject({ day: z.enum(visitDays).optional(), shift: z.enum(visitShifts).optional() })
+      .optional(),
     propertyId: z.string().uuid().optional(),
     operation: z.enum(["venda", "aluguel"]).optional(),
     propertyType: z.string().max(100).optional(),
@@ -423,6 +441,11 @@ export const leadSchema = z
       .default({}),
   })
   .superRefine((v, c) => {
+    if (
+      v.visit &&
+      (v.kind !== "interesse" || !v.operation || !v.reference || v.message.length > 2700)
+    )
+      c.addIssue({ code: "custom", path: ["visit"], message: "Confira os dados da visita." });
     if (v.kind === "interesse" && !v.propertyId)
       c.addIssue({
         code: z.ZodIssueCode.custom,

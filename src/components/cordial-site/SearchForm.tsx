@@ -27,11 +27,7 @@ import { measureAudienceAction } from "@/lib/site-audience/client";
 type SearchFormProps = { initial?: Partial<SiteSearch>; compact?: boolean; onApplied?: () => void };
 export function SearchForm(props: SearchFormProps) {
   const brand = useSiteBrand();
-  return props.compact || brand === "morar" ? (
-    <CatalogSearchForm brand={brand} {...props} />
-  ) : (
-    <CordialSearchForm {...props} />
-  );
+  return props.compact ? <CatalogSearchForm brand={brand} {...props} /> : <FilterForm {...props} />;
 }
 
 function RegionCombobox({
@@ -147,7 +143,8 @@ function RegionCombobox({
   );
 }
 
-function CordialSearchForm({ initial = defaultSearch, onApplied }: SearchFormProps) {
+function FilterForm({ initial = defaultSearch, onApplied }: SearchFormProps) {
+  const brand = useSiteBrand();
   const { facets, available, settings } = useSite();
   const navigate = useNavigate();
   const id = useId();
@@ -170,7 +167,7 @@ function CordialSearchForm({ initial = defaultSearch, onApplied }: SearchFormPro
     setValues((old) =>
       key === "finalidade" ? changePurpose(old, value) : updateSearchDraft(old, key, value),
     );
-    trackSiteEvent("filter_changed", { source: `filters:${key}` });
+    if (brand === "cordial") trackSiteEvent("filter_changed", { source: `filters:${key}` });
   };
   useEffect(() => {
     if (!available || queryKey === "invalid") return;
@@ -181,6 +178,7 @@ function CordialSearchForm({ initial = defaultSearch, onApplied }: SearchFormPro
       loadCatalogCount(
         { ...defaultSearch, ...Object.fromEntries(JSON.parse(queryKey)), pagina: 1 },
         abort.signal,
+        brand,
       )
         .then((result) => {
           if (requestTracker.current(request) && !abort.signal.aborted)
@@ -196,7 +194,7 @@ function CordialSearchForm({ initial = defaultSearch, onApplied }: SearchFormPro
       abort.abort();
       requestTracker.invalidate();
     };
-  }, [queryKey, retry, available]);
+  }, [queryKey, retry, available, brand]);
   useEffect(() => {
     if (!available || facetsKey === "invalid") return;
     const abort = new AbortController();
@@ -204,6 +202,7 @@ function CordialSearchForm({ initial = defaultSearch, onApplied }: SearchFormPro
       void loadFacets(
         { ...defaultSearch, ...Object.fromEntries(JSON.parse(facetsKey)) },
         abort.signal,
+        brand,
       )
         .then((result) => {
           if (!abort.signal.aborted)
@@ -217,7 +216,7 @@ function CordialSearchForm({ initial = defaultSearch, onApplied }: SearchFormPro
       clearTimeout(timer);
       abort.abort();
     };
-  }, [facetsKey, available]);
+  }, [facetsKey, available, brand]);
   useEffect(() => {
     const invalid = Object.keys(errors)[0];
     if (invalid) document.getElementById(`${id}-${invalid}`)?.focus();
@@ -282,14 +281,14 @@ function CordialSearchForm({ initial = defaultSearch, onApplied }: SearchFormPro
       value={values.bairro ?? ""}
       onChange={(district, city) => {
         setValues((old) => ({ ...old, bairro: district, ...(city ? { cidade: city } : {}) }));
-        trackSiteEvent("filter_changed", { source: `filters:bairro` });
+        if (brand === "cordial") trackSiteEvent("filter_changed", { source: `filters:bairro` });
       }}
     />
   );
   const referenceFields = (
     <>
       <label className="cs-field" htmlFor={`${id}-referencia`}>
-        <span>Referência Cordial</span>
+        <span>Referência {brand === "cordial" ? "Cordial" : "Morar"}</span>
         <input
           id={`${id}-referencia`}
           name="referencia"
@@ -340,9 +339,10 @@ function CordialSearchForm({ initial = defaultSearch, onApplied }: SearchFormPro
               aria-pressed={!values.precoMin && values.precoMax === String(ceiling)}
               onClick={() => {
                 setValues((old) => ({ ...old, precoMin: "", precoMax: String(ceiling) }));
-                trackSiteEvent("filter_changed", {
-                  source: `filters:price_ceiling`,
-                });
+                if (brand === "cordial")
+                  trackSiteEvent("filter_changed", {
+                    source: `filters:price_ceiling`,
+                  });
               }}
             >
               Até {money(ceiling)}
@@ -371,13 +371,14 @@ function CordialSearchForm({ initial = defaultSearch, onApplied }: SearchFormPro
           return;
         }
         setErrors({});
-        measureAudienceAction("cordial", { kind: "search" });
-        trackSiteEvent("search_applied", {
-          source: "filters",
-          ...(currentCount?.total != null ? { count: currentCount.total } : {}),
-        });
+        measureAudienceAction(brand, { kind: "search" });
+        if (brand === "cordial")
+          trackSiteEvent("search_applied", {
+            source: "filters",
+            ...(currentCount?.total != null ? { count: currentCount.total } : {}),
+          });
         void navigate({
-          to: "/site/buscar",
+          to: brand === "morar" ? "/site-morar/buscar" : "/site/buscar",
           search: { ...valid.data, pagina: 1 },
         });
         onApplied?.();
@@ -465,6 +466,14 @@ function CordialSearchForm({ initial = defaultSearch, onApplied }: SearchFormPro
                 "Indiferente",
               ),
             )}
+            {select(
+              "destaque",
+              [
+                ["sim", "Em destaque"],
+                ["nao", "Sem destaque"],
+              ],
+              "Todos",
+            )}
             {facets.stages.length > 0 &&
               select(
                 "estagio",
@@ -510,7 +519,7 @@ function CordialSearchForm({ initial = defaultSearch, onApplied }: SearchFormPro
           Limpar
         </button>
         <button className="cs-button" type="submit">
-          {currentCount?.total != null ? `Ver ${currentCount.total} imóveis` : "Aplicar filtros"}
+          Ver resultados
           <ArrowRight size={18} />
         </button>
       </div>

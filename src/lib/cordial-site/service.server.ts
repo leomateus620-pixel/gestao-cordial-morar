@@ -180,7 +180,8 @@ export async function summaries(
 export async function gallery(id: string, brand: SiteBrand = "cordial", signal?: AbortSignal) {
   if (!z.string().uuid().safeParse(id).success) return [];
   const db = siteDb(signal);
-  const photos = db.rpc("owned_photo_read_gallery", { _brand: brand, _public_id: id })
+  const photos = db
+    .rpc("owned_photo_read_gallery", { _brand: brand, _public_id: id })
     .then(({ data, error }) => {
       if (error) throw new SiteUnavailable();
       return z.array(mediaSchema).parse(data ?? []);
@@ -196,14 +197,19 @@ export async function detail(
   const channel = siteChannel(brand);
   if (!z.string().uuid().safeParse(id).success) return null;
   const db = siteDb(signal);
-  const { data, error } = await db
-    .from(`${channel.namespace}_documents`)
-    .select("document")
-    .eq("public_id", id)
-    .maybeSingle();
+  // The gallery RPC independently checks the brand and publication. Neither
+  // media latency nor a missing derivative should turn an eligible detail into a 404.
+  const [document, photos] = await Promise.all([
+    db.from(`${channel.namespace}_documents`).select("document").eq("public_id", id).maybeSingle(),
+    gallery(id, brand, signal).catch((error) => {
+      if (signal?.aborted) throw error;
+      return null;
+    }),
+  ]);
+  const { data, error } = document;
   if (error) throw new SiteUnavailable();
   if (!data) return null;
-  const media = await gallery(id, brand, signal);
+  const media = photos ?? [];
   const item = publicProjection(publicPropertySchema.parse(data.document), brand);
   // Content is rendered as text, never trusted HTML. It was approved against its current hash.
   return {
@@ -213,6 +219,7 @@ export async function detail(
     cover: media[0] ?? null,
     photoCount: media.length,
     images: media,
+    ...(!photos ? { galleryUnavailable: true } : {}),
   };
 }
 export async function videos(id: string, brand: SiteBrand = "cordial", signal?: AbortSignal) {

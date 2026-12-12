@@ -1,7 +1,8 @@
 import type { PublicProperty } from "./contract";
 import type { SiteBrand } from "./brand";
 import { propertyPath } from "./presentation";
-import type { SlugInput } from "./property-slug";
+import { parsePropertyParam, type SlugInput } from "./property-slug";
+import { SITE_PUBLIC_HOSTS } from "./domains";
 import { rewritePublicInput, rewritePublicOutput } from "./routing";
 
 /** One-based URL fragment; it changes presentation only and never the canonical identity. */
@@ -27,9 +28,11 @@ export function searchReturnPath(input: string | null, brand: SiteBrand = "cordi
 }
 export function searchNavigationContext(destination: string, source: string, brand: SiteBrand) {
   const base = brand === "cordial" ? "/site" : "/site-morar";
-  const match = new RegExp(`^${base}/imovel/([a-f0-9-]{36})$`, "i").exec(destination);
-  return match && searchReturnPath(source, brand) === source
-    ? { brand, propertyId: match[1], path: source }
+  const prefix = `${base}/imovel/`;
+  const param = destination.startsWith(prefix) ? destination.slice(prefix.length) : "";
+  const propertyId = /^[a-z0-9-]+$/i.test(param) && parsePropertyParam(param);
+  return propertyId && searchReturnPath(source, brand) === source
+    ? { brand, propertyId, path: source }
     : undefined;
 }
 export function readSearchOriginContext(propertyId: string, brand: SiteBrand = "cordial") {
@@ -98,7 +101,13 @@ export function publicSiteUrl(path: string, origin: string, brand: SiteBrand = "
     const base = new URL(origin);
     if (!["https:", "http:"].includes(base.protocol) || base.username || base.password) return path;
     const url = new URL(path, base.origin);
-    return (rewritePublicOutput(url, undefined, brand) ?? url).href;
+    return (
+      rewritePublicOutput(
+        url,
+        url.host === SITE_PUBLIC_HOSTS[brand] ? url.host : undefined,
+        brand,
+      ) ?? url
+    ).href;
   } catch {
     return path;
   }
@@ -111,10 +120,10 @@ export function whatsappNumber(input: string | undefined | null) {
   const number = digits.length === 10 || digits.length === 11 ? `55${digits}` : digits;
   return /^55\d{10,11}$/.test(number) ? number : null;
 }
-export function propertyWhatsapp(p: PublicProperty, central: string, url: string) {
+export function propertyWhatsapp(p: PublicProperty, central: string, url: string, visit = false) {
   const number = whatsappNumber(p.responsible?.whatsapp) ?? whatsappNumber(central);
   return number
-    ? `https://wa.me/${number}?text=${encodeURIComponent(`Olá! Tenho interesse no imóvel REF ${p.reference}. ${url}`)}`
+    ? `https://wa.me/${number}?text=${encodeURIComponent(`Olá! ${visit ? "Gostaria de solicitar uma visita ao" : "Tenho interesse no"} imóvel REF ${p.reference}. ${url}`)}`
     : null;
 }
 

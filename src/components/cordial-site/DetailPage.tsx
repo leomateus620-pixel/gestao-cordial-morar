@@ -1,3 +1,4 @@
+import { useHydrated } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
@@ -13,8 +14,15 @@ import {
   Share2,
   X,
 } from "lucide-react";
-import type { PublicDetail, PublicVideo, SiteCatalog } from "@/lib/cordial-site/contract";
 import {
+  searchParams,
+  type PublicDetail,
+  type PublicVideo,
+  type SiteCatalog,
+} from "@/lib/cordial-site/contract";
+
+import {
+  displayArea,
   areaLabels,
   areaLabel,
   locationLabel,
@@ -22,12 +30,13 @@ import {
   propertyPath,
   sitePath,
 } from "@/lib/cordial-site/presentation";
+import { ContactForm } from "./ContactForm";
 import { SiteLink } from "./SiteShell";
 import { getSiteBrand, type SiteBrand } from "@/lib/cordial-site/brand";
 import { WhatsAppIcon } from "./SocialIcons";
 import { useSite, useSiteBrand } from "@/lib/cordial-site/context";
 import { FavoriteButton, PropertyCard, PropertyImage } from "./PropertyCard";
-import { ContactForm } from "./ContactForm";
+
 import { loadCatalog, loadVideos } from "@/lib/cordial-site/data";
 import {
   photoIndexFromHash,
@@ -68,7 +77,9 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
   const [message, setMessage] = useState("");
   const [recommendations, setRecommendations] = useState<SiteCatalog | null>(null);
   const [returnTo, setReturnTo] = useState(sitePath("/buscar", brand));
-  const [contactOpen, setContactOpen] = useState(false);
+  const [contactOpen, setContactOpen] = useState<"visit" | "message" | null>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const belowGallery = useRef<HTMLDivElement>(null);
   const [videos, setVideos] = useState<PublicVideo[]>([]);
   const galleryTrigger = useRef<HTMLButtonElement | null>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
@@ -115,9 +126,26 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
           })
           .catch(() => {});
     };
-    refresh();
-    window.addEventListener(`${brand}:availability-refresh`, refresh);
+    // No recommendation or video metadata requests until the visitor approaches the content.
+    setRecommendations(null);
+    setVideos([]);
+    let observer: IntersectionObserver | undefined;
+    const start = () => {
+      observer?.disconnect();
+      refresh();
+      window.addEventListener(`${brand}:availability-refresh`, refresh);
+    };
+    if (belowGallery.current && typeof IntersectionObserver !== "undefined") {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) start();
+        },
+        { rootMargin: "180px" },
+      );
+      observer.observe(belowGallery.current);
+    } else start();
     return () => {
+      observer?.disconnect();
       abort?.abort();
       window.removeEventListener(`${brand}:availability-refresh`, refresh);
     };
@@ -141,6 +169,56 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
   }, [p.id, p.images.length, open, goTo]);
   const url = propertyUrl(p, canonicalOrigin ?? previewOrigin ?? "", brand);
   const whatsapp = showContact ? propertyWhatsapp(p, settings.whatsapp, url) : null;
+  const rent = p.operation === "aluguel";
+  const area = visibility?.dimensions !== false ? displayArea(p) : null;
+  const hydrated = useHydrated();
+  const canSubmit = Boolean(settings.privacy?.trim());
+  const visitWhatsapp = propertyWhatsapp(p, settings.whatsapp, url, true);
+  const visit = !showContact ? null : canSubmit ? (
+    <button
+      type="button"
+      className="cs-button"
+      aria-haspopup="dialog"
+      disabled={!hydrated}
+      aria-busy={!hydrated}
+      onClick={(event) => {
+        returnFocus.current = event.currentTarget;
+        setContactOpen("visit");
+      }}
+    >
+      Solicitar visita <ArrowRight size={17} />
+    </button>
+  ) : visitWhatsapp ? (
+    <a
+      className="cs-button"
+      href={visitWhatsapp}
+      target="_blank"
+      rel="noopener noreferrer"
+      {...audienceContactLink(brand, "whatsapp_click", "detail", p.id)}
+    >
+      Solicitar visita <WhatsAppIcon width={18} height={18} />
+      <span className="cs-sr-only"> pelo WhatsApp</span>
+    </a>
+  ) : null;
+  const contactLink = whatsapp && (
+    <a
+      className="cs-context-wa"
+      href={whatsapp}
+      target="_blank"
+      rel="noopener noreferrer"
+      {...audienceContactLink(brand, "whatsapp_click", "detail", p.id, () => {
+        if (brand === "cordial")
+          trackSiteEvent("whatsapp_click", {
+            propertyId: p.id,
+            reference: p.reference,
+            source: "detail",
+          });
+      })}
+    >
+      <WhatsAppIcon width={19} height={19} />
+      Conversar no WhatsApp
+    </a>
+  );
   return (
     <>
       <div className="cs-container cs-detail-page">
@@ -157,7 +235,6 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
             to={returnTo}
             onClick={(event) => {
               if (
-                brand === "cordial" &&
                 readSearchOriginContext(p.id, brand) &&
                 event.button === 0 &&
                 !event.ctrlKey &&
@@ -234,91 +311,110 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
             )}
           </div>
         )}
-        {brand === "cordial" && (
-          <div className="cs-detail-essentials">
-            <div>
+        <div className="cs-listing-lead">
+          <div className="cs-listing-summary">
+            <div className="cs-listing-title">
               <p className="cs-eyebrow">
-                {p.operation === "venda" ? "À venda" : "Para alugar"} · REF {p.reference}
+                {rent ? "Para alugar" : "À venda"} · Ref. {p.reference}
               </p>
               <h1>
-                {p.type ?? "Imóvel"}
-                {p.district ? ` em ${p.district}` : ""}
+                {p.type || "Imóvel"}
+                {p.district ? " em " + p.district : ""}
               </h1>
               <p>{locationLabel({ ...p, district: null })}</p>
-            </div>
-            <div>
-              <strong>{priceLabel(p)}</strong>
-              {whatsapp ? (
-                <a
-                  className="cs-button"
-                  href={whatsapp}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  {...audienceContactLink(brand, "whatsapp_click", "detail", p.id, () =>
-                    trackSiteEvent("whatsapp_click", {
-                      propertyId: p.id,
-                      reference: p.reference,
-                      source: "detail_top",
-                    }),
-                  )}
-                >
-                  <WhatsAppIcon width={18} height={18} /> Conversar
-                </a>
-              ) : (
-                showContact && <a className="cs-button cs-button-light" href="#fale-sobre-imovel">
-                  Ver atendimento
-                </a>
+              {brand === "morar" && p.address && <p>{p.address}</p>}
+              {visibility?.dimensions !== false && (
+                <p className="cs-summary-facts">
+                  {[
+                    area && area.text + " · " + area.label,
+                    p.bedrooms && p.bedrooms + " dorm.",
+                    p.bathrooms && p.bathrooms + " banh.",
+                    p.parking && p.parking + (p.parking === 1 ? " vaga" : " vagas"),
+                  ]
+                    .filter(Boolean)
+                    .join("  ·  ")}
+                </p>
               )}
             </div>
+            <div className="cs-listing-finance">
+              {rent && <h2>Quanto custa morar aqui?</h2>}
+              <strong className="cs-amount">{priceLabel(p)}</strong>
+              {rent ? (
+                <p>Consulte os demais custos</p>
+              ) : (
+                brand === "cordial" && (
+                  <SiteLink className="cs-text-link" to={sitePath("/financiamento", brand)}>
+                    Entender o financiamento <ArrowRight size={16} />
+                  </SiteLink>
+                )
+              )}
+            </div>
+            {showContact && (
+              <div className="cs-listing-actions">
+                {visit}
+                {contactLink}
+                {!canSubmit && visit && (
+                  <small>Peça pelo WhatsApp. A equipe combina o horário contigo.</small>
+                )}
+              </div>
+            )}
           </div>
-        )}
-        <div className="cs-gallery">
-          {p.images.length ? (
-            Array.from({ length: Math.min(p.images.length, 3) }, (_, tile) => {
-              // Keep the approved array order; an explicit #foto-N starts this window at N.
-              const i = brand === "cordial" ? (previewIndex + tile) % p.images.length : tile;
-              const m = p.images[i];
-              return (
-                <button
-                  key={m.id}
-                  className={`cs-gallery-tile cs-gallery-tile-${tile}`}
-                  onClick={(e) => {
-                    galleryTrigger.current = e.currentTarget;
-                    selectImmediately(i);
-                    setOpen(true);
-                    measureAudienceAction(brand, {
-                      kind: "gallery_open",
-                      propertyId: p.id,
-                      placement: "detail",
-                    });
-                    if (brand === "cordial")
-                      trackSiteEvent("gallery_open", {
+          <div className="cs-gallery">
+            {p.images.length ? (
+              Array.from({ length: Math.min(p.images.length, 3) }, (_, tile) => {
+                // Keep the approved array order; an explicit #foto-N starts this window at N.
+                const i = (previewIndex + tile) % p.images.length;
+                const m = p.images[i];
+                return (
+                  <button
+                    key={m.id}
+                    disabled={!hydrated}
+                    className={`cs-gallery-tile cs-gallery-tile-${tile}`}
+                    onClick={(e) => {
+                      galleryTrigger.current = e.currentTarget;
+                      selectImmediately(i);
+                      setOpen(true);
+                      measureAudienceAction(brand, {
+                        kind: "gallery_open",
                         propertyId: p.id,
-                        reference: p.reference,
-                        source: "detail",
+                        placement: "detail",
                       });
-                  }}
-                  aria-label={`Ampliar foto ${i + 1} de ${p.images.length}`}
-                >
-                  <PropertyImage
-                    media={m}
-                    alt={`Foto ${i + 1} do imóvel ${p.reference}`}
-                    size={tile === 0 ? "full" : "card"}
-                    sizes={detailPhotoSizes(tile, p.images.length, brand)}
-                    priority={tile === 0}
-                  />
-                  {tile === 0 && (
-                    <span className="cs-gallery-count">
-                      <Expand size={16} />
-                      Ver {p.images.length} fotos
-                    </span>
-                  )}
-                </button>
-              );
-            })
-          ) : (
-            <PropertyImage media={null} alt="" />
-          )}
+                      if (brand === "cordial")
+                        trackSiteEvent("gallery_open", {
+                          propertyId: p.id,
+                          reference: p.reference,
+                          source: "detail",
+                        });
+                    }}
+                    aria-label={`Ampliar foto ${i + 1} de ${p.images.length}`}
+                  >
+                    <PropertyImage
+                      media={m}
+                      alt={`Foto ${i + 1} do imóvel ${p.reference}`}
+                      size={tile === 0 ? "full" : "card"}
+                      sizes={detailPhotoSizes(tile, p.images.length, brand)}
+                      priority={tile === 0}
+                    />
+                    {tile === 0 && (
+                      <span className="cs-gallery-count">
+                        <Expand size={16} />
+                        Ver {p.images.length} fotos
+                      </span>
+                    )}
+                  </button>
+                );
+              })
+            ) : p.galleryUnavailable ? (
+              <div className="cs-photo-fallback" role="status">
+                Fotos temporariamente indisponíveis
+                <a className="cs-text-link" href="">
+                  Tentar novamente
+                </a>
+              </div>
+            ) : (
+              <PropertyImage media={null} alt="" />
+            )}
+          </div>
         </div>
         <Dialog.Root open={open} onOpenChange={setOpen}>
           <Dialog.Portal>
@@ -419,211 +515,223 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>
-        <div className={`cs-detail-layout${showContact ? "" : " is-without-contact"}`}>
+        <div
+          ref={belowGallery}
+          className={`cs-detail-layout${showContact ? "" : " is-without-contact"}`}
+        >
           <div>
-            <div
-              className={`cs-detail-title ${brand === "cordial" ? "cs-detail-secondary-title" : ""}`}
-            >
-              <p className="cs-eyebrow">
-                {p.operation === "venda" ? "À venda" : "Para alugar"} · Referência {p.reference}
-              </p>
-              <h1>
-                {p.type ?? "Imóvel"}
-                {p.district ? ` em ${p.district}` : ""}
-              </h1>
-              <p className="cs-detail-location">
-                <MapPin size={18} />
-                {locationLabel(p) || "Localização sob consulta"}
-              </p>
-              {brand === "morar" && p.address && <p>{p.address}</p>}
-              <strong className="cs-detail-price">{priceLabel(p)}</strong>
-            </div>
-            {visibility?.dimensions !== false && <div className="cs-detail-attributes">
-              {[
-                [BedDouble, p.bedrooms, p.bedrooms === 1 ? "Dormitório" : "Dormitórios"],
-                [Bath, p.bathrooms, p.bathrooms === 1 ? "Banheiro" : "Banheiros"],
-                [BedDouble, p.suites, p.suites === 1 ? "Suíte" : "Suítes"],
-                [CarFront, p.parking, p.parking === 1 ? "Vaga" : "Vagas"],
-              ].map(([Icon, value, label]) => {
-                const I = Icon as typeof Bath;
-                return value != null && (brand === "morar" || Number(value) > 0) ? (
-                  <div key={String(label)}>
-                    <I size={26} strokeWidth={1.4} />
-                    <strong>{String(value)}</strong>
-                    <span>{String(label)}</span>
-                  </div>
-                ) : null;
-              })}
-            </div>}
-            {visibility?.dimensions !== false && Object.values(p.areas).some((v) => v != null) && (
-              <section className="cs-detail-section">
-                <h2>Espaço para seus planos.</h2>
-                <dl className="cs-area-grid">
-                  {Object.entries(p.areas)
-                    .filter(([, v]) => v != null)
-                    .map(([k, v]) => (
-                      <div key={k}>
-                        <dt>{areaLabels[k as keyof typeof areaLabels]}</dt>
-                        <dd>{areaLabel(v!)}</dd>
-                      </div>
-                    ))}
-                </dl>
-              </section>
+            {visibility?.dimensions !== false && (
+              <div className="cs-detail-attributes">
+                {[
+                  [BedDouble, p.bedrooms, p.bedrooms === 1 ? "Dormitório" : "Dormitórios"],
+                  [Bath, p.bathrooms, p.bathrooms === 1 ? "Banheiro" : "Banheiros"],
+                  [BedDouble, p.suites, p.suites === 1 ? "Suíte" : "Suítes"],
+                  [CarFront, p.parking, p.parking === 1 ? "Vaga" : "Vagas"],
+                ].map(([Icon, value, label]) => {
+                  const I = Icon as typeof Bath;
+                  return value != null && (brand === "morar" || Number(value) > 0) ? (
+                    <div key={String(label)}>
+                      <I size={26} strokeWidth={1.4} />
+                      <strong>{String(value)}</strong>
+                      <span>{String(label)}</span>
+                    </div>
+                  ) : null;
+                })}
+              </div>
             )}
+            {visibility?.dimensions !== false &&
+              Object.values(p.areas).some((v) => v != null && v > 0) && (
+                <section className="cs-detail-section">
+                  <h2>Áreas do imóvel</h2>
+                  <dl className="cs-area-grid">
+                    {Object.entries(p.areas)
+                      .filter(([, v]) => v != null && v > 0)
+                      .map(([k, v]) => (
+                        <div key={k}>
+                          <dt>{areaLabels[k as keyof typeof areaLabels]}</dt>
+                          <dd>{areaLabel(v!)}</dd>
+                        </div>
+                      ))}
+                  </dl>
+                </section>
+              )}
             {brand === "cordial" &&
               videos.map((video) => <PropertyVideo key={video.id} video={video} />)}
             <PropertyTour key={p.id} publicId={p.id} available={p.hasTour} />
-            {visibility?.description !== false && <section className="cs-detail-section">
-              <p className="cs-eyebrow">Conheça os detalhes</p>
-              <h2>Um pouco mais sobre este imóvel.</h2>
-              <div className="cs-prose">
-                {(
-                  p.description ||
-                  "A descrição deste imóvel ainda não foi disponibilizada. Nossa equipe pode ajudar com mais informações."
-                )
-                  .split(/\n\s*\n|\n/)
-                  .filter(Boolean)
-                  .map((paragraph, i) => (
-                    <p key={i}>{paragraph}</p>
-                  ))}
-              </div>
-            </section>}
-            {visibility?.features !== false && (p.features.length > 0 ||
-              p.furnished != null ||
-              p.financing != null ||
-              p.exchange != null) && (
+            {visibility?.description !== false && (
               <section className="cs-detail-section">
-                <h2>Características</h2>
-                <ul className="cs-features">
-                  {[
-                    ...p.features,
-                    ...(p.furnished === true ? ["Mobiliado"] : []),
-                    ...(p.financing === true ? ["Aceita financiamento"] : []),
-                    ...(p.exchange === true ? ["Aceita permuta"] : []),
-                  ].map((f, i) => (
-                    <li key={`${f}-${i}`}>
-                      <Check size={17} />
-                      {f}
-                    </li>
-                  ))}
-                </ul>
-                {p.stage && <p>Estágio: {p.stage}</p>}
+                <p className="cs-eyebrow">Conheça os detalhes</p>
+                <h2>Sobre o imóvel</h2>
+                <div className="cs-prose">
+                  {(
+                    p.description ||
+                    "A descrição deste imóvel ainda não foi disponibilizada. Nossa equipe pode ajudar com mais informações."
+                  )
+                    .split(/\n\s*\n|\n/)
+                    .filter(Boolean)
+                    .map((paragraph, i) => (
+                      <p key={i}>{paragraph}</p>
+                    ))}
+                </div>
+              </section>
+            )}
+            {visibility?.features !== false &&
+              (p.features.length > 0 ||
+                p.furnished === true ||
+                (!rent && p.financing === true) ||
+                p.exchange === true ||
+                !!p.stage) && (
+                <section className="cs-detail-section">
+                  <h2>Características</h2>
+                  <ul className="cs-features">
+                    {[
+                      ...p.features,
+                      ...(p.furnished === true ? ["Mobiliado"] : []),
+                      ...(!rent && p.financing === true ? ["Aceita financiamento"] : []),
+                      ...(p.exchange === true ? ["Aceita permuta"] : []),
+                    ].map((f, i) => (
+                      <li key={`${f}-${i}`}>
+                        <Check size={17} />
+                        {f}
+                      </li>
+                    ))}
+                  </ul>
+                  {p.stage && <p>Estágio: {p.stage}</p>}
+                </section>
+              )}
+            {p.city && p.district && (
+              <section className="cs-detail-section cs-local">
+                <p className="cs-eyebrow">{p.city}</p>
+                <h2>{p.district}</h2>
+                <SiteLink
+                  className="cs-text-link"
+                  to={sitePath(
+                    "/buscar?" +
+                      searchParams({ cidade: p.city, bairro: p.district, finalidade: p.operation }),
+                    brand,
+                  )}
+                >
+                  Ver imóveis {rent ? "para alugar" : "à venda"} nesta região{" "}
+                  <ArrowRight size={18} />
+                </SiteLink>
+                <SiteLink className="cs-text-link" to={sitePath("/bairros", brand)}>
+                  Explorar outros bairros
+                </SiteLink>
               </section>
             )}
           </div>
-          {showContact && <aside id="fale-sobre-imovel" className="cs-detail-contact">
-            <div className="cs-contact-panel">
-              <p className="cs-eyebrow">Gostou deste lugar?</p>
-              <h2>{p.responsible?.name ?? `Equipe ${config.shortName}`}</h2>
-              {brand === "cordial" && p.responsible?.photoUrl && (
-                <img
-                  className="cs-responsible-photo"
-                  src={p.responsible.photoUrl}
-                  alt={p.responsible.name}
-                  width={64}
-                  height={64}
-                  loading="lazy"
-                  referrerPolicy="no-referrer"
-                />
-              )}
-              {p.responsible?.role && <p>{p.responsible.role}</p>}
-              <p>Peça mais informações ou manifeste seu interesse em uma visita.</p>
-              {whatsapp && (
-                <a
-                  className="cs-button"
-                  href={whatsapp}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  {...audienceContactLink(brand, "whatsapp_click", "detail", p.id, () =>
-                    trackSiteEvent("whatsapp_click", {
-                      propertyId: p.id,
-                      reference: p.reference,
-                      source: "detail_contact",
-                    }),
-                  )}
-                >
-                  <WhatsAppIcon width={20} height={20} />
-                  Conversar pelo WhatsApp
-                </a>
-              )}
-              {!whatsapp && (
-                <p className="cs-channel-status">
-                  O canal comercial deste imóvel ainda não foi publicado.
+          {showContact && (
+            <aside id="fale-sobre-imovel" className="cs-detail-contact">
+              <div className="cs-contact-panel">
+                <p className="cs-eyebrow">Gostou deste lugar?</p>
+                <h2>{p.responsible?.name ?? `Equipe ${config.shortName}`}</h2>
+                {p.responsible?.photoUrl && (
+                  <img
+                    className="cs-responsible-photo"
+                    src={p.responsible.photoUrl}
+                    alt={p.responsible.name}
+                    width={64}
+                    height={64}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                  />
+                )}
+                {p.responsible?.role && <p>{p.responsible.role}</p>}
+                <p>
+                  Informe a referência {p.reference} para conversar sobre{" "}
+                  {rent ? "o aluguel e os encargos" : "a compra"} ou combinar uma visita.
                 </p>
-              )}
-              {brand === "morar" ? (
-                <ContactForm kind="interesse" property={p} />
-              ) : (
-                <>
-                  <Dialog.Root open={contactOpen} onOpenChange={setContactOpen}>
-                    <Dialog.Trigger className="cs-button cs-button-light">
-                      Prefiro enviar uma mensagem
-                    </Dialog.Trigger>
-                    <Dialog.Portal>
-                      <Dialog.Overlay className={`${config.themeClass} cs-dialog-overlay`} />
-                      <Dialog.Content
-                        className={`${config.themeClass} cs-drawer cs-contact-drawer`}
-                      >
-                        <Dialog.Title>Mensagem sobre REF {p.reference}</Dialog.Title>
-                        <Dialog.Description>
-                          Recebida pela equipe para triagem e distribuição. Uma solicitação de
-                          visita ainda precisa de confirmação.
-                        </Dialog.Description>
-                        <Dialog.Close
-                          className="cs-icon-button cs-dialog-close"
-                          aria-label="Fechar formulário"
-                        >
-                          <X />
-                        </Dialog.Close>
-                        <ContactForm kind="interesse" property={p} />
-                      </Dialog.Content>
-                    </Dialog.Portal>
-                  </Dialog.Root>
-                </>
-              )}
-            </div>
-          </aside>}
-        </div>
-        {recommendations && recommendations.items.filter((x) => x.id !== p.id).length > 0 && (
-          <section className="cs-section">
-            <div className="cs-section-heading">
-              <div>
-                <p className="cs-eyebrow">Continue explorando</p>
-                <h2>Outros imóveis para conhecer.</h2>
-                <p>Mesma finalidade, cidade e tipo, quando informados.</p>
+                {settings.creci && <p>{settings.creci}</p>}
+                {settings.address && (
+                  <p>
+                    Escritório da {config.shortName} · {settings.address}
+                  </p>
+                )}
+                {settings.hours && <p>{settings.hours}</p>}
+                {contactLink}
+                {canSubmit && (
+                  <button
+                    className="cs-button cs-button-light"
+                    onClick={(event) => {
+                      returnFocus.current = event.currentTarget;
+                      setContactOpen("message");
+                    }}
+                  >
+                    Enviar uma mensagem
+                  </button>
+                )}
+                <SiteLink className="cs-text-link" to={sitePath("/contato", brand)}>
+                  Atendimento da {config.shortName} <ArrowRight size={16} />
+                </SiteLink>
               </div>
-            </div>
-            <div className="cs-property-grid">
-              {recommendations.items
-                .filter((x) => x.id !== p.id)
-                .slice(0, 3)
-                .map((x) => (
-                  <PropertyCard key={x.id} property={x} placement="recommendations" />
-                ))}
-            </div>
-          </section>
-        )}
+            </aside>
+          )}
+        </div>
+        {recommendations &&
+          recommendations.items.filter((x) => x.id !== p.id && x.operation === p.operation).length >
+            0 && (
+            <section className="cs-section">
+              <div className="cs-section-heading">
+                <div>
+                  <p className="cs-eyebrow">Continue explorando</p>
+                  <h2>Outros imóveis para conhecer.</h2>
+                  <p>Mesma finalidade, cidade e tipo, quando informados.</p>
+                </div>
+              </div>
+              <div className="cs-property-grid">
+                {recommendations.items
+                  .filter((x) => x.id !== p.id && x.operation === p.operation)
+                  .slice(0, 3)
+                  .map((x) => (
+                    <PropertyCard key={x.id} property={x} placement="recommendations" />
+                  ))}
+              </div>
+            </section>
+          )}
       </div>
-      {showContact && <div className="cs-mobile-contact">
-        <strong>{priceLabel(p)}</strong>
-        <a
-          className="cs-button"
-          href={whatsapp ?? "#fale-sobre-imovel"}
-          target={whatsapp ? "_blank" : undefined}
-          rel={whatsapp ? "noopener noreferrer" : undefined}
-          {...(whatsapp
-            ? audienceContactLink(brand, "whatsapp_click", "detail", p.id, () =>
-                trackSiteEvent("whatsapp_click", {
-                  propertyId: p.id,
-                  reference: p.reference,
-                  source: "detail_mobile",
-                }),
-              )
-            : {})}
+      {visit && (
+        <div className="cs-mobile-contact">
+          <strong>{priceLabel(p)}</strong>
+          {visit}
+        </div>
+      )}
+      {showContact && canSubmit && (
+        <Dialog.Root
+          open={!!contactOpen}
+          onOpenChange={(open) => {
+            if (!open) setContactOpen(null);
+          }}
         >
-          {whatsapp ? "WhatsApp" : "Atendimento"} <ArrowRight size={18} />
-        </a>
-      </div>}
+          <Dialog.Portal>
+            <Dialog.Overlay className={`${config.themeClass} cs-dialog-overlay`} />
+            <Dialog.Content
+              className={`${config.themeClass} cs-drawer cs-contact-drawer`}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                returnFocus.current?.focus();
+              }}
+            >
+              <Dialog.Title>
+                {contactOpen === "visit" ? "Solicitar visita" : "Enviar mensagem"}
+              </Dialog.Title>
+              <Dialog.Description>
+                {config.shortName} · Ref. {p.reference} · {rent ? "Aluguel" : "Venda"}
+                <br />
+                {contactOpen === "visit"
+                  ? "Indique sua preferência. O horário será combinado pela equipe."
+                  : "A equipe vai entrar em contato contigo."}
+              </Dialog.Description>
+              <Dialog.Close
+                className="cs-icon-button cs-dialog-close"
+                aria-label="Fechar formulário"
+              >
+                <X />
+              </Dialog.Close>
+              <ContactForm kind="interesse" property={p} visit={contactOpen === "visit"} />
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+      )}
     </>
   );
 }

@@ -1,6 +1,6 @@
 import { getSiteBrand, type SiteBrand } from "../cordial-site/brand";
 import { SITE_PUBLIC_HOSTS } from "../cordial-site/domains";
-import { AUDIENCE_MAX_BATCH_EVENTS } from "./limits";
+import { AUDIENCE_MAX_BATCH_BYTES, AUDIENCE_MAX_BATCH_EVENTS } from "./limits";
 import {
   type AudienceAction,
   type AudienceBatch,
@@ -92,7 +92,17 @@ export function measureAudienceAction(brand: SiteBrand, action: AudienceAction) 
 export function audienceContactLink(
   brand: SiteBrand,
   kind: "phone_click" | "email_click" | "whatsapp_click",
-  placement: "contact" | "footer" | "header" | "floating" | "detail" | "quick_view",
+  placement:
+    | "contact"
+    | "footer"
+    | "header"
+    | "floating"
+    | "detail"
+    | "quick_view"
+    | "card"
+    | "recommendations"
+    | "hero"
+    | "home",
   propertyId?: string,
   afterClick?: () => void,
 ) {
@@ -201,8 +211,22 @@ function createAudience(brand: SiteBrand, config: AudienceConfig, onDisabled: ()
         break;
       events.push(entry.event);
     }
+    const batch: AudienceBatch = {
+      v: 1,
+      visitorId: first.visitorId,
+      sessionId: first.sessionId,
+      events,
+    };
+    // A signed receipt and the normalized acquisition fields are larger than a page view.
+    // Preserve event IDs and order across retries, including the last keepalive flush.
+    const encoder = new TextEncoder();
+    while (
+      events.length > 1 &&
+      encoder.encode(JSON.stringify(batch)).byteLength > AUDIENCE_MAX_BATCH_BYTES
+    )
+      events.pop();
     queue.splice(0, events.length);
-    return { v: 1, visitorId: first.visitorId, sessionId: first.sessionId, events };
+    return batch;
   }
 
   function retireSession(sessionId: string) {

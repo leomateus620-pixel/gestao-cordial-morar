@@ -124,11 +124,13 @@ function MoneyInput({
 export function CatalogSearchForm({
   initial = defaultSearch,
   compact = false,
+  home = false,
   onApplied,
   brand,
 }: {
   initial?: Partial<SiteSearch>;
   compact?: boolean;
+  home?: boolean;
   onApplied?: () => void;
   brand: SiteBrand;
 }) {
@@ -139,11 +141,29 @@ export function CatalogSearchForm({
   const [values, setValues] = useState<SearchValues>(() => searchDraft(initial));
   const [budgetOpen, setBudgetOpen] = useState(false);
   useEffect(() => {
-    if (!compact) return;
+    if (
+      !compact ||
+      (home &&
+        (initial.cidade ||
+          initial.referencia ||
+          initial.tipo ||
+          initial.precoMax ||
+          initial.finalidade !== (brand === "morar" ? "aluguel" : "venda")))
+    )
+      return;
     const saved = window.history.state?.homeSearch;
     const restored = saved?.brand === brand && searchSchema.safeParse(saved.search);
     if (restored && restored.success) setValues(searchDraft(restored.data));
-  }, [compact, brand]);
+  }, [
+    compact,
+    brand,
+    home,
+    initial.cidade,
+    initial.finalidade,
+    initial.precoMax,
+    initial.referencia,
+    initial.tipo,
+  ]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [locationPending, setLocationPending] = useState(false);
   const [locationReset, setLocationReset] = useState(0);
@@ -198,15 +218,22 @@ export function CatalogSearchForm({
       return next;
     });
   };
+  const rooms = ["dormitorios", "banheiros", "vagas", "contagem"];
+  const dialogDraft = (input: SearchValues) =>
+    home
+      ? { ...advancedDraft(input), ...Object.fromEntries(rooms.map((k) => [k, input[k] ?? ""])) }
+      : advancedDraft(input);
+  const mergeDialog = (input: SearchValues) =>
+    home ? { ...input, ...dialogDraft(draft) } : mergeAdvanced(input, draft);
   const openAdvanced = (open: boolean) => {
     if (open) {
-      setDraft(advancedDraft(values));
+      setDraft(dialogDraft(values));
       setAdvancedErrors({});
     } else setDraft({});
     setAdvancedOpen(open);
   };
   const applyAdvanced = () => {
-    const result = searchSchema.safeParse(mergeAdvanced(values, draft));
+    const result = searchSchema.safeParse(mergeDialog(values));
     const issues = result.success
       ? []
       : result.error.issues.filter((issue) =>
@@ -217,11 +244,14 @@ export function CatalogSearchForm({
       return;
     }
     // Functional merge: the dialog never restores an older purpose/location/budget/count mode.
-    setValues((current) => mergeAdvanced(current, draft));
+    setValues((current) => mergeDialog(current));
     openAdvanced(false);
   };
 
-  const countMode = values.contagem === "exata" ? "exata" : "minima";
+  const roomValues = home ? draft : values;
+  const updateRoom = (key: string, value: string) =>
+    home ? setDraft((old) => ({ ...old, [key]: value })) : update(key, value);
+  const countMode = roomValues.contagem === "exata" ? "exata" : "minima";
   const roomOptions = (current: string) =>
     [
       ...new Set([
@@ -385,7 +415,52 @@ export function CatalogSearchForm({
       ),
     );
   };
-  const activeAdvanced = advancedCount(values);
+  const activeAdvanced =
+    advancedCount(values) + (home ? rooms.slice(0, 3).filter((k) => values[k]).length : 0);
+  const roomFields = (
+    <SearchGroup icon={BedDouble} title="Espaços">
+      <div className="ms-space-fields">
+        {roomSelect(
+          "dormitorios",
+          "Dormitórios",
+          roomValues.dormitorios ?? "",
+          (value) => updateRoom("dormitorios", value),
+          errors.dormitorios,
+        )}
+        {roomSelect(
+          "banheiros",
+          "Banheiros",
+          roomValues.banheiros ?? "",
+          (value) => updateRoom("banheiros", value),
+          errors.banheiros,
+        )}
+        {roomSelect(
+          "vagas",
+          "Vagas",
+          roomValues.vagas ?? "",
+          (value) => updateRoom("vagas", value),
+          errors.vagas,
+        )}
+      </div>
+      <label className={compact ? "hs-count-mode" : "ms-count-mode"}>
+        <span>Contagem</span>
+        <select
+          id={`${id}-contagem`}
+          aria-label="Modo de contagem dos espaços"
+          value={countMode}
+          onChange={(event) => updateRoom("contagem", event.target.value)}
+        >
+          <option value="minima">Pelo menos (+)</option>
+          <option value="exata">Quantidade exata</option>
+        </select>
+      </label>
+      <span id={`${id}-count-help`} className="cs-sr-only">
+        {countMode === "exata"
+          ? "Quantidade exata, incluindo suítes nos filtros avançados."
+          : "O sinal mais significa pelo menos a quantidade escolhida, incluindo suítes nos filtros avançados."}
+      </span>
+    </SearchGroup>
+  );
   return (
     <Sheet open={advancedOpen} onOpenChange={openAdvanced}>
       <form
@@ -417,7 +492,7 @@ export function CatalogSearchForm({
             if (invalid.precoMin || invalid.precoMax) setBudgetOpen(true);
             setErrors(invalid);
             if (Object.keys(advanced).length) {
-              setDraft(advancedDraft(values));
+              setDraft(dialogDraft(values));
               setAdvancedErrors(advanced);
               setAdvancedOpen(true);
             }
@@ -429,7 +504,8 @@ export function CatalogSearchForm({
               { ...window.history.state, homeSearch: { brand, search: result.data } },
               "",
             );
-          if (brand === "cordial") trackSiteEvent("search_applied", { source: "home" });
+          if (brand === "cordial")
+            trackSiteEvent("search_applied", { source: compact ? "home" : "results" });
           measureAudienceAction(brand, { kind: "search", placement: compact ? "home" : undefined });
           void navigate({
             to: `${config.basePath}/buscar`,
@@ -448,8 +524,20 @@ export function CatalogSearchForm({
           aria-label="Comprar ou alugar"
         >
           {[
-            ["venda", "Quero comprar"],
-            ["aluguel", "Quero alugar"],
+            ...(home
+              ? brand === "morar"
+                ? [
+                    ["aluguel", "Alugar"],
+                    ["venda", "Comprar"],
+                  ]
+                : [
+                    ["venda", "Comprar"],
+                    ["aluguel", "Alugar"],
+                  ]
+              : [
+                  ["venda", "Quero comprar"],
+                  ["aluguel", "Quero alugar"],
+                ]),
             ...(!compact ? [["", "Todas as opções"]] : []),
           ].map(([value, label]) => (
             <button
@@ -487,25 +575,6 @@ export function CatalogSearchForm({
           ))}
         </div>
         <div className={compact ? "hs-grid" : "ms-search-grid"}>
-          <SearchGroup icon={House} title="Tipo de imóvel">
-            <select
-              id={`${id}-tipo`}
-              name="tipo"
-              aria-label="Tipo de imóvel"
-              value={values.tipo ?? ""}
-              onChange={(event) => update("tipo", event.target.value)}
-            >
-              <option value="">Todos os tipos</option>
-              {values.tipo && !facets.types.some((type) => type.value === values.tipo) && (
-                <option value={values.tipo}>{values.tipo}</option>
-              )}
-              {allowedTypes(facets.types, values.finalidade, settings).map((type) => (
-                <option key={type.value} value={type.value}>
-                  {type.value}
-                </option>
-              ))}
-            </select>
-          </SearchGroup>
           <SearchGroup icon={MapPin} title="Localização">
             <CatalogLocationCombobox
               id={`${id}-localizacao`}
@@ -527,10 +596,33 @@ export function CatalogSearchForm({
               }}
             />
           </SearchGroup>
+          <SearchGroup icon={House} title="Tipo de imóvel">
+            <select
+              id={`${id}-tipo`}
+              name="tipo"
+              aria-label="Tipo de imóvel"
+              value={values.tipo ?? ""}
+              onChange={(event) => update("tipo", event.target.value)}
+            >
+              <option value="">Todos os tipos</option>
+              {values.tipo && !facets.types.some((type) => type.value === values.tipo) && (
+                <option value={values.tipo}>{values.tipo}</option>
+              )}
+              {allowedTypes(facets.types, values.finalidade, settings).map((type) => (
+                <option key={type.value} value={type.value}>
+                  {type.value}
+                </option>
+              ))}
+            </select>
+          </SearchGroup>
           {compact ? (
             <div className="hs-field">
               <span id={`${id}-budget-label`}>
-                Faixa de valor{values.finalidade === "aluguel" && " mensal"}
+                {values.finalidade === "aluguel"
+                  ? home
+                    ? "Aluguel por mês"
+                    : "Faixa de valor mensal"
+                  : "Faixa de valor"}
               </span>
               <Popover.Root open={budgetOpen} onOpenChange={setBudgetOpen}>
                 <Popover.Trigger
@@ -610,48 +702,7 @@ export function CatalogSearchForm({
               placeholder={compact ? "Ex.: 1234" : "Digite a referência"}
             />
           </label>
-          <SearchGroup icon={BedDouble} title="Espaços">
-            <div className="ms-space-fields">
-              {roomSelect(
-                "dormitorios",
-                "Dormitórios",
-                values.dormitorios ?? "",
-                (value) => update("dormitorios", value),
-                errors.dormitorios,
-              )}
-              {roomSelect(
-                "banheiros",
-                "Banheiros",
-                values.banheiros ?? "",
-                (value) => update("banheiros", value),
-                errors.banheiros,
-              )}
-              {roomSelect(
-                "vagas",
-                "Vagas",
-                values.vagas ?? "",
-                (value) => update("vagas", value),
-                errors.vagas,
-              )}
-            </div>
-            <label className={compact ? "hs-count-mode" : "ms-count-mode"}>
-              <span>Contagem</span>
-              <select
-                id={`${id}-contagem`}
-                aria-label="Modo de contagem dos espaços"
-                value={countMode}
-                onChange={(event) => update("contagem", event.target.value)}
-              >
-                <option value="minima">Pelo menos (+)</option>
-                <option value="exata">Quantidade exata</option>
-              </select>
-            </label>
-            <span id={`${id}-count-help`} className="cs-sr-only">
-              {countMode === "exata"
-                ? "Quantidade exata, incluindo suítes nos filtros avançados."
-                : "O sinal mais significa pelo menos a quantidade escolhida, incluindo suítes nos filtros avançados."}
-            </span>
-          </SearchGroup>
+          {!home && roomFields}
         </div>
         <div className={compact ? "hs-actions" : undefined}>
           <SheetTrigger asChild>
@@ -744,7 +795,7 @@ export function CatalogSearchForm({
                 (values.precoMin || values.precoMax) &&
                   budgetLabel + (values.finalidade === "aluguel" ? " / mês" : ""),
                 values.referencia && `Código ${values.referencia}`,
-                ...["dormitorios", "banheiros", "vagas"]
+                ...(home ? [] : ["dormitorios", "banheiros", "vagas"])
                   .filter((key) => values[key])
                   .map(
                     (key) =>
@@ -757,6 +808,7 @@ export function CatalogSearchForm({
                 ))}
             </ul>
           )}
+          {home && roomFields}
           <div className="ms-advanced-fields">{morarAdvancedFields.map(advancedField)}</div>
         </div>
         <div className="ms-drawer-footer">
@@ -764,7 +816,7 @@ export function CatalogSearchForm({
             type="button"
             className="cs-text-link"
             onClick={() => {
-              setDraft(advancedDraft(searchDraft()));
+              setDraft(dialogDraft(searchDraft()));
               setAdvancedErrors({});
             }}
           >

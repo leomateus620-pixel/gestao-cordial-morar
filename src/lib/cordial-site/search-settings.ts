@@ -32,8 +32,25 @@ export const siteOrderLabels: Record<SiteSearch["ordem"], string> = {
 };
 
 export function requestedSiteSearch(input: Record<string, unknown>) {
-  const parsed = searchSchema.parse(input);
-  return { ...parsed, ordem: input.ordem === undefined ? undefined : parsed.ordem };
+  // Native GET fallback before hydration. Split the two official labels only once.
+  const region = typeof input.regiao === "string" && input.regiao ? input.regiao.split("|") : null;
+  // TanStack decodes an unquoted numeric code in a native URL as a number.
+  // Keep string codes (including leading zeros) unchanged. Never round a code.
+  const parsed = searchSchema.parse({
+    ...input,
+    ...(region?.length === 2 ? { cidade: region[0], bairro: region[1] } : {}),
+    ...(typeof input.referencia === "number" &&
+    Number.isSafeInteger(input.referencia) &&
+    input.referencia >= 0
+      ? { referencia: String(input.referencia) }
+      : {}),
+  });
+  return {
+    ...parsed,
+    // TanStack otherwise carries this extra parameter into chip removal and pagination.
+    ...(input.regiao !== undefined && { regiao: undefined }),
+    ordem: input.ordem === undefined ? undefined : parsed.ordem,
+  };
 }
 
 export function preferredSiteOrder(order: SiteSearch["ordem"] | undefined, settings: SearchCfg) {
