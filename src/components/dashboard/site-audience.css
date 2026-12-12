@@ -13,9 +13,9 @@
   box-shadow: 0 18px 44px -38px color-mix(in oklch, var(--sa-mark), var(--foreground));
 }
 .site-audience[data-brand="morar"] {
-  --sa-accent: oklch(0.44 0.078 67);
-  --sa-mark: oklch(0.54 0.107 64);
-  --sa-soft: oklch(0.96 0.031 81);
+  --sa-accent: oklch(0.35 0.015 250);
+  --sa-mark: oklch(0.44 0.018 250);
+  --sa-soft: oklch(0.95 0.008 250);
 }
 .dark .site-audience {
   --sa-accent: oklch(0.82 0.085 198);
@@ -23,7 +23,7 @@
   --sa-soft: oklch(0.29 0.043 206);
 }
 .dark .site-audience[data-brand="morar"] {
-  --sa-accent: oklch(0.84 0.094 81);
+  --sa-accent: oklch(0.88 0.012 250);
   --sa-mark: oklch(0.76 0.106 75);
   --sa-soft: oklch(0.31 0.037 72);
 }
@@ -113,7 +113,7 @@
   white-space: normal;
 }
 .sa-brand-choice[data-choice="morar"] {
-  --sa-choice-edge: oklch(0.58 0.098 69);
+  --sa-choice-edge: oklch(0.45 0.017 250);
 }
 .sa-brand-choice:hover {
   border-color: var(--sa-mark);
@@ -232,38 +232,55 @@
   column-gap: 0.6rem;
 }
 .sa-static-brand {
-  padding: .45rem .65rem;
+  padding: 0.45rem 0.65rem;
   border-inline-start: 3px solid var(--sa-mark);
-  border-radius: .4rem;
+  border-radius: 0.4rem;
   color: var(--sa-accent);
   background: var(--sa-soft);
-  font-size: .8rem;
+  font-size: 0.8rem;
   font-weight: 750;
 }
 .sa-period {
   position: relative;
   min-height: 2.75rem;
   border: 1px solid var(--border);
-  border-radius: .65rem;
+  border-radius: 0.65rem;
   background: var(--card);
   color: var(--sa-accent);
 }
 .sa-period select {
   appearance: none;
-  padding: .65rem 1.6rem .65rem 1.8rem;
+  padding: 0.65rem 1.6rem 0.65rem 1.8rem;
   background: transparent;
   border-radius: inherit;
-  font-size: .78rem;
+  font-size: 0.78rem;
   font-weight: 700;
   cursor: pointer;
 }
-.sa-period select:focus-visible { outline: 2px solid var(--sa-mark); }
-.sa-period svg { position: absolute; pointer-events: none; }
-.sa-period svg:first-child { left: .55rem; }
-.sa-period svg:last-child { right: .45rem; }
-.sa-kpi[data-metric="sessions"] { border-inline-start: 3px solid var(--sa-mark); }
-.sa-kpi[data-metric="sessions"] > strong { color: var(--sa-accent); }
-@media (prefers-reduced-motion: reduce) { .sa-loading * { animation: none; } }
+.sa-period select:focus-visible {
+  outline: 2px solid var(--sa-mark);
+}
+.sa-period svg {
+  position: absolute;
+  pointer-events: none;
+}
+.sa-period svg:first-child {
+  left: 0.55rem;
+}
+.sa-period svg:last-child {
+  right: 0.45rem;
+}
+.sa-kpi[data-metric="sessions"] {
+  border-inline-start: 3px solid var(--sa-mark);
+}
+.sa-kpi[data-metric="sessions"] > strong {
+  color: var(--sa-accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sa-loading * {
+    animation: none;
+  }
+}
 .sa-range {
   gap: 0;
   flex: none;
@@ -503,10 +520,31 @@
   margin: 0 0 0.75rem;
 }
 .sa-sort {
+  display: flex;
   flex: none;
+  gap: 0.15rem;
+  padding: 0.15rem;
+  border: 1px solid var(--sa-line);
+  border-radius: 0.6rem;
 }
 .sa-sort button {
-  min-height: 1.72rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 2rem;
+  padding-inline: 0.5rem;
+  border-radius: 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.sa-sort svg {
+  width: 0.92rem;
+  height: 0.92rem;
+}
+.sa-sort button[aria-pressed="true"] {
+  color: var(--sa-accent);
+  background: var(--sa-soft);
+  box-shadow: inset 0 -2px var(--sa-mark);
 }
 .sa-properties {
   display: grid;
@@ -893,7 +931,7 @@
     padding-inline: 0.25rem;
   }
   .sa-sort button {
-    min-height: 2rem;
+    min-height: 2.75rem;
   }
 }
 
@@ -916,4 +954,48 @@
   .sa-loading-details {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.site-audience .sa-journey {
+  margin: 1rem 0 1.5rem;
+  border-block: 1px solid var(--sa-line);
+  padding: 1.25rem 0;
+}
+.sa-journey h3,
+.sa-journey h4 {
+  font-weight: 700;
+}
+.sa-journey h4 {
+  margin-top: 1rem;
+}
+.sa-journey p {
+  color: var(--muted-foreground);
+  font-size: 0.86rem;
+  line-height: 1.6;
+  margin: 0.3rem 0;
+}
+.sa-journey ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0;
+  list-style: none;
+  padding: 0;
+}
+.sa-journey li {
+  display: grid;
+  border-inline-start: 3px solid var(--sa-mark);
+  padding: 0.3rem 0.65rem;
+  font-size: 0.86rem;
+}
+.sa-journey li strong {
+  font-size: 1.5rem;
+  color: var(--sa-accent);
+  font-variant-numeric: tabular-nums;
+}
+.sa-refresh {
+  text-decoration: underline;
+  min-height: 44px;
+  color: var(--sa-accent);
+  cursor: pointer;
 }

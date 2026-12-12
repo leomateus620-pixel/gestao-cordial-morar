@@ -106,7 +106,13 @@ it("falha do chunk do painel preserva SiteShell, contato central, foco e busca c
   );
   fireEvent.click(screen.getByRole("button", { name: "Fechar conversa" }));
   await waitFor(() => expect(document.activeElement).toBe(launch));
-  expect(screen.getByRole("link", { name: "Conversar com a Cordial no WhatsApp" })).toBeTruthy();
+  // The home keeps contact in the footer and on listings so a floating button
+  // does not cover the search form when the bot is closed.
+  const footer = within(screen.getByRole("contentinfo"));
+  expect(footer.getByRole("link", { name: "WhatsApp da equipe" }).getAttribute("href")).toBe(
+    "https://wa.me/5555999999999",
+  );
+  expect(document.querySelector(".cs-whatsapp")).toBeNull();
   fireEvent.click(
     within(screen.getByRole("navigation", { name: "Navegação principal" })).getByRole("link", {
       name: "Comprar",

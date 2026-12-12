@@ -6,7 +6,7 @@ import {
   ScanEye,
   Waypoints,
 } from "lucide-react";
-import { useId } from "react";
+import { memo, useId } from "react";
 import {
   Area,
   AreaChart,
@@ -45,7 +45,7 @@ const orderName: Record<AudiencePropertyOrder, string> = {
   clicks: "Cliques no card",
 };
 
-export function AudienceTraffic({
+export const AudienceTraffic = memo(function AudienceTraffic({
   trend,
   period,
 }: {
@@ -128,7 +128,12 @@ export function AudienceTraffic({
                   strokeWidth={2}
                   fill={`url(#${gradientId})`}
                   isAnimationActive={false}
-                  dot={data.length === 1}
+                  dot={data.some(
+                    (point, i) =>
+                      point.views !== null &&
+                      data[i - 1]?.views == null &&
+                      data[i + 1]?.views == null,
+                  )}
                   activeDot={{ r: 4, fill: "currentColor", stroke: "var(--card)" }}
                 />
               </AreaChart>
@@ -160,7 +165,7 @@ export function AudienceTraffic({
       )}
     </article>
   );
-}
+});
 
 export function FeaturedProperty({
   property,
@@ -426,7 +431,63 @@ function formatDuration(value: number) {
   return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
 }
 
-export function NavigationBehavior({ data }: { data: AudienceBehavior }) {
+function Journey({ journey }: Pick<AudienceOverview, "journey">) {
+  const steps = [
+    ["entries", "Entrada"],
+    ["searches", "Busca aplicada"],
+    ["first", "Primeira ficha"],
+    ["second", "Outra ficha"],
+    ["contacts", "Contato"],
+  ] as const;
+  return (
+    <section className="sa-journey" aria-label="Jornada por sessão">
+      <h3>Da busca ao contato</h3>
+      {journey ? (
+        <>
+          <p>
+            Sessões que seguiram estas etapas em ordem. Recarregar ou reabrir o mesmo imóvel não
+            conta como outra ficha.
+          </p>
+          <ol>
+            {steps.map(([key, text]) => (
+              <li key={key}>
+                <strong>{n(journey[key])}</strong>
+                {text}
+              </li>
+            ))}
+          </ol>
+          <p>
+            Contato inclui clique de telefone, e-mail ou WhatsApp e formulário recebido após a
+            segunda ficha distinta.
+          </p>
+          <h4>Ações em todo o período</h4>
+          <p>
+            <b>{n(journey.whatsappClicks)}</b> cliques no WhatsApp · <b>{n(journey.forms)}</b>{" "}
+            formulários com gravação comprovada no CRM
+          </p>
+          <p>
+            Cliques não comprovam conversa. Só entram pedidos com coleta permitida e comprovante
+            recebido. Visitas confirmadas ainda não têm integração.
+          </p>
+        </>
+      ) : (
+        <p>
+          {journey === null
+            ? "Amostra insuficiente para mostrar a jornada."
+            : "Jornada indisponível para este relatório."}
+        </p>
+      )}
+    </section>
+  );
+}
+
+export function NavigationBehavior({
+  data,
+  journey,
+}: {
+  data: AudienceBehavior;
+  journey?: AudienceOverview["journey"];
+}) {
   return (
     <article className="sa-card sa-card-padded sa-navigation">
       <div className="sa-card-heading">
@@ -436,6 +497,7 @@ export function NavigationBehavior({ data }: { data: AudienceBehavior }) {
         </div>
         <Footprints className="sa-card-icon" aria-hidden="true" />
       </div>
+      <Journey journey={journey} />
       <div className="sa-behavior-grid">
         <div>
           <h4>Saídas rápidas</h4>

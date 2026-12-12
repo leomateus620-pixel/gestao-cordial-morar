@@ -1,58 +1,42 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Heart, Mail, MapPin, Phone, ArrowRight } from "lucide-react";
+import { useHydrated } from "@tanstack/react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUpRight, Mail, MapPin, Phone, ArrowRight } from "lucide-react";
 import {
   defaultSearch,
   searchParams,
-  type PublicDetail,
-  type PublicProperty,
   type SiteFacets,
   type SitePage,
   type SiteSearch,
 } from "@/lib/cordial-site/contract";
-import { loadDetail, loadFacets, loadSummaries } from "@/lib/cordial-site/data";
-import { foldSearchText, latestRequest, searchQueryKey } from "@/lib/cordial-site/search-state";
+import { loadFacets } from "@/lib/cordial-site/data";
+import { districtIndex } from "@/lib/cordial-site/district-index";
+import { latestRequest, searchQueryKey } from "@/lib/cordial-site/search-state";
 import { sitePath } from "@/lib/cordial-site/presentation";
 import { SiteLink } from "./SiteShell";
 import { getSiteBrand } from "@/lib/cordial-site/brand";
 import { WhatsAppIcon, InstagramIcon } from "./SocialIcons";
 import { useSite, useSiteBrand } from "@/lib/cordial-site/context";
+import { whatsappNumber } from "@/lib/cordial-site/experience";
 import { ContactForm } from "./ContactForm";
-import { PropertyCard } from "./PropertyCard";
-import { readFavorites } from "@/lib/cordial-site/favorites";
 import { audienceContactLink } from "@/lib/site-audience/client";
-export function PageIntro({
-  eyebrow,
-  title,
-  description,
-}: {
-  eyebrow: string;
-  title: string;
-  description?: string;
-}) {
-  return (
-    <div className="cs-page-intro">
-      <p className="cs-eyebrow">{eyebrow}</p>
-      <h1>{title}</h1>
-      {description && <p>{description}</p>}
-    </div>
-  );
-}
+import { PageIntro } from "./PageIntro";
+export { PageIntro } from "./PageIntro";
 export function ContactPage({ capture = false }: { capture?: boolean }) {
   const { settings } = useSite();
   const brand = useSiteBrand();
   const config = getSiteBrand(brand);
+  const number = whatsappNumber(settings.whatsapp);
+  const message = capture
+    ? "?text=" + encodeURIComponent(`Olá! Quero anunciar meu imóvel com a ${config.shortName}.`)
+    : "";
   return (
     <div className="cs-container cs-content-page">
       <PageIntro
         eyebrow={capture ? "Seu imóvel, novos caminhos" : "Estamos por perto"}
-        title={
-          capture
-            ? "Vamos encontrar o próximo capítulo do seu imóvel."
-            : "Uma boa conversa é o primeiro passo."
-        }
+        title={capture ? "Anuncie seu imóvel" : `Fale com a ${config.shortName}`}
         description={
           capture
-            ? `Conte um pouco sobre o imóvel que você quer vender ou alugar. A equipe ${config.shortName} entrará em contato para dar continuidade.`
+            ? `Conte um pouco sobre o imóvel que você quer vender ou alugar. A equipe ${config.shortName} vai conversar contigo sobre a avaliação e o material para divulgação.`
             : `Conte à ${config.shortName} o que você procura. Nossa equipe está por perto para ajudar.`
         }
       />
@@ -83,11 +67,12 @@ export function ContactPage({ capture = false }: { capture?: boolean }) {
               {settings.address}
             </p>
           )}
+          {settings.creci && <p>{settings.creci}</p>}
           {settings.hours && <p>{settings.hours}</p>}
-          {settings.whatsapp && (
+          {number && (
             <a
               className="cs-text-link"
-              href={`https://wa.me/${settings.whatsapp}`}
+              href={`https://wa.me/${number}${message}`}
               target="_blank"
               rel="noopener noreferrer"
               {...audienceContactLink(brand, "whatsapp_click", "contact")}
@@ -114,8 +99,24 @@ export function ContactPage({ capture = false }: { capture?: boolean }) {
           </div>
         </div>
         <div className="cs-contact-panel">
-          <h2>{capture ? "Apresente seu imóvel" : "Deixe sua mensagem"}</h2>
-          <ContactForm kind={capture ? "captacao" : "contato"} />
+          {settings.privacy?.trim() ? (
+            <>
+              <h2>{capture ? "Apresente seu imóvel" : "Deixe sua mensagem"}</h2>
+              <ContactForm kind={capture ? "captacao" : "contato"} />
+            </>
+          ) : (
+            <>
+              <h2>{capture ? "O que informar à equipe" : "Como podemos ajudar?"}</h2>
+              <p>
+                {capture
+                  ? "Informe o tipo de imóvel, a cidade e se quer vender ou alugar. A equipe vai orientar os próximos passos antes da publicação."
+                  : "Se tiver um imóvel em mente, informe o código do anúncio e o melhor turno para conversar."}
+              </p>
+              <p>
+                Formulário temporariamente indisponível. Use os canais de atendimento desta página.
+              </p>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -145,29 +146,48 @@ export function EditorialPage({ slug, content }: { slug: string; content: SitePa
       <div className="cs-editorial-layout">
         <article className="cs-prose">
           {body && slug === "privacidade"
-            ? body
-                .split(/\n{2,}/)
-                .map((block, i) => {
-                  const [first, ...rest] = block.trim().split("\n");
-                  const heading = first.startsWith("## ") ? first.slice(3).trim() : null;
-                  const text = (heading ? rest : [first, ...rest]).join("\n").trim();
-                  return (
-                    <section key={i}>
-                      {heading && <h2>{heading}</h2>}
-                      {text && <p style={{ whiteSpace: "pre-line" }}>{text}</p>}
-                    </section>
-                  );
-                })
-            : body || (
-            <>
-              <h2>Vamos conversar sobre isso?</h2>
-              <p>
-                {slug === "privacidade"
-                  ? "A política de privacidade está em preparação. O formulário de contato ficará indisponível até sua publicação."
-                  : "As informações desta página ainda não foram publicadas. Nossa equipe pode orientar você pelos canais disponíveis."}
-              </p>
-            </>
-          )}
+            ? body.split(/\n{2,}/).map((block, i) => {
+                const [first, ...rest] = block.trim().split("\n");
+                const heading = first.startsWith("## ") ? first.slice(3).trim() : null;
+                const text = (heading ? rest : [first, ...rest]).join("\n").trim();
+                return (
+                  <section key={i}>
+                    {heading && <h2>{heading}</h2>}
+                    {text && <p style={{ whiteSpace: "pre-line" }}>{text}</p>}
+                  </section>
+                );
+              })
+            : body ||
+              (brand === "cordial" && (slug === "financiamento" || slug === "correspondente") ? (
+                <>
+                  <h2>
+                    {slug === "financiamento"
+                      ? "Quanto cabe no seu planejamento?"
+                      : "Prepare a conversa com o correspondente"}
+                  </h2>
+                  <p>
+                    Separe a referência do imóvel, o valor disponível para a entrada e a parcela que
+                    cabe no seu orçamento. A equipe pode orientar você sobre a documentação e os
+                    próximos passos.
+                  </p>
+                  <p>
+                    Confirme as taxas, o prazo e as condições diretamente com a instituição
+                    financeira. O crédito depende da análise do banco.
+                  </p>
+                  <SiteLink className="cs-button" to={sitePath("/contato", brand)}>
+                    Pedir orientação <ArrowUpRight size={18} />
+                  </SiteLink>
+                </>
+              ) : (
+                <>
+                  <h2>Vamos conversar sobre isso?</h2>
+                  <p>
+                    {slug === "privacidade"
+                      ? "A política de privacidade está em preparação. O formulário de contato ficará indisponível até sua publicação."
+                      : "As informações desta página ainda não foram publicadas. Nossa equipe pode orientar você pelos canais disponíveis."}
+                  </p>
+                </>
+              ))}
           {slug === "privacidade" && (
             <section>
               <h2>Quais dados coletamos ao navegar</h2>
@@ -215,65 +235,8 @@ export function EditorialPage({ slug, content }: { slug: string; content: SitePa
 }
 export function DistrictsPage({ pages }: { pages: SitePage[] }) {
   const brand = useSiteBrand();
-  return brand === "cordial" ? (
-    <CordialDistrictsPage pages={pages} />
-  ) : (
-    <ExistingDistrictsPage pages={pages} />
-  );
-}
-function ExistingDistrictsPage({ pages }: { pages: SitePage[] }) {
-  const { facets } = useSite();
-  return (
-    <div className="cs-container cs-content-page">
-      <PageIntro
-        eyebrow="Perto do que importa"
-        title="Encontre o seu lugar na cidade."
-        description="Explore os bairros com imóveis publicados e escolha por onde começar."
-      />
-      <div className="cs-district-grid">
-        {facets.districts.map((d) => (
-          <SiteLink
-            className="cs-district-card"
-            key={`${d.city}-${d.value}`}
-            to={sitePath(`/buscar?${new URLSearchParams({ cidade: d.city, bairro: d.value })}`)}
-          >
-            <div>
-              <small>{d.city}</small>
-              <h2>{d.value}</h2>
-              <span>
-                {d.count} {d.count === 1 ? "imóvel" : "imóveis"}
-              </span>
-            </div>
-            <ArrowUpRight />
-          </SiteLink>
-        ))}
-      </div>
-      {facets.districts.length === 0 && (
-        <p className="cs-inline-state">
-          Ainda não há bairros com imóveis publicados para explorar.
-        </p>
-      )}
-      {pages.length > 0 && (
-        <section className="cs-section">
-          <h2>Conheça a região</h2>
-          {pages.map((p) => (
-            <SiteLink
-              className="cs-article-card"
-              key={p.slug}
-              to={sitePath(`/informacoes/${p.slug}`)}
-            >
-              <h3>{p.title}</h3>
-              <p>{p.summary}</p>
-              <ArrowUpRight />
-            </SiteLink>
-          ))}
-        </section>
-      )}
-    </div>
-  );
-}
-function CordialDistrictsPage({ pages }: { pages: SitePage[] }) {
-  const { facets } = useSite();
+  const { facets, available } = useSite();
+  const hydrated = useHydrated();
   const [text, setText] = useState("");
   const [city, setCity] = useState("");
   const [operation, setOperation] = useState<"" | "venda" | "aluguel">("");
@@ -304,7 +267,7 @@ function CordialDistrictsPage({ pages }: { pages: SitePage[] }) {
     const abort = new AbortController();
     setFailure(null);
     const requested = { ...defaultSearch, ...Object.fromEntries(JSON.parse(key)) };
-    void loadFacets(requested, abort.signal)
+    void loadFacets(requested, abort.signal, brand)
       .then((result) => {
         if (!abort.signal.aborted && requestTracker.current(sequence))
           setConfirmed({ key, facets: result, criteria: requested });
@@ -316,25 +279,29 @@ function CordialDistrictsPage({ pages }: { pages: SitePage[] }) {
       abort.abort();
       requestTracker.invalidate();
     };
-  }, [key, retry, facets]);
+  }, [key, retry, facets, brand]);
   const pending = key !== confirmed.key && failure !== key;
-  const districts = confirmed.facets.districts
-    .filter((district) =>
-      foldSearchText(`${district.value} ${district.city}`).includes(foldSearchText(text)),
-    )
-    .sort((a, b) =>
-      order === "quantidade"
-        ? b.count - a.count || a.value.localeCompare(b.value, "pt-BR")
-        : a.value.localeCompare(b.value, "pt-BR") || a.city.localeCompare(b.city, "pt-BR"),
-    );
+  const filterDistricts = useMemo(
+    () => districtIndex(confirmed.facets.districts, order),
+    [confirmed.facets.districts, order],
+  );
+  const districts = filterDistricts(text);
   return (
     <div className="cs-container cs-content-page cs-district-directory">
       <PageIntro
         eyebrow="Perto do que importa"
-        title="Bairros e loteamentos"
-        description="Escolha a região e encontre os imóveis públicos disponíveis. Os nomes seguem o cadastro, sem unir regiões diferentes."
+        title={brand === "morar" ? "Em que bairro você quer morar?" : "Bairros e loteamentos"}
+        description="Escolha a cidade e veja as opções de compra e aluguel em cada bairro ou loteamento."
       />
-      <div className="cs-directory-controls">
+      {!available && (
+        <p role="alert">
+          Não foi possível consultar os bairros.{" "}
+          <button className="cs-text-link" onClick={() => location.reload()}>
+            Tentar novamente
+          </button>
+        </p>
+      )}
+      <div className="cs-directory-controls" data-await-controls={!hydrated ? "" : undefined}>
         <label className="cs-field">
           <span>Buscar bairro ou loteamento</span>
           <input
@@ -408,7 +375,7 @@ function CordialDistrictsPage({ pages }: { pages: SitePage[] }) {
             )}
           >
             <div>
-              <small>{district.city} · Região cadastrada</small>
+              <small>{district.city}</small>
               <h2>{district.value}</h2>
               <span>
                 {district.count}{" "}
@@ -419,7 +386,7 @@ function CordialDistrictsPage({ pages }: { pages: SitePage[] }) {
           </SiteLink>
         ))}
       </div>
-      {!pending && districts.length === 0 && (
+      {available && !pending && districts.length === 0 && (
         <p className="cs-inline-state">
           Nenhuma região corresponde a este recorte. Ajuste a busca ou remova um filtro.
         </p>
@@ -483,202 +450,4 @@ export function NewsPage({ pages }: { pages: SitePage[] }) {
     </div>
   );
 }
-export function FavoritesPage() {
-  const brand = useSiteBrand();
-  return brand === "cordial" ? <CordialFavoritesPage /> : <ExistingFavoritesPage />;
-}
-function CordialFavoritesPage() {
-  const [items, setItems] = useState<PublicProperty[]>([]);
-  const [missing, setMissing] = useState(0);
-  const [pending, setPending] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const [retry, setRetry] = useState(0);
-  const [progress, setProgress] = useState({ read: 0, total: 0 });
-  useEffect(() => {
-    const requests = latestRequest();
-    let active: AbortController | null = null;
-    async function refresh() {
-      active?.abort();
-      const abort = new AbortController();
-      active = abort;
-      const request = requests.next();
-      const ids = readFavorites("cordial");
-      setPending(true);
-      setFailed(false);
-      setMissing(0);
-      setProgress({ read: 0, total: ids.length });
-      setItems((old) => old.filter((item) => ids.includes(item.id)));
-      const loaded: PublicProperty[] = [];
-      let missingCount = 0;
-      try {
-        for (let offset = 0; offset < ids.length; offset += 20) {
-          const result = await loadSummaries(
-            ids.slice(offset, offset + 20),
-            abort.signal,
-            "cordial",
-          );
-          if (abort.signal.aborted || !requests.current(request)) return;
-          loaded.push(...result.items);
-          missingCount += result.missingIds.length;
-          setItems([...loaded]);
-          setMissing(missingCount);
-          setProgress({ read: Math.min(offset + 20, ids.length), total: ids.length });
-        }
-        if (!ids.length) setItems([]);
-      } catch {
-        if (!abort.signal.aborted && requests.current(request)) setFailed(true);
-      } finally {
-        if (!abort.signal.aborted && requests.current(request)) setPending(false);
-      }
-    }
-    const storage = (event: StorageEvent) => {
-      if (!event.key || event.key === getSiteBrand("cordial").favoritesKey) void refresh();
-    };
-    void refresh();
-    window.addEventListener(getSiteBrand("cordial").favoritesEvent, refresh);
-    window.addEventListener("storage", storage);
-    window.addEventListener("cordial:availability-refresh", refresh);
-    return () => {
-      active?.abort();
-      requests.invalidate();
-      window.removeEventListener(getSiteBrand("cordial").favoritesEvent, refresh);
-      window.removeEventListener("storage", storage);
-      window.removeEventListener("cordial:availability-refresh", refresh);
-    };
-  }, [retry]);
-  return (
-    <div className="cs-container cs-content-page">
-      <PageIntro
-        eyebrow="Guardados por você"
-        title="Seus imóveis favoritos"
-        description="Os corações ficam neste navegador, entre visitas. Para enviar um conjunto a alguém, use Minha seleção."
-      />
-      {pending && (
-        <p role="status">
-          Atualizando a disponibilidade… {progress.read} de {progress.total} favoritos consultados.
-        </p>
-      )}
-      {failed && (
-        <p className="cs-inline-state" role="alert">
-          Não foi possível consultar todos os favoritos. Os itens já carregados continuam
-          disponíveis.{" "}
-          <button type="button" onClick={() => setRetry((value) => value + 1)}>
-            Tentar novamente
-          </button>
-        </p>
-      )}
-      {missing > 0 && (
-        <p role="status">
-          {missing} {missing === 1 ? "favorito está indisponível" : "favoritos estão indisponíveis"}{" "}
-          no catálogo atual.
-        </p>
-      )}
-      {items.length > 0 ? (
-        <div className="cs-property-grid" aria-busy={pending}>
-          {items.map((property) => (
-            <PropertyCard key={property.id} property={property} />
-          ))}
-        </div>
-      ) : (
-        !pending &&
-        !failed && (
-          <div className="cs-state">
-            <Heart size={38} />
-            <h2>Guarde o que combina com você.</h2>
-            <p>Toque no coração de um imóvel para encontrá-lo aqui na próxima visita.</p>
-            <SiteLink className="cs-button" to={sitePath("/buscar")}>
-              Explorar imóveis <ArrowRight size={18} />
-            </SiteLink>
-          </div>
-        )
-      )}
-    </div>
-  );
-}
-function ExistingFavoritesPage() {
-  const brand = useSiteBrand();
-  const [items, setItems] = useState<PublicDetail[]>([]);
-  const [missing, setMissing] = useState(0);
-  const [pending, setPending] = useState(true);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let disposed = false;
-    const abort = new AbortController();
-    async function refresh() {
-      setPending(true);
-      setFailed(false);
-      let count = 0;
-      const loaded: PublicDetail[] = [];
-      try {
-        const ids = readFavorites(brand);
-        for (let i = 0; i < ids.length; i += 4) {
-          const batch = await Promise.all(
-            ids.slice(i, i + 4).map((id) => loadDetail(id, abort.signal, brand)),
-          );
-          for (const p of batch) {
-            if (p) loaded.push(p);
-            else count++;
-          }
-        }
-        if (!disposed) {
-          setItems(loaded);
-          setMissing(count);
-        }
-      } catch {
-        if (!disposed) setFailed(true);
-      } finally {
-        if (!disposed) setPending(false);
-      }
-    }
-    void refresh();
-    window.addEventListener(getSiteBrand(brand).favoritesEvent, refresh);
-    return () => {
-      disposed = true;
-      abort.abort();
-      window.removeEventListener(getSiteBrand(brand).favoritesEvent, refresh);
-    };
-  }, [brand]);
-  return (
-    <div className="cs-container cs-content-page">
-      <PageIntro
-        eyebrow="Guardados por você"
-        title="Lugares que ficaram na memória."
-        description="Seus favoritos ficam somente neste navegador, sem precisar de uma conta."
-      />
-      {pending ? (
-        <p role="status">Consultando a disponibilidade dos seus favoritos…</p>
-      ) : failed ? (
-        <div className="cs-inline-state" role="alert">
-          Não foi possível consultar os favoritos.{" "}
-          <button onClick={() => location.reload()}>Tentar novamente</button>
-        </div>
-      ) : (
-        <>
-          {missing > 0 && (
-            <p role="status">
-              {missing}{" "}
-              {missing === 1 ? "favorito não está disponível" : "favoritos não estão disponíveis"}{" "}
-              no catálogo atual.
-            </p>
-          )}
-          {items.length ? (
-            <div className="cs-property-grid">
-              {items.map((p) => (
-                <PropertyCard key={p.id} property={p} />
-              ))}
-            </div>
-          ) : (
-            <div className="cs-state">
-              <Heart size={38} />
-              <h2>Uma seleção com o seu jeito.</h2>
-              <p>Toque no coração de um imóvel para guardá-lo aqui.</p>
-              <SiteLink className="cs-button" to={sitePath("/buscar")}>
-                Explorar imóveis <ArrowRight size={18} />
-              </SiteLink>
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
+export { FavoritesPage } from "./FavoritesPage";

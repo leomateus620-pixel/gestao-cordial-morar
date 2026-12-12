@@ -1,10 +1,15 @@
 import { propertySlug } from "./property-slug";
 import { z } from "zod";
 import { leadSchema } from "./contract";
-import { readSite, siteDb, siteEnvironment, SiteUnavailable } from "./service.server";
+import { receivedLead } from "./lead-receipt.server";
+import { visitForQueue } from "./visit";
+import { readSite, summaries, siteDb, siteEnvironment, SiteUnavailable } from "./service.server";
 import type { SiteBrand } from "./brand";
 import { siteChannel } from "./channel.server";
-import { publicationAsset, publicationPhotoResponse } from "@/lib/imoveis/owned-photo-storage.server";
+import {
+  publicationAsset,
+  publicationPhotoResponse,
+} from "@/lib/imoveis/owned-photo-storage.server";
 import {
   derivativeKey,
   derivativeOptions,
@@ -101,13 +106,24 @@ export async function mediaResponse(
   if (data.storage_path?.startsWith("owned-photos/")) {
     const asset = publicationAsset(brand, data.storage_path);
     if (!asset) return json({ error: "Imagem não disponível." }, 404);
-    return publicationPhotoResponse(db, data.storage_path, asset, brand, size as MediaSize, async () => {
-      const { data: current, error: readError } = await db
-        .from(`${siteChannel(brand).namespace}_authorized_media`).select("id")
-        .eq("id", id).eq("version", version).maybeSingle();
-      if (readError) throw new SiteUnavailable();
-      return Boolean(current);
-    }, request);
+    return publicationPhotoResponse(
+      db,
+      data.storage_path,
+      asset,
+      brand,
+      size as MediaSize,
+      async () => {
+        const { data: current, error: readError } = await db
+          .from(`${siteChannel(brand).namespace}_authorized_media`)
+          .select("id")
+          .eq("id", id)
+          .eq("version", version)
+          .maybeSingle();
+        if (readError) throw new SiteUnavailable();
+        return Boolean(current);
+      },
+      request,
+    );
   }
   const etag = `"${version}-${size}-purejs-v2"`;
   // Versioned URL (id/version/size): bytes never change for the same address,
@@ -383,9 +399,22 @@ export async function handleSiteRequest(
       return json({ error: "Mensagem muito longa." }, 413);
     const body = await readBoundedBody(request);
     if (body.length > 10000) return json({ error: "Mensagem muito longa." }, 413);
-    const lead = leadSchema.parse(JSON.parse(body));
+    let lead = leadSchema.parse(JSON.parse(body));
     if (!(await limit(request, "lead", 5, brand)))
       return json({ error: "Aguarde um minuto antes de tentar novamente." }, 429);
+    if (lead.visit && lead.propertyId) {
+      const { items } = await summaries([lead.propertyId], brand, request.signal);
+      const resolved = visitForQueue(lead, items[0], brand);
+      if (!resolved)
+        return json(
+          {
+            error:
+              "O anúncio mudou ou saiu do catálogo. Confira a ficha antes de solicitar uma visita.",
+          },
+          409,
+        );
+      lead = resolved;
+    }
     const fingerprint = await digest(
       `${process.env[`${channel.envPrefix}_RATE_SECRET`]}:${lead.phone.replace(/\D/g, "")}:${lead.kind}:${lead.propertyId ?? ""}:${lead.message}`,
     );
@@ -395,53 +424,37 @@ export async function handleSiteRequest(
       _fingerprint: fingerprint,
     });
     if (error || data !== "received") throw new SiteUnavailable();
-    let audienceProof: string | undefined;
-    if (request.headers.get("X-Site-Audience") === "1") {
-      try {
-        const {
-          audienceEnvironment,
-          audienceRequestIp,
-          isAudienceHost,
-          makeAudienceFormProof,
-          resolveAudienceSettings,
-        } = await import("../site-audience/privacy.server");
-        const settings =
-          isAudienceHost(request, brand, "leads") &&
-          audienceRequestIp(request, audienceEnvironment())
-            ? await resolveAudienceSettings(brand)
-            : null;
-        if (
-          settings &&
-          request.headers.get("X-Site-Audience-Policy") === settings.config.policyVersion
-        ) {
-          // The existing RPC also reports success when a matching message was
-          // deduplicated under a different nonce, which adds no audience event.
-          const persisted = await db
-            .from(`${channel.namespace}_leads`)
-            .select("request_id")
-            .eq("request_id", lead.requestId)
-            .abortSignal(AbortSignal.timeout(1000))
-            .maybeSingle();
-          if (!persisted.error && persisted.data) {
-            audienceProof = await makeAudienceFormProof(
-              settings,
-              persisted.data.request_id,
-              lead.propertyId,
-            );
-          }
+    if (request.headers.get("X-Site-Audience") !== "1") return receivedLead(headers);
+    return receivedLead(headers, async () => {
+      const {
+        audienceEnvironment,
+        audienceRequestIp,
+        isAudienceHost,
+        makeAudienceFormProof,
+        resolveAudienceSettings,
+      } = await import("../site-audience/privacy.server");
+      const settings =
+        isAudienceHost(request, brand, "leads") && audienceRequestIp(request, audienceEnvironment())
+          ? await resolveAudienceSettings(brand)
+          : null;
+      if (
+        settings &&
+        request.headers.get("X-Site-Audience-Policy") === settings.config.policyVersion
+      ) {
+        // The existing RPC also reports success when a matching message was
+        // deduplicated under a different nonce, which adds no audience event.
+        const persisted = await db
+          .from(`${channel.namespace}_leads`)
+          .select("request_id")
+          .eq("request_id", lead.requestId)
+          .abortSignal(AbortSignal.timeout(1000))
+          .maybeSingle();
+        if (!persisted.error && persisted.data) {
+          return makeAudienceFormProof(settings, persisted.data.request_id, lead.propertyId);
         }
-      } catch {
-        // Measurement is optional. A confirmed lead keeps its original 201 response.
       }
-    }
-    return json(
-      {
-        ok: true,
-        message: "Recebemos sua mensagem. Nossa equipe dará continuidade ao contato.",
-        ...(audienceProof ? { audienceProof } : {}),
-      },
-      201,
-    );
+      return undefined;
+    });
   } catch (error) {
     if (error instanceof PayloadTooLarge) return json({ error: "Mensagem muito longa." }, 413);
     if (error instanceof z.ZodError || error instanceof SyntaxError)

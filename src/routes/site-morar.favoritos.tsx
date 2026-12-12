@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { FavoritesPage } from "@/components/cordial-site/ContentPages";
+import { FavoritesPage } from "@/components/cordial-site/FavoritesPage";
 import { siteHead, siteMatchData } from "@/lib/cordial-site/morar-seo";
 export const Route = createFileRoute("/site-morar/favoritos")({
   head: ({ matches }) =>

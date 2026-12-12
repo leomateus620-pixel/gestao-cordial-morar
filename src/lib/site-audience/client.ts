@@ -1,6 +1,6 @@
 import { getSiteBrand, type SiteBrand } from "../cordial-site/brand";
 import { SITE_PUBLIC_HOSTS } from "../cordial-site/domains";
-import { AUDIENCE_MAX_BATCH_EVENTS } from "./limits";
+import { AUDIENCE_MAX_BATCH_BYTES, AUDIENCE_MAX_BATCH_EVENTS } from "./limits";
 import {
   type AudienceAction,
   type AudienceBatch,
@@ -81,9 +81,16 @@ export function registerDocumentController(brand: SiteBrand, controller: Audienc
   controllers.set(brand, controller);
 }
 
+// The early document script may arrive before or after the contact component.
+// Use its existing controller until the router takes ownership.
+function currentController(brand: SiteBrand) {
+  const early = typeof window !== "undefined" && window.__publicSiteDocumentAudience;
+  return early && early.brand === brand ? early.controller : controllers.get(brand);
+}
+
 export function measureAudienceAction(brand: SiteBrand, action: AudienceAction) {
   try {
-    controllers.get(brand)?.action(action);
+    currentController(brand)?.action(action);
   } catch {
     /* A measurement failure cannot interrupt navigation or contact. */
   }
@@ -92,7 +99,17 @@ export function measureAudienceAction(brand: SiteBrand, action: AudienceAction) 
 export function audienceContactLink(
   brand: SiteBrand,
   kind: "phone_click" | "email_click" | "whatsapp_click",
-  placement: "contact" | "footer" | "header" | "floating" | "detail" | "quick_view",
+  placement:
+    | "contact"
+    | "footer"
+    | "header"
+    | "floating"
+    | "detail"
+    | "quick_view"
+    | "card"
+    | "recommendations"
+    | "hero"
+    | "home",
   propertyId?: string,
   afterClick?: () => void,
 ) {
@@ -100,17 +117,23 @@ export function audienceContactLink(
   return {
     "data-site-audience-link": JSON.stringify(action),
     onClick: () => {
-      measureAudienceAction(brand, action);
+      // Outside the router, the document already measures the marked link once.
+      if (typeof window === "undefined" || window.__publicSiteDocumentAudience?.brand !== brand)
+        measureAudienceAction(brand, action);
       afterClick?.();
     },
     onAuxClick: (event: { button: number }) => {
-      if (event.button === 1) measureAudienceAction(brand, action);
+      if (
+        event.button === 1 &&
+        (typeof window === "undefined" || window.__publicSiteDocumentAudience?.brand !== brand)
+      )
+        measureAudienceAction(brand, action);
     },
   };
 }
 
 export function prepareAudienceForm(brand: SiteBrand) {
-  const controller = controllers.get(brand);
+  const controller = currentController(brand);
   if (!controller?.eligible()) return null;
   return {
     policyVersion: controller.policyVersion,
@@ -201,8 +224,22 @@ function createAudience(brand: SiteBrand, config: AudienceConfig, onDisabled: ()
         break;
       events.push(entry.event);
     }
+    const batch: AudienceBatch = {
+      v: 1,
+      visitorId: first.visitorId,
+      sessionId: first.sessionId,
+      events,
+    };
+    // A signed receipt and the normalized acquisition fields are larger than a page view.
+    // Preserve event IDs and order across retries, including the last keepalive flush.
+    const encoder = new TextEncoder();
+    while (
+      events.length > 1 &&
+      encoder.encode(JSON.stringify(batch)).byteLength > AUDIENCE_MAX_BATCH_BYTES
+    )
+      events.pop();
     queue.splice(0, events.length);
-    return { v: 1, visitorId: first.visitorId, sessionId: first.sessionId, events };
+    return batch;
   }
 
   function retireSession(sessionId: string) {

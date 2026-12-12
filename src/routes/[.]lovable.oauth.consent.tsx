@@ -1,7 +1,6 @@
 import { CordialBotBrand } from "@/components/brand/CordialBotBrand";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 
 type OAuthDetails = {
@@ -21,7 +20,11 @@ type OAuthApi = {
   approveAuthorization(id: string): Promise<OAuthResult>;
   denyAuthorization(id: string): Promise<OAuthResult>;
 };
-const oauth = () => (supabase.auth as unknown as { oauth: OAuthApi }).oauth;
+// Only the consent route needs the authentication SDK.
+async function oauth() {
+  const { supabase } = await import("@/integrations/supabase/client");
+  return (supabase.auth as unknown as { oauth: OAuthApi }).oauth;
+}
 
 export const Route = createFileRoute("/.lovable/oauth/consent")({
   ssr: false,
@@ -46,13 +49,14 @@ export const Route = createFileRoute("/.lovable/oauth/consent")({
   }),
   beforeLoad: async ({ search, location }) => {
     if (!search.authorization_id) throw new Error("Pedido de autorização sem identificador.");
+    const { supabase } = await import("@/integrations/supabase/client");
     const { data } = await supabase.auth.getSession();
     const next = location.pathname + location.searchStr;
     if (!data.session) throw redirect({ to: "/login", search: { next } });
   },
   loader: async ({ location }) => {
     const id = new URLSearchParams(location.search).get("authorization_id")!;
-    const { data, error } = await oauth().getAuthorizationDetails(id);
+    const { data, error } = await (await oauth()).getAuthorizationDetails(id);
     if (error) throw new Error(error.message);
     const immediate = data?.redirect_url ?? data?.redirect_to;
     if (immediate && !data?.client) throw redirect({ href: immediate });
@@ -87,8 +91,8 @@ function Consent() {
     setBusy(true);
     setError(null);
     const { data, error } = approve
-      ? await oauth().approveAuthorization(authorization_id)
-      : await oauth().denyAuthorization(authorization_id);
+      ? await (await oauth()).approveAuthorization(authorization_id)
+      : await (await oauth()).denyAuthorization(authorization_id);
     if (error) {
       setBusy(false);
       setError(error.message);

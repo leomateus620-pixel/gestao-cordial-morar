@@ -76,7 +76,7 @@ const metrics = [
   { key: "views", label: "Visualizações", icon: ScanEye },
 ] as const;
 
-type ReportLoader = (input: AudienceReportInput) => Promise<AudienceReport>;
+type ReportLoader = (input: AudienceReportInput, signal?: AbortSignal) => Promise<AudienceReport>;
 
 function useAudienceReport(
   scope: string,
@@ -86,10 +86,10 @@ function useAudienceReport(
 ) {
   const query = useQuery({
     queryKey: ["site-audience", scope, input.brand, input.period, input.offset, input.view],
-    queryFn: () => loadReport(input),
+    queryFn: ({ signal }) => loadReport(input, signal),
     enabled,
     staleTime: 15_000,
-    refetchInterval: enabled && input.offset === 0 ? 20_000 : false,
+    refetchOnWindowFocus: true,
     retry: false,
   });
   const data = query.data;
@@ -396,7 +396,7 @@ export function SiteAudienceDashboard({
                       <AudienceRankings pages={overview.pages} menus={overview.menus} />
                     </div>
                   </div>
-                  <NavigationBehavior data={overview.behavior} />
+                  <NavigationBehavior data={overview.behavior} journey={overview.journey} />
                 </>
               )}
             </TabsContent>
@@ -412,8 +412,21 @@ export function SiteAudienceDashboard({
             <span>
               {metadata?.environment === "qa" && "Ambiente de QA · "}
               {metadata?.status === "ready" && !metadata.collectionEnabled && "Coleta pausada · "}
+              {metadata && (metadata.partial || metadata.offset === 0) && "Período parcial · "}
               {metadata && `Atualizado ${formatAudienceDate(metadata.asOf, true)}`}
             </span>
+            {metadata && (
+              <button
+                className="sa-refresh"
+                type="button"
+                onClick={() => {
+                  overviewResource.refresh();
+                  if (tab === "origins") originsResource.refresh();
+                }}
+              >
+                Atualizar dados
+              </button>
+            )}
             <MetricDefinitions metadata={metadata} />
           </div>
         </BrandContent>

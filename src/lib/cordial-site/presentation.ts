@@ -1,36 +1,5 @@
 import { decodeHTML } from "entities";
-import type { PublicProperty, PublicMedia } from "./contract";
-import { getSiteBrand, type SiteBrand } from "./brand";
-import { propertySlug, type SlugInput } from "./property-slug";
-export const SITE_BASE = "/site";
-export const sitePath = (path = "", brand: SiteBrand = "cordial") =>
-  `${getSiteBrand(brand).basePath}${path}`;
-export const propertyPath = (p: SlugInput, brand: SiteBrand = "cordial") =>
-  sitePath(`/imovel/${propertySlug(p)}`, brand);
-export const mediaPath = (
-  m: PublicMedia,
-  size: "thumb" | "card" | "full" = "card",
-  brand: SiteBrand = "cordial",
-) => `${getSiteBrand(brand).apiBase}/media/${m.id}/${m.version}/${size}${m.enhancement ? `?enhancement=${m.enhancement}` : ""}`;
-export const money = (value: number) =>
-  value.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
-export function priceLabel(p: Pick<PublicProperty, "price" | "priceMode" | "operation">) {
-  return p.priceMode === "consulte"
-    ? "Valor sob consulta"
-    : p.price == null
-      ? "Valor não informado"
-      : `${money(p.price)}${p.operation === "aluguel" ? " / mês" : ""}`;
-}
-export const locationLabel = (p: Pick<PublicProperty, "district" | "city" | "state">) =>
-  [p.district, [p.city, p.state].filter(Boolean).join(" / ")].filter(Boolean).join(" · ");
-export const areaLabels = {
-  util: "Área útil",
-  total: "Área total",
-  construida: "Área construída",
-  terreno: "Área do terreno",
-};
-export const areaLabel = (n: number) =>
-  `${n.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} m²`;
+export * from "./card-format";
 export function plainText(input: unknown): string {
   if (typeof input !== "string") return "";
   return decodeHTML(input)

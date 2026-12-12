@@ -4,9 +4,9 @@ import { RequireModuleAccess } from "@/components/auth/RequireModuleAccess";
 import { useSession } from "@/lib/auth-mock";
 import { isAdminUser } from "@/lib/access-control";
 import { AdministrativePanel } from "@/components/site-admin/AdministrativePanel";
-import { SystemSettings } from "./_app.configuracoes";
-import { CordialSiteOperations } from "./_app.site-administracao";
-import { MorarSiteOperations } from "./_app.site-morar-administracao";
+import { SystemSettings } from "@/components/site-admin/SystemSettings";
+import { CordialSiteOperations } from "@/components/site-admin/CordialSiteOperations";
+import { MorarSiteOperations } from "@/components/site-admin/MorarSiteOperations";
 
 const searchSchema = z.object({
   contexto: z.enum(["cordial", "morar", "sistema"]).optional().catch(undefined),

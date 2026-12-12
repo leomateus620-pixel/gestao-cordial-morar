@@ -10,17 +10,35 @@ import {
   priceLabel,
   propertyPath,
 } from "@/lib/cordial-site/presentation";
-import { useSite, useSiteBrand } from "@/lib/cordial-site/context";
+import { useCardSettings, useSiteBrand } from "@/lib/cordial-site/context";
 import { getSiteBrand } from "@/lib/cordial-site/brand";
 import { propertyUrl, propertyWhatsapp, trackSiteEvent } from "@/lib/cordial-site/experience";
 import { PropertyImage } from "./PropertyCard";
-import { SiteLink } from "./SiteShell";
+import { CardLink as SiteLink } from "./CardLink";
 import { WhatsAppIcon } from "./SocialIcons";
 import { useGalleryPhotos } from "./useGalleryPhotos";
 import { audienceContactLink, measureAudienceAction } from "@/lib/site-audience/client";
 
 const PREVIEW_SIZES = "(max-width: 768px) calc(100vw - 36px), min(496px, calc(53.5vw - 65px))";
 const GALLERY_SIZES = "(max-width: 640px) calc(100vw - 30px), calc(92vw - 56px)";
+
+function pushSurface(
+  router: ReturnType<typeof useRouter> | undefined,
+  hash: string,
+  id: string,
+  key: string | null,
+) {
+  const entry = { cordialSurface: id, cordialSurfaceKey: key };
+  if (!router) history.pushState({ ...history.state, ...entry }, "", "#" + hash);
+  else
+    void router.navigate({
+      search: true,
+      hash,
+      state: (current) => ({ ...current, ...entry }),
+      resetScroll: false,
+      hashScrollIntoView: false,
+    });
+}
 
 export function QuickView({
   property: p,
@@ -49,10 +67,10 @@ export function QuickView({
   failed?: boolean;
   onRetry?: () => void;
 }) {
-  const site = useSite();
+  const site = useCardSettings();
   const brand = useSiteBrand();
   const config = getSiteBrand(brand);
-  const router = useRouter();
+  const router = useRouter({ warn: false });
   const [surface, setSurface] = useState<"preview" | "gallery">(
     resume && location.hash === `#galeria-${p.id}` ? "gallery" : "preview",
   );
@@ -78,17 +96,7 @@ export function QuickView({
     // A per-opening key also distinguishes a stale hash from this active surface.
     if (!historyKey.current) {
       historyKey.current = crypto.randomUUID();
-      void router.navigate({
-        search: true,
-        hash: `previa-${p.id}`,
-        state: (current) => ({
-          ...current,
-          cordialSurface: p.id,
-          cordialSurfaceKey: historyKey.current,
-        }),
-        resetScroll: false,
-        hashScrollIntoView: false,
-      });
+      pushSurface(router, `previa-${p.id}`, p.id, historyKey.current);
       historyDepth.current = 1;
     }
     const pop = () => {
@@ -256,17 +264,7 @@ export function QuickView({
                   className="cs-expand-preview"
                   onClick={() => {
                     setSurface("gallery");
-                    void router.navigate({
-                      search: true,
-                      hash: `galeria-${p.id}`,
-                      state: (current) => ({
-                        ...current,
-                        cordialSurface: p.id,
-                        cordialSurfaceKey: historyKey.current,
-                      }),
-                      resetScroll: false,
-                      hashScrollIntoView: false,
-                    });
+                    pushSurface(router, `galeria-${p.id}`, p.id, historyKey.current);
                     historyDepth.current = 2;
                     measureAudienceAction(brand, {
                       kind: "gallery_open",

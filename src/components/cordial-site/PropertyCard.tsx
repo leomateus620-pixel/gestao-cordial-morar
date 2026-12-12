@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import {
   Bath,
   BedDouble,
@@ -16,27 +16,29 @@ import {
   mediaPath,
   priceLabel,
   locationLabel,
-  areaLabel,
-  areaLabels,
-} from "@/lib/cordial-site/presentation";
-import { SiteLink } from "./SiteShell";
+  displayArea,
+} from "@/lib/cordial-site/card-format";
+import { CardLink as SiteLink } from "./CardLink";
 import { getSiteBrand } from "@/lib/cordial-site/brand";
-import { useSite, useSiteBrand } from "@/lib/cordial-site/context";
-import { readFavorites } from "@/lib/cordial-site/favorites";
+import { useCardSettings, useSiteBrand } from "@/lib/cordial-site/context";
+import { readFavorites, toggleFavorite } from "@/lib/cordial-site/favorites";
 import { cardSrcSet, DEFAULT_CARD_SIZES } from "@/lib/cordial-site/card-photo-preload";
 import { useCardPhotos } from "./useCardPhotos";
 import { CardPhotoControls } from "./CardPhotoControls";
 import { propertyUrl, propertyWhatsapp, trackSiteEvent } from "@/lib/cordial-site/experience";
-import { QuickView } from "./QuickView";
+
 import { VisitorSelectionButton } from "./VisitorSelectionButton";
 import { WhatsAppIcon } from "./SocialIcons";
-import { measureAudienceAction } from "@/lib/site-audience/client";
+import { audienceContactLink, measureAudienceAction } from "@/lib/site-audience/client";
+const QuickView = lazy(() => import("./QuickView").then((m) => ({ default: m.QuickView })));
 export function FavoriteButton({ id }: { id: string }) {
   const brand = useSiteBrand();
   const config = getSiteBrand(brand);
   const [active, setActive] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
   const [message, setMessage] = useState("");
   useEffect(() => {
+    setHydrated(true);
     const sync = () => setActive(readFavorites(brand).includes(id));
     sync();
     window.addEventListener("storage", sync);
@@ -50,24 +52,34 @@ export function FavoriteButton({ id }: { id: string }) {
     <>
       <button
         className={`cs-favorite ${active ? "is-active" : ""}`}
+        data-favorite-id={id}
+        disabled={!hydrated}
         aria-label={active ? "Remover dos favoritos" : "Salvar nos favoritos"}
         aria-pressed={active}
         onClick={() => {
-          const old = readFavorites(brand);
-          const next = old.includes(id) ? old.filter((x) => x !== id) : [...old, id].slice(-100);
           try {
-            localStorage.setItem(config.favoritesKey, JSON.stringify(next));
-            setActive(next.includes(id));
+            const saved = toggleFavorite(brand, id);
+            setActive(saved);
+            setMessage(
+              saved
+                ? "Salvo nos favoritos. Toque novamente para desfazer."
+                : "Removido dos favoritos.",
+            );
             measureAudienceAction(brand, { kind: "favorite_change", propertyId: id });
-            window.dispatchEvent(new Event(config.favoritesEvent));
+
             if (brand === "cordial")
-              trackSiteEvent("favorite_changed", { propertyId: id, active: next.includes(id) });
+              trackSiteEvent("favorite_changed", { propertyId: id, active: saved });
           } catch {
             setMessage("Seu navegador não permitiu salvar o favorito.");
           }
         }}
       >
         <Heart size={19} fill={active ? "currentColor" : "none"} />
+        {active && (
+          <span className="cs-saved" aria-hidden="true">
+            Salvo
+          </span>
+        )}
       </button>
       <span className="cs-sr-only" role="status">
         {message}
@@ -165,7 +177,7 @@ export function PropertyCard({
 }) {
   const brand = useSiteBrand();
   const config = getSiteBrand(brand);
-  const site = useSite();
+  const site = useCardSettings();
   const photoRoot = useRef<HTMLDivElement | null>(null);
   const photos = useCardPhotos(p, brand, photoRoot, sizes);
   const { images, index, galleryState, ensurePhotos } = photos;
@@ -204,9 +216,7 @@ export function PropertyCard({
     return () => window.removeEventListener("popstate", resume);
   }, [brand, p.id, quick, ensurePhotos]);
   const whatsapp = propertyWhatsapp(p, site.settings.whatsapp, propertyUrl(p, origin, brand));
-  const area = (["construida", "util", "terreno", "total"] as const).find(
-    (k) => p.areas[k] != null,
-  );
+  const area = displayArea(p);
   const audienceProperty = { id: p.id, placement };
   return (
     <article className="cs-property-card">
@@ -238,14 +248,16 @@ export function PropertyCard({
         )}
       </div>
       <div className="cs-card-content">
-        {(showReference || p.featured) && <div className="cs-card-reference">
-          {showReference && <>REF. {p.reference}</>}
-          {p.featured && (
-            <span>
-              {brand === "cordial" ? "Destaque" : "Seleção"} {config.shortName}
-            </span>
-          )}
-        </div>}
+        {(showReference || p.featured) && (
+          <div className="cs-card-reference">
+            {showReference && <>REF. {p.reference}</>}
+            {p.featured && (
+              <span>
+                {brand === "cordial" ? "Destaque" : "Seleção"} {config.shortName}
+              </span>
+            )}
+          </div>
+        )}
         {brand === "cordial" && <strong className="cs-card-price">{priceLabel(p)}</strong>}
         <h3>
           <SiteLink to={propertyPath(p, brand)} audienceProperty={audienceProperty}>
@@ -256,35 +268,39 @@ export function PropertyCard({
         <p className="cs-card-location">
           {locationLabel({ ...p, district: null }) || "Localização sob consulta"}
         </p>
-        {showCharacteristics && <div className="cs-card-attributes">
-          {p.bedrooms != null && (brand === "morar" || p.bedrooms > 0) && (
-            <span>
-              <BedDouble size={17} />
-              {p.bedrooms}{" "}
-              <span className="cs-sr-only">{p.bedrooms === 1 ? "dormitório" : "dormitórios"}</span>
-            </span>
-          )}
-          {p.bathrooms != null && (brand === "morar" || p.bathrooms > 0) && (
-            <span>
-              <Bath size={17} />
-              {p.bathrooms}
-              <span className="cs-sr-only">{p.bathrooms === 1 ? "banheiro" : "banheiros"}</span>
-            </span>
-          )}
-          {p.parking != null && (brand === "morar" || p.parking > 0) && (
-            <span>
-              <CarFront size={17} />
-              {p.parking}
-              <span className="cs-sr-only">{p.parking === 1 ? "vaga" : "vagas"}</span>
-            </span>
-          )}
-          {area && (
-            <span className="cs-card-area">
-              {areaLabel(p.areas[area]!)}
-              <small>{areaLabels[area]}</small>
-            </span>
-          )}
-        </div>}
+        {showCharacteristics && (
+          <div className="cs-card-attributes">
+            {p.bedrooms != null && (brand === "morar" || p.bedrooms > 0) && (
+              <span>
+                <BedDouble size={17} />
+                {p.bedrooms}{" "}
+                <span className="cs-sr-only">
+                  {p.bedrooms === 1 ? "dormitório" : "dormitórios"}
+                </span>
+              </span>
+            )}
+            {p.bathrooms != null && (brand === "morar" || p.bathrooms > 0) && (
+              <span>
+                <Bath size={17} />
+                {p.bathrooms}
+                <span className="cs-sr-only">{p.bathrooms === 1 ? "banheiro" : "banheiros"}</span>
+              </span>
+            )}
+            {p.parking != null && (brand === "morar" || p.parking > 0) && (
+              <span>
+                <CarFront size={17} />
+                {p.parking}
+                <span className="cs-sr-only">{p.parking === 1 ? "vaga" : "vagas"}</span>
+              </span>
+            )}
+            {area && (
+              <span className="cs-card-area">
+                {area.text}
+                <small>{area.label}</small>
+              </span>
+            )}
+          </div>
+        )}
         <div className="cs-card-bottom">
           {brand === "morar" && <strong>{priceLabel(p)}</strong>}
           <SiteLink
@@ -297,68 +313,68 @@ export function PropertyCard({
             <ArrowUpRight size={19} />
           </SiteLink>
         </div>
-        {brand === "cordial" && (
-          <div className="cs-card-actions">
-            <button
-              className="cs-card-preview"
-              onClick={(e) => {
-                measureAudienceAction(brand, { kind: "quick_view", propertyId: p.id, placement });
-                quickTrigger.current = e.currentTarget;
-                openedHere.current = true;
-                quickOriginScroll.current = window.scrollY;
-                quickPhoto.current = index;
-                setResuming(false);
-                setQuick(true);
-                void ensurePhotos().catch(() => {});
-              }}
-            >
-              <ScanEye size={17} /> Visualização rápida
-            </button>
-            <VisitorSelectionButton id={p.id} />
-            {whatsapp && (
-              <a
-                className="cs-card-whatsapp"
-                href={whatsapp}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => {
-                  measureAudienceAction(brand, {
-                    kind: "whatsapp_click",
-                    propertyId: p.id,
-                    placement,
-                  });
+        <div className="cs-card-actions">
+          {brand === "cordial" && (
+            <>
+              <button
+                className="cs-card-preview"
+                onClick={(e) => {
+                  measureAudienceAction(brand, { kind: "quick_view", propertyId: p.id, placement });
+                  quickTrigger.current = e.currentTarget;
+                  openedHere.current = true;
+                  quickOriginScroll.current = window.scrollY;
+                  quickPhoto.current = index;
+                  setResuming(false);
+                  setQuick(true);
+                  void ensurePhotos().catch(() => {});
+                }}
+              >
+                <ScanEye size={17} /> Visualização rápida
+              </button>
+              <VisitorSelectionButton id={p.id} />
+            </>
+          )}
+          {whatsapp && (
+            <a
+              className="cs-card-whatsapp cs-context-wa"
+              href={whatsapp}
+              target="_blank"
+              rel="noopener noreferrer"
+              {...audienceContactLink(brand, "whatsapp_click", placement, p.id, () => {
+                if (brand === "cordial")
                   trackSiteEvent("whatsapp_click", {
                     propertyId: p.id,
                     reference: p.reference,
                     source: "card",
                   });
-                }}
-              >
-                <WhatsAppIcon width={16} height={16} /> WhatsApp
-              </a>
-            )}
-          </div>
-        )}
+              })}
+            >
+              <WhatsAppIcon width={16} height={16} /> WhatsApp
+            </a>
+          )}
+        </div>
       </div>
       {quick && (
-        <QuickView
-          property={p}
-          images={images}
-          initialIndex={resuming ? quickPhoto.current : index}
-          resume={resuming}
-          originScrollTop={quickOriginScroll.current}
-          onIndexChange={(value) => {
-            quickPhoto.current = value;
-          }}
-          onClose={closeQuick}
-          returnFocus={quickTrigger.current}
-          galleryReady={galleryState === "ready"}
-          loading={galleryState === "loading"}
-          failed={galleryState === "error"}
-          onRetry={() => {
-            void ensurePhotos().catch(() => {});
-          }}
-        />
+        <Suspense fallback={<span role="status">Abrindo prévia…</span>}>
+          <QuickView
+            property={p}
+            images={images}
+            initialIndex={resuming ? quickPhoto.current : index}
+            resume={resuming}
+            originScrollTop={quickOriginScroll.current}
+            onIndexChange={(value) => {
+              quickPhoto.current = value;
+            }}
+            onClose={closeQuick}
+            returnFocus={quickTrigger.current}
+            galleryReady={galleryState === "ready"}
+            loading={galleryState === "loading"}
+            failed={galleryState === "error"}
+            onRetry={() => {
+              void ensurePhotos().catch(() => {});
+            }}
+          />
+        </Suspense>
       )}
     </article>
   );

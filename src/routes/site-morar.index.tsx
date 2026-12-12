@@ -5,7 +5,7 @@ import { HomePage } from "@/components/cordial-site/HomePage";
 import { loadHome } from "@/lib/cordial-site/home-loader";
 
 export const Route = createFileRoute("/site-morar/")({
-  staleTime: 5 * 60_000,
+  staleTime: 0,
   head: ({ matches }) => homeHead(siteMatchData(matches, "morar"), "morar"),
   loader: ({ abortController, parentMatchPromise }) =>
     loadHome(

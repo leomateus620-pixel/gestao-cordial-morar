@@ -10,3 +10,12 @@ export function readFavorites(brand: SiteBrand = "cordial"): string[] {
     return [];
   }
 }
+
+export function toggleFavorite(brand: SiteBrand, id: string) {
+  const old = readFavorites(brand);
+  const next = old.includes(id) ? old.filter((x) => x !== id) : [...old, id].slice(-100);
+  const config = getSiteBrand(brand);
+  localStorage.setItem(config.favoritesKey, JSON.stringify(next));
+  window.dispatchEvent(new Event(config.favoritesEvent));
+  return next.includes(id);
+}

@@ -5,7 +5,7 @@ import type { SiteBootstrap } from "@/lib/cordial-site/contract";
 import { HomePage } from "@/components/cordial-site/HomePage";
 
 export const Route = createFileRoute("/site/")({
-  staleTime: 5 * 60_000,
+  staleTime: 0,
   head: ({ matches }) => homeHead(siteMatchData(matches, "cordial"), "cordial"),
   loader: ({ abortController, parentMatchPromise }) =>
     loadHome(

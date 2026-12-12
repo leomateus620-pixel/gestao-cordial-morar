@@ -88,6 +88,12 @@ await db.exec(
     "utf8",
   ),
 );
+await db.exec(
+  await readFile(
+    new URL("../../drizzle/migrations/0154_site_audience_journey.sql", import.meta.url),
+    "utf8",
+  ),
+);
 await installAudienceAccess(db);
 await db.query("INSERT INTO public.user_roles VALUES ($1, 'admin'), ($2, 'corretor')", [
   users.admin,
@@ -202,6 +208,25 @@ const storage = createServer(async (req, res) => {
         Object.values(input),
       );
       return json(rows[0]?.value ?? null);
+    }
+    if (url.pathname === "/rest/v1/rpc/owned_photo_read_gallery" && service) {
+      const { _brand, _public_id } = await jsonBody(req);
+      const index = properties[_brand as "cordial" | "morar"]?.findIndex(
+        (item) => item.id === _public_id,
+      );
+      return json(
+        index == null || index < 0
+          ? []
+          : [
+              {
+                id: uuid(500 + index),
+                version: "a".repeat(32),
+                width: 800,
+                height: 600,
+                position: 0,
+              },
+            ],
+      );
     }
     const match = /(?:^\/rest\/v1\/(?:rpc\/)?)?(cordial|morar)_site_(\w+)$/.exec(url.pathname);
     if (match) {

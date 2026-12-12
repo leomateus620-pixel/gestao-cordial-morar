@@ -16,6 +16,7 @@ export function VisitorSelectionButton({ id }: { id: string }) {
     <>
       <button
         type="button"
+        data-selection-id={id}
         className="cs-selection-button"
         aria-pressed={active}
         aria-label={active ? "Remover da minha seleção" : "Adicionar à minha seleção"}
