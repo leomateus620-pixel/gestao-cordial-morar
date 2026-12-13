@@ -4,6 +4,7 @@ import { changeMarketingQuery, marketingSearchSchema } from "../../src/lib/marke
 const context = {
   agency: "morar",
   competence: "2026-10",
+  comparison: "duration",
   since: "2026-10-10",
   until: "2026-10-16",
   accountId: "123456789",

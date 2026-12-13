@@ -103,7 +103,7 @@ describe("Google Marketing view", () => {
     expect(html).toContain("Evolução indisponível");
     expect(html).toContain("—");
     expect(html).toContain("Ativa");
-    expect($("thead th[title='Status da conta Google Ads']").text()).toBe("Status");
+    expect($(".campaign-tile dt[title='Status da conta Google Ads']").text()).toBe("Status");
     for (const phrase of [
       "Valores observados",
       "Cobertura do período não comprovada",
@@ -134,17 +134,21 @@ describe("Google Marketing view", () => {
     expect(html).toContain("Ativa");
     expect(html).not.toContain("ainda não estão disponíveis");
   });
-  it("starts with the requested columns and allows other columns to be selected or restored", () => {
+  it("keeps customizable metrics and independent detail controls in the campaign gallery", () => {
     const html = renderToStaticMarkup(
-      createElement(GoogleMarketingView, { data, area: "campaigns", ...callbacks }),
+      createElement(GoogleMarketingView, {
+        data,
+        area: "campaigns",
+        canViewFinancialInsights: true,
+        ...callbacks,
+      }),
     );
     const $ = load(html);
     expect(
-      $("table thead th")
+      $(".campaign-gallery .campaign-tile details dt")
         .map((_i, el) => $(el).text())
         .get(),
     ).toEqual([
-      "Campanha",
       "Status",
       "Tipo",
       "Custo",
@@ -157,11 +161,10 @@ describe("Google Marketing view", () => {
       "Leads atribuídos",
     ]);
     expect($("[role=combobox][aria-label='Ordenar campanhas']")).toHaveLength(1);
-    expect($("button").filter((_index, button) => $(button).text() === "Colunas")).toHaveLength(1);
-    expect(
-      $("[role=region][aria-label='Tabela de campanhas, com rolagem horizontal']").attr("tabindex"),
-    ).toBe("0");
-    expect($("tbody th[scope=row] button").attr("title")).toBe("Busca");
+    expect($("button").filter((_index, button) => $(button).text() === "Métricas")).toHaveLength(1);
+    expect($(".campaign-gallery .campaign-tile")).toHaveLength(1);
+    expect($(".campaign-gallery h3 button").attr("title")).toBe("Busca");
+    expect($(".campaign-gallery table")).toHaveLength(0);
     const defaults = googleColumnsFromPreference(null);
     const hidden = toggleGoogleColumn(defaults, "clicks", false);
     expect(hidden).not.toContain("clicks");
@@ -227,7 +230,7 @@ describe("Google Marketing view", () => {
       "999",
     );
     expect($("[aria-label='51 campanhas no escopo selecionado']").text()).toBe("51");
-    expect($("tbody tr")).toHaveLength(1);
+    expect($(".campaign-tile")).toHaveLength(1);
     expect($("nav[aria-label='Paginação das campanhas Google']").text()).toContain("Página 1 de 3");
   });
 

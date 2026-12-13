@@ -14,10 +14,12 @@ export function MetaPublicationPicker({
   canInstagram,
   selected,
   onSelect,
+  onPreview,
 }: {
   scope?: MetaAssetScope;
   canInstagram: boolean;
   selected?: MetaAdDraftInput["publication"];
+  onPreview?: (post?: MetaPublication) => void;
   onSelect: (publication: MetaAdDraftInput["publication"]) => void;
 }) {
   const session = useSession();
@@ -39,10 +41,15 @@ export function MetaPublicationPicker({
   const entries = find.isSuccess ? find.data.entries : (query.data?.entries ?? []);
   function select(post: MetaPublication) {
     setPreview(post);
+    onPreview?.(post);
     onSelect({ platform: source, id: post.id });
   }
   return (
-    <div className="space-y-3 rounded-xl border bg-card/80 p-4">
+    <div
+      className="space-y-3 rounded-xl border bg-card/80 p-4"
+      data-field="publication"
+      tabIndex={-1}
+    >
       <div className="flex flex-wrap items-center gap-2" aria-label="Origem da publicação">
         {(["facebook", "instagram"] as const).map((platform) => (
           <Button
@@ -57,6 +64,7 @@ export function MetaPublicationPicker({
               setLink("");
               setPagination({ page: 1 });
               setPreview(null);
+              onPreview?.();
               setBrowse(false);
               find.reset();
               onSelect(undefined);

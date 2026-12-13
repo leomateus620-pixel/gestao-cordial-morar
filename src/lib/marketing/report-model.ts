@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { campaignStats, dailyTrend, periodKpis } from "@/services/marketing-insights";
+import { campaignStats, periodKpis } from "@/services/marketing-insights";
+import { aggregateWindow, quotient } from "./analytics";
+import type { MarketingCampaign } from "@/types/marketing";
 import { marketingCampaignDto, type CampaignRow } from "./marketing.dto";
 
 const date = z
@@ -10,6 +12,7 @@ const date = z
     return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === d;
   }, "Data inválida.");
 export const reportScopeSchema = z.object({
+  omitSpend: z.boolean().optional(),
   imobiliaria: z.enum(["cordial", "morar"]),
   type: z.enum(["executive", "detailed", "funnel"]),
   filters: z
@@ -38,55 +41,82 @@ export type ReportSource = {
   funnel: { submissions: number; attendances: number; linkedSubmissions: number };
 };
 /** Pure, shared dashboard/PDF math. No contacts, notes, owners or raw Graph responses. */
-export function buildMarketingReport(scope: MarketingReportScope, source: ReportSource) {
-  // The current report schema labels attributed Meta leads as leads and cannot
-  // represent Google conversions. Refuse the entire scope, including a Google
-  // campaign appearing after the first page, rather than emit misleading totals.
+export function buildMarketingReport(
+  scope: MarketingReportScope,
+  source: ReportSource,
+  reconciled?: MarketingCampaign[],
+) {
+  // The private snapshot provides CRM counts and the authorized campaign set.
+  // A Google row is only usable after checking its account coverage against the Google RPC.
   if (source.items.length !== source.total) {
     throw new Error("O relatório está incompleto. Reduza o escopo e tente novamente.");
   }
+  const includesGoogle =
+    scope.filters.platform === "google" || source.items.some((row) => row.platform === "google");
+  if (includesGoogle && !reconciled)
+    throw new Error("É preciso conciliar a coleta do Google Ads antes de gerar o relatório.");
+  const campaigns =
+    reconciled ?? source.items.map((c) => marketingCampaignDto(c, source.financial_visible));
   if (
-    scope.filters.platform === "google" ||
-    source.items.some((item) => item.platform === "google")
-  ) {
-    throw new Error(
-      "Relatórios com Google Ads ainda não estão disponíveis. Selecione Meta Ads ou Manual.",
-    );
-  }
-  const campaigns = source.items.map((c) => marketingCampaignDto(c, source.financial_visible));
+    campaigns.length !== source.total ||
+    campaigns.some(
+      (c, i) =>
+        c.id !== source.items[i].id ||
+        c.imobiliaria !== scope.imobiliaria ||
+        (c.platform === "google" && c.collectionCoverage === "error"),
+    )
+  )
+    throw new Error("O relatório está incompleto. Confira as conexões e tente novamente.");
   const range = { since: scope.filters.since, until: scope.filters.until };
+  const analysis = aggregateWindow(campaigns, range, source.financial_visible);
+  const { totals, leadSource } = analysis;
+  const googleOnly = includesGoogle && !leadSource;
   const stats = campaigns.map((c) => campaignStats(c, range.since.slice(0, 7), range));
-  const rows = stats.map((s) => ({
-    id: s.campaign.id,
-    name: s.campaign.name,
-    platform: s.campaign.platform ?? "manual",
-    status: s.campaign.status,
-    currency: s.currency,
-    timezone: s.campaign.accountTimezone,
-    accountId: s.campaign.externalAccountId ?? null,
-    spend: s.spend,
-    leads: s.hasData ? s.leads : null,
-    clicks: s.hasData ? s.clicks : null,
-    impressions: s.hasData ? s.impressions : null,
-    ctr: s.hasData ? s.ctr : null,
-    cpl: s.cpl,
-    reach: s.reach,
-    frequency: s.frequency,
-    updatedAt: s.campaign.lastSyncedAt,
-    coverage:
-      s.campaign.syncStatus === "error"
-        ? "error"
-        : s.campaign.syncStatus === "partial"
-          ? "partial"
-          : s.campaign.dailyMetrics.some((d) => d.date >= range.since && d.date <= range.until)
-            ? "data"
-            : s.campaign.periodAggregate?.since === range.since &&
-                s.campaign.periodAggregate.until === range.until
-              ? s.campaign.periodAggregate.has_data === false && !s.campaign.periodAggregate.reach
-                ? "empty"
-                : "partial"
-              : "pending",
-  }));
+  const rows = stats.map((s) => {
+    const rollup = aggregateWindow([s.campaign], range, source.financial_visible).totals;
+    const google = s.campaign.platform === "google";
+    return {
+      id: s.campaign.id,
+      name: s.campaign.name,
+      platform: s.campaign.platform ?? "manual",
+      status: s.campaign.status,
+      currency: s.currency,
+      timezone: s.campaign.accountTimezone,
+      accountId: s.campaign.externalAccountId ?? null,
+      spend: rollup.spend,
+      ...(google
+        ? { conversions: rollup.conversions, costPerConversion: rollup.costPerConversion }
+        : {}),
+      leads: google ? null : rollup.leads,
+      clicks: s.hasData ? s.clicks : null,
+      impressions: s.hasData ? s.impressions : null,
+      ctr: s.hasData ? s.ctr : null,
+      cpl: rollup.cpl,
+      reach: s.reach,
+      frequency: s.frequency,
+      updatedAt: s.campaign.lastSyncedAt,
+      coverage:
+        s.campaign.collectionCoverage === "complete" && !s.campaign.dailyMetrics.length
+          ? "empty"
+          : s.campaign.collectionCoverage === "partial"
+            ? "partial"
+            : s.campaign.syncStatus === "error"
+              ? "error"
+              : s.campaign.syncStatus === "partial"
+                ? "partial"
+                : s.campaign.dailyMetrics.some(
+                      (d) => d.date >= range.since && d.date <= range.until,
+                    )
+                  ? "data"
+                  : s.campaign.periodAggregate?.since === range.since &&
+                      s.campaign.periodAggregate.until === range.until
+                    ? s.campaign.periodAggregate.has_data === false &&
+                      !s.campaign.periodAggregate.reach
+                      ? "empty"
+                      : "partial"
+                    : "pending",
+    };
+  });
   const coverage = Object.fromEntries(
     ["data", "empty", "pending", "partial", "error"].map((key) => [
       key,
@@ -100,18 +130,50 @@ export function buildMarketingReport(scope: MarketingReportScope, source: Report
     financialVisible: source.financial_visible,
     total: source.total,
     rows,
-    kpis: periodKpis(stats),
-    trend: dailyTrend(campaigns, range.since.slice(0, 7), range),
+    rollup: {
+      googleOnly,
+      leadSource,
+      leadCurrency: totals.leadCurrency,
+      conversions: totals.conversions,
+      costPerConversion: totals.costPerConversion,
+      state: totals.state,
+    },
+    kpis: {
+      ...periodKpis(stats),
+      spend: totals.spend,
+      cpl: totals.cpl,
+      leads: totals.leads,
+      clicks: totals.clicks,
+      impressions: totals.impressions,
+      currency: totals.currency,
+      mixedCurrencies: totals.state === "mixed",
+      cpc: quotient(totals.spend, totals.clicks),
+      cpm: quotient(totals.spend == null ? null : 1000 * totals.spend, totals.impressions),
+    },
+    trend: analysis.daily.map((d) => ({
+      date: d.date,
+      label: d.date.slice(8) + "/" + d.date.slice(5, 7),
+      leads: d.leads,
+      conversions: d.conversions,
+      clicks: d.clicks,
+      spend: d.spend,
+      cpl: d.cpl,
+      ctr: quotient(d.clicks == null ? null : 100 * d.clicks, d.impressions),
+    })),
     funnel: source.funnel,
     coverage,
     timezones: [...new Set(rows.map((r) => r.timezone).filter(Boolean))] as string[],
     definitions: [
-      "Cliques: todos os cliques reportados; não equivalem a cliques no link.",
-      "Leads Meta: uma família de ação por linha, sem somar aliases sobrepostos. Atribuição: configuração unificada solicitada; janela efetiva não verificada.",
-      "Alcance e frequência só aparecem com agregado exato do período; nunca são somados entre dias ou campanhas.",
-      "Submissões recebidas e atendimentos únicos são registros internos do CRM, não conversões atribuídas pela Meta.",
-      "Sem coleta comprovada não significa zero. Valores de moedas diferentes não são somados.",
-      "Cobertura vazia exige consulta completa no mesmo período. O fuso é o da conta; datas não são convertidas pelo navegador.",
+      "Todos os cliques reportados entram no total. Cliques no link representam uma parte desse volume.",
+      includesGoogle
+        ? "O Google atribui conversões fracionadas. O custo por conversão usa apenas o investimento do Google."
+        : "Os leads Meta usam uma família de ações por linha, sem duplicar eventos equivalentes.",
+      leadSource === "meta"
+        ? "O CPL usa apenas gasto e leads reportados pela Meta. O CRM contabiliza separadamente os contatos importados."
+        : "Os leads manuais ficam separados das conversões Google e das submissões do CRM.",
+      "Alcance e frequência exigem um agregado exato do período. A soma entre dias ou campanhas pode repetir pessoas.",
+      "Os totais financeiros exigem moeda conhecida e fuso compatível. Uma coleta parcial permite identificar apenas um subtotal.",
+      "Os dias em branco indicam ausência de observação. A data considera o fuso da conta.",
     ],
   };
 }

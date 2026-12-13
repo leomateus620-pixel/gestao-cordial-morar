@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import { buildEntityReport, reportNumber, type EntityReportSource } from "./entity-report.model";
-import { entityInsightTotals } from "./entity-insights.model";
+import { entityInsightTotals, scopeEntitySpend } from "./entity-insights.model";
 import { renderMarketingReport } from "@/lib/marketing/report-pdf.server";
 
 export function syntheticEntityReportSource(count = 28): EntityReportSource {
@@ -62,6 +62,23 @@ describe("entity PDF snapshot — synthetic source only", () => {
     expect(() => buildEntityReport({ ...source, rows: source.rows.slice(0, 25) })).toThrow(
       /Snapshot incompleto/,
     );
+  });
+  it("narrows financial access before returning rows and cannot restore an RPC denial", () => {
+    const source = syntheticEntityReportSource(3);
+    const restricted = scopeEntitySpend(source, true);
+    expect(restricted.financialVisible).toBe(false);
+    expect(restricted.rows.map((row) => row.spend)).toEqual([null, null, null]);
+    expect(restricted.rows.map((row) => row.clicks)).toEqual(source.rows.map((row) => row.clicks));
+    expect(entityInsightTotals(restricted.rows, restricted.currency)).toMatchObject({
+      spend: null,
+      cpc: null,
+      cpm: null,
+      cpl: null,
+    });
+    expect(buildEntityReport(restricted).kpis.spend).toBeNull();
+    expect(scopeEntitySpend({ ...source, financialVisible: false }, false)).toEqual(restricted);
+    expect(scopeEntitySpend(source, false)).toBe(source);
+    expect(source.rows[0].spend).not.toBeNull();
   });
   it("masks spend and every derived cost again before persistence", () => {
     const report = buildEntityReport({ ...syntheticEntityReportSource(), financialVisible: false });

@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { requireMarketingAction, type AdsContext } from "./authorization.server";
-import type { EntityInsightPage } from "./entity-insights.model";
+import { scopeEntitySpend, type EntityInsightPage } from "./entity-insights.model";
 import { metaGraphVersion } from "./meta.graph.server";
 const scopeSchema = z
   .object({
@@ -61,15 +61,17 @@ export const enqueueMetaEntityInsights = createServerFn({ method: "POST" })
   });
 export const listMetaEntityInsights = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((value: EntityInsightScope & { page?: number; pageSize?: number }) =>
-    scopeSchema
-      .and(
-        z.object({
-          page: z.number().int().min(1).max(10000).default(1),
-          pageSize: z.number().int().min(1).max(100).default(25),
-        }),
-      )
-      .parse(value),
+  .inputValidator(
+    (value: EntityInsightScope & { page?: number; pageSize?: number; omitSpend?: boolean }) =>
+      scopeSchema
+        .and(
+          z.object({
+            page: z.number().int().min(1).max(10000).default(1),
+            pageSize: z.number().int().min(1).max(100).default(25),
+            omitSpend: z.boolean().optional(),
+          }),
+        )
+        .parse(value),
   )
   .handler(async ({ context, data }): Promise<EntityInsightPage> => {
     await requireMarketingAction(context, "read_metrics");
@@ -88,7 +90,7 @@ export const listMetaEntityInsights = createServerFn({ method: "GET" })
       },
     );
     if (error || !page) throw new Error("Não foi possível consultar os resultados deste escopo.");
-    return page as EntityInsightPage;
+    return scopeEntitySpend(page as EntityInsightPage, data.omitSpend);
   });
 export const cancelMetaEntityInsights = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

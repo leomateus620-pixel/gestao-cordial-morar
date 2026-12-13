@@ -25,7 +25,13 @@ function useMarketingHeaderContext({ query, onQueryChange }: Props) {
     (patch: Partial<MarketingDashboardQuery>) => {
       const next = changeMarketingQuery(filters, patch);
       if (onQueryChange) onQueryChange(next);
-      else void navigate({ to: "/marketing", search: next, replace: true });
+      else
+        void navigate({
+          to: "/marketing",
+          search: next,
+          replace: "search" in patch || "leadSearch" in patch,
+          resetScroll: false,
+        });
     },
     [filters, navigate, onQueryChange],
   );
@@ -76,11 +82,9 @@ export function MarketingHeaderSearchInput(props: Props) {
             apply({ [field]: draft });
           }
         }}
-        placeholder={
-          contactSearch ? "Buscar contato no Marketing…" : "Buscar campanha no Marketing…"
-        }
+        placeholder={contactSearch ? "Buscar contato…" : "Buscar campanha…"}
         aria-label={contactSearch ? "Buscar contato no Marketing" : "Buscar campanha no Marketing"}
-        className="h-7 min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-foreground/65 focus:outline-none sm:h-6"
+        className="h-7 w-0 min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-foreground/65 focus:outline-none sm:h-6"
       />
       {draft ? (
         <button
@@ -113,7 +117,7 @@ export function MarketingPlatformSwitcher(props: Props) {
       role="group"
       aria-label="Plataforma de anúncios"
       className={cn(
-        "flex min-w-0 items-center gap-1 rounded-full border border-border/60 bg-card/75 p-1",
+        "flex shrink-0 items-center gap-1 rounded-full border border-border/60 bg-card/75 p-1",
         props.className,
       )}
     >
@@ -127,7 +131,8 @@ export function MarketingPlatformSwitcher(props: Props) {
           key={value}
           type="button"
           aria-pressed={filters.platform === value}
-          onClick={() => apply({ platform: value })}
+          title={filters.platform === value ? "Exibir todos os canais" : label}
+          onClick={() => apply({ platform: filters.platform === value ? "" : value })}
           className={cn(
             "flex min-h-10 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full px-3 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none",
             filters.platform === value

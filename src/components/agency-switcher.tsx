@@ -26,9 +26,8 @@ export function AgencySwitcher(props: SwitcherProps = {}) {
   const agency = useApp((s) => s.agency);
   const setAgency = useApp((s) => s.setAgency);
   const [activeAgency, setActiveAgency] = useState<CatalogAgency>(value ?? agency);
-  const displayedAgency = includeBoth ? value : activeAgency;
+  const displayedAgency = value ?? activeAgency;
   const pendingFrame = useRef<number | null>(null);
-  const pointerHandled = useRef(false);
 
   useEffect(() => {
     if (!includeBoth) setActiveAgency(value ?? agency);
@@ -68,27 +67,15 @@ export function AgencySwitcher(props: SwitcherProps = {}) {
         className,
       )}
     >
-
       {(includeBoth ? catalogOptions : options).map((o) => (
         <button
           key={o.id}
           type="button"
           aria-pressed={displayedAgency === o.id}
-          onPointerDown={(event) => {
-            if (includeBoth) return;
-            if (event.pointerType === "mouse" && event.button !== 0) return;
-            pointerHandled.current = true;
+          data-brand={o.id}
+          onClick={(event) => {
+            if (controlled) event.currentTarget.focus({ preventScroll: true });
             changeAgency(o.id);
-          }}
-          onClick={() => {
-            if (pointerHandled.current) {
-              pointerHandled.current = false;
-              return;
-            }
-            changeAgency(o.id);
-          }}
-          onKeyDown={(event) => {
-            if (!includeBoth && (event.key === "Enter" || event.key === " ")) changeAgency(o.id);
           }}
           style={displayedAgency === o.id ? { background: o.color, color: "#fff" } : undefined}
           className={cn(
@@ -98,7 +85,6 @@ export function AgencySwitcher(props: SwitcherProps = {}) {
               ? "shadow-[0_6px_18px_-6px_rgba(23,27,33,0.35)]"
               : "text-foreground/60 [@media(hover:hover)]:hover:text-foreground/85",
           )}
-
         >
           {o.label}
         </button>

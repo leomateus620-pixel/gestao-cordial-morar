@@ -21,10 +21,8 @@ vi.mock("@/lib/access-control", () => ({ isAdminUser: () => true }));
 vi.mock("../../src/components/marketing/GoogleMarketingView", () => ({
   GoogleMarketingView: () => createElement("div", {}, "Conteúdo anterior"),
 }));
-import {
-  GoogleMarketingSection,
-  collectionTimestamp,
-} from "../../src/components/marketing/GoogleMarketingSection";
+import { GoogleMarketingSection } from "../../src/components/marketing/GoogleMarketingSection";
+import { collectionTimestamp } from "../../src/components/marketing/google-metrics";
 
 const props = {
   agency: "cordial" as const,

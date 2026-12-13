@@ -4,7 +4,7 @@ import {
   AtendimentoCompactCard,
   type AtendimentoCardDensity,
 } from "@/components/atendimentos/AtendimentoCompactCard";
-import { pipelineStageUi } from "@/components/atendimentos/pipeline-ui";
+import { StageIcon } from "./StageHeading";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -90,13 +90,10 @@ export function AtendimentoStageExpandedView({
   const rendered = visible.slice(0, shownCount);
 
   return (
-    <section aria-labelledby="atendimento-stage-title" className="min-w-0 space-y-3">
+    <section aria-labelledby="atendimento-stage-title" className="att-expanded min-w-0 space-y-3">
       <header className="flex flex-col gap-3 rounded-2xl border border-[var(--att-border)] bg-[var(--att-surface-elevated)] px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div className="flex min-w-0 items-start gap-3">
-          <span
-            aria-hidden="true"
-            className={cn("mt-1 h-9 w-1 shrink-0 rounded-full", pipelineStageUi[stage].dot)}
-          />
+          <StageIcon stage={stage} size={24} />
           <div className="min-w-0">
             <p className="text-xs font-medium text-[var(--att-ink-secondary)] [overflow-wrap:anywhere]">
               {context}
@@ -147,7 +144,7 @@ export function AtendimentoStageExpandedView({
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Nome, telefone, interesse…"
-              className="h-10 rounded-xl border-[var(--att-border)] bg-[var(--att-surface)] pl-9 pr-10 text-[var(--att-ink)] [&::-webkit-search-cancel-button]:appearance-none"
+              className="min-h-11 w-full rounded-xl border-[var(--att-border)] bg-[var(--att-surface)] pl-9 pr-10 text-[var(--att-ink)] [&::-webkit-search-cancel-button]:appearance-none"
             />
             {query ? (
               <Button
@@ -163,7 +160,7 @@ export function AtendimentoStageExpandedView({
             ) : null}
           </div>
         </div>
-        <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:w-[440px]">
+        <div className="att-expanded-filters grid min-w-0 gap-2 grid-cols-[1.3fr_1fr] sm:grid-cols-2 xl:w-[440px]">
           <div className="min-w-0">
             <label
               htmlFor="attendance-stage-sort"
@@ -174,7 +171,7 @@ export function AtendimentoStageExpandedView({
             <Select value={sort} onValueChange={(value) => setSort(value as StageAttendanceSort)}>
               <SelectTrigger
                 id="attendance-stage-sort"
-                className="h-10 rounded-xl border-[var(--att-border)] bg-[var(--att-surface)] text-[var(--att-ink)]"
+                className="min-h-11 w-full rounded-xl border-[var(--att-border)] bg-[var(--att-surface)] text-[var(--att-ink)]"
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <ArrowUpDown
@@ -205,7 +202,7 @@ export function AtendimentoStageExpandedView({
             >
               <SelectTrigger
                 id="attendance-stage-density"
-                className="h-10 rounded-xl border-[var(--att-border)] bg-[var(--att-surface)] text-[var(--att-ink)]"
+                className="min-h-11 w-full rounded-xl border-[var(--att-border)] bg-[var(--att-surface)] text-[var(--att-ink)]"
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <LayoutGrid

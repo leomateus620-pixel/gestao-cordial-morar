@@ -27,7 +27,6 @@ import {
   attendanceListQueryKey,
   attendanceBrokersQueryKey,
   attendanceHistoryQueryKey,
-  rollbackAttendanceTransition,
 } from "@/lib/atendimentos/query-cache";
 export {
   ATTENDANCES_QUERY_KEY,
@@ -130,13 +129,42 @@ export function useAttendances(
       id: string;
       patch: Parameters<typeof updateAttendance>[0]["data"]["patch"];
     }) => updateAttendance({ data: { id: vars.id, patch: vars.patch } }),
-    onMutate: () => ({ queryKey }),
-    onSuccess: (updated, _vars, context) => {
-      qc.setQueryData<Atendimento[]>(context.queryKey, (current) =>
-        current?.map((item) => (item.id === updated.id ? updated : item)),
+    onMutate: async () => {
+      await qc.cancelQueries({ queryKey, exact: true });
+      return { queryKey };
+    },
+    onSuccess: (updated, { patch }, context) => {
+      const onlyReturn = Boolean(
+        patch.proximoRetorno &&
+        Object.keys(patch).every((key) =>
+          ["proximoRetorno", "proximoPasso", "status"].includes(key),
+        ),
       );
-      qc.invalidateQueries({ queryKey: attendanceHistoryQueryKey(updated.id) });
-      invalidate();
+      qc.setQueryData<Atendimento[]>(context.queryKey, (current) =>
+        current?.map((item) => {
+          if (item.id !== updated.id) return item;
+          // The write DTO doesn't contain relationships or activity. Preserve them
+          // on a scheduled return instead of reloading the whole portfolio.
+          if (onlyReturn)
+            return {
+              ...item,
+              proximoRetorno: updated.proximoRetorno,
+              proximoPasso: updated.proximoPasso,
+              status: updated.status,
+              atualizadoEm: updated.atualizadoEm,
+            };
+          return updated;
+        }),
+      );
+      void qc.invalidateQueries({ queryKey: attendanceHistoryQueryKey(updated.id) });
+      if ("proximoRetorno" in patch) void qc.invalidateQueries({ queryKey: ["agenda", "events"] });
+      if (onlyReturn) {
+        void qc.invalidateQueries({ queryKey: context.queryKey, exact: true, refetchType: "none" });
+        void qc.invalidateQueries({ queryKey: ["equipe-performance"] });
+      } else void invalidate();
+    },
+    onError: (_error, _vars, context) => {
+      if (context) void qc.invalidateQueries({ queryKey: context.queryKey, exact: true });
     },
   });
   const brokersQuery = useQuery({
@@ -150,32 +178,25 @@ export function useAttendances(
   const stageMutation = useMutation({
     mutationFn: (vars: { id: string; to: PipelineStage }) =>
       transitionAttendanceStage({ data: vars }),
-    onMutate: async ({ id, to }) => {
+    onMutate: async () => {
       await qc.cancelQueries({ queryKey, exact: true });
-      const previous = qc.getQueryData<Atendimento[]>(queryKey)?.find((item) => item.id === id);
-      qc.setQueryData<Atendimento[]>(queryKey, (current) =>
+      return { queryKey };
+    },
+    // Keep the source untouched during the request. A refused move has nothing to undo.
+    onSuccess: (updated, _variables, context) => {
+      qc.setQueryData<Atendimento[]>(context.queryKey, (current) =>
         current?.map((item) =>
-          item.id === id
-            ? {
-                ...item,
-                pipelineStage: to,
-                atualizadoEm: new Date().toISOString(),
-              }
+          item.id === updated.id
+            ? { ...item, ...updated, visita: item.visita, ultimaAcao: item.ultimaAcao }
             : item,
         ),
       );
-      return { previous, queryKey };
+      void qc.invalidateQueries({ queryKey: context.queryKey, exact: true, refetchType: "none" });
+      void qc.invalidateQueries({ queryKey: attendanceHistoryQueryKey(updated.id) });
+      void qc.invalidateQueries({ queryKey: ["equipe-performance"] });
     },
-    onError: (_error, _vars, context) => {
-      if (context?.previous) {
-        qc.setQueryData<Atendimento[]>(context.queryKey, (current) =>
-          rollbackAttendanceTransition(current, context.previous),
-        );
-      }
-    },
-    onSettled: (_data, _error, vars) => {
-      qc.invalidateQueries({ queryKey: attendanceHistoryQueryKey(vars.id) });
-      invalidate();
+    onError: (_error, _variables, context) => {
+      if (context) void qc.invalidateQueries({ queryKey: context.queryKey, exact: true });
     },
   });
 

@@ -1,9 +1,16 @@
+import {
+  operationalScroller,
+  operationalScrollY,
+} from "@/components/operacao/useOperationalViewport";
+import { useIsDesktopViewport } from "@/lib/atendimentos/use-media-query";
+import "@/components/atendimentos/atendimentos.css";
 import { attendanceDateRange } from "@/lib/atendimentos/period";
 import { createFileRoute, type SearchSchemaInput } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertCircle,
+  Clock3,
+  Info,
   BarChart3,
   FileDown,
   Inbox,
@@ -44,11 +51,11 @@ import {
   type AtendimentoActionPayload,
 } from "@/components/atendimentos/AtendimentoActionsDialog";
 import { buildLocalIso } from "@/components/atendimentos/atendimento-action-utils";
+import { AtendimentoFilters } from "@/components/atendimentos/AtendimentoFilters";
 import {
-  AtendimentoFilters,
   countActiveAtendimentoFilters,
   getActiveAtendimentoFilterChips,
-} from "@/components/atendimentos/AtendimentoFilters";
+} from "@/components/atendimentos/active-filters";
 import { AtendimentoFormModal } from "@/components/atendimentos/AtendimentoFormModal";
 import {
   AtendimentoSummaryCards,
@@ -145,6 +152,7 @@ export const Route = createFileRoute("/_app/atendimentos")({
 
 function Page() {
   const session = useSession();
+  const desktop = useIsDesktopViewport();
   const readOnly = !canWriteAttendances(session);
   const canViewFinancialInsights = canSeeFinancialInsights(session);
   const canAssignBroker =
@@ -170,20 +178,49 @@ function Page() {
   const view = workspace.kind === "lista" ? "list" : "kanban";
   const navigate = Route.useNavigate();
 
+  const perTrack = useRef(
+    new Map<
+      CommercialTrack,
+      { overdue: boolean; stage: PipelineStage; previous?: PipelineStage }
+    >(),
+  );
+  const stageBeforeOverdue = useRef<PipelineStage | undefined>(undefined);
   const setTrack = (nextTrack: CommercialTrack) => {
     if (nextTrack === track) return;
-    navigate({
+    perTrack.current.set(track, {
+      overdue: overdueOnly,
+      stage: selectedStage,
+      previous: stageBeforeOverdue.current,
+    });
+    const saved = perTrack.current.get(nextTrack);
+    stageBeforeOverdue.current = saved?.previous;
+    setFallbackStage("primeiro_contato");
+    void navigate({
       to: ".",
-      search: (prev) => ({ ...prev, track: nextTrack, id: undefined }),
+      search: (prev) => ({
+        ...prev,
+        track: nextTrack,
+        id: undefined,
+        etapa: saved?.stage,
+        atrasados: saved?.overdue ? "1" : undefined,
+      }),
       resetScroll: false,
     });
-    if (!etapa) setFallbackStage("primeiro_contato");
   };
 
   const setOverdueOnly = (next: boolean) => {
+    if (next) stageBeforeOverdue.current = selectedStage;
+    const urgent = baseScopedAtendimentos
+      .filter((item) => isAtendimentoOverdue(item))
+      .sort((a, b) => (a.proximoRetorno ?? "").localeCompare(b.proximoRetorno ?? ""));
+    const focusStage = next ? urgent[0]?.pipelineStage : stageBeforeOverdue.current;
     void navigate({
       to: ".",
-      search: (prev) => ({ ...prev, atrasados: next ? "1" : undefined }),
+      search: (prev) => ({
+        ...prev,
+        etapa: focusStage && isWorkspacePipelineStage(focusStage) ? focusStage : prev.etapa,
+        atrasados: next ? "1" : undefined,
+      }),
       resetScroll: false,
     });
   };
@@ -208,7 +245,7 @@ function Page() {
   const [statusAnnouncement, setStatusAnnouncement] = useState("");
 
   useRegisterPageSearch({
-    placeholder: "Buscar atendimentos: nome, telefone, bairro, origem, corretor…",
+    placeholder: "Buscar atendimento…",
     value: query,
     onChange: setQuery,
   });
@@ -247,6 +284,8 @@ function Page() {
   const kanbanRailRef = useRef<HTMLDivElement | null>(null);
   const scrollPositions = useRef(new Map<string, { y: number; x: number }>());
   const overviewStage = useRef<PipelineStage | undefined>(undefined);
+  const expandOrigin = useRef<HTMLElement | null>(null);
+  const expandedStage = useRef<PipelineStage | undefined>(undefined);
   const scrollScope = useRef("");
 
   const [density, setDensity] = useState<AtendimentoCardDensity>("compacta");
@@ -287,7 +326,7 @@ function Page() {
       detailOrigin.current = id;
       rememberVisibleNeighbors(id);
       scrollPositions.current.set(scrollScope.current, {
-        y: window.scrollY,
+        y: operationalScrollY(),
         x: kanbanRailRef.current?.scrollLeft ?? 0,
       });
     }
@@ -323,7 +362,16 @@ function Page() {
 
   function expandStage(stage: PipelineStage) {
     if (!isWorkspacePipelineStage(stage)) return;
-    if (workspace.kind !== "etapa") overviewStage.current = selectedStage;
+    if (workspace.kind !== "etapa") {
+      overviewStage.current = selectedStage;
+      expandedStage.current = stage;
+      expandOrigin.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      scrollPositions.current.set(scrollScope.current, {
+        y: operationalScrollY(),
+        x: kanbanRailRef.current?.scrollLeft ?? 0,
+      });
+    }
     void navigate({
       to: ".",
       search: (prev) => expandAttendanceStage(prev, stage),
@@ -353,7 +401,9 @@ function Page() {
     searchOutsideScope,
     atendimentos,
     filteredAtendimentos: baseFilteredAtendimentos,
+    trackAtendimentos,
     trackCounts,
+    dataUpdatedAt,
     brokers,
     isLoading,
     isFetching,
@@ -409,28 +459,45 @@ function Page() {
     [filters, brokers],
   );
 
+  const portfolio = useMemo(
+    () => computePortfolioComposition(trackAtendimentos),
+    [trackAtendimentos],
+  );
+  const countsReady = isReady || dataUpdatedAt > 0;
+  const columnPositions = useRef(new Map<string, { top: number; limit: number }>());
+  const columnScope = JSON.stringify([
+    session?.id,
+    track,
+    agency,
+    clienteIdFilter,
+    filters,
+    query,
+    overdueOnly,
+  ]);
   const scrollKey = JSON.stringify([
+    overdueOnly,
     session?.id,
     track,
     agency,
     clienteIdFilter,
     workspace.kind,
-    workspace.kind === "etapa" ? selectedStage : null,
+    workspace.kind === "etapa" || (!desktop && workspace.kind === "funil") ? selectedStage : null,
   ]);
 
   useEffect(() => {
     const remember = () => {
       scrollPositions.current.set(scrollScope.current, {
-        y: window.scrollY,
+        y: operationalScrollY(),
         x: kanbanRailRef.current?.scrollLeft ?? 0,
       });
       if (scrollPositions.current.size > 24) {
         scrollPositions.current.delete(scrollPositions.current.keys().next().value!);
       }
     };
-    window.addEventListener("scroll", remember, { passive: true });
-    return () => window.removeEventListener("scroll", remember);
-  }, []);
+    const scroller = operationalScroller();
+    scroller.addEventListener("scroll", remember, { passive: true });
+    return () => scroller.removeEventListener("scroll", remember);
+  }, [desktop]);
 
   useEffect(() => {
     if (isLoading) return;
@@ -440,8 +507,19 @@ function Page() {
         workspace.kind === "etapa" ? document.getElementById("atendimento-stage-title") : null;
       const saved = scrollPositions.current.get(scrollKey);
       if (heading) heading.focus({ preventScroll: true });
-      window.scrollTo({
-        top: saved?.y ?? (heading ? heading.getBoundingClientRect().top + window.scrollY - 112 : 0),
+      if (workspace.kind !== "etapa" && expandedStage.current) {
+        const origin = expandOrigin.current;
+        const button = origin?.isConnected
+          ? origin
+          : document.querySelector<HTMLElement>('[data-expand="' + expandedStage.current + '"]');
+        button?.focus({ preventScroll: true });
+        expandedStage.current = undefined;
+        expandOrigin.current = null;
+      }
+      operationalScroller().scrollTo({
+        top:
+          saved?.y ??
+          (heading ? heading.getBoundingClientRect().top + operationalScrollY() - 112 : 0),
         behavior: "instant",
       });
       if (kanbanRailRef.current && saved?.x) {
@@ -463,7 +541,7 @@ function Page() {
   function restoreDetailFocusAndScroll() {
     const saved = scrollPositions.current.get(scrollScope.current);
     if (saved) {
-      window.scrollTo({ top: saved.y, behavior: "instant" });
+      operationalScroller().scrollTo({ top: saved.y, behavior: "instant" });
       if (kanbanRailRef.current) kanbanRailRef.current.scrollLeft = saved.x;
     }
     const candidateIds = [
@@ -563,7 +641,7 @@ function Page() {
         replace: true,
       });
     }
-    if (!etapa) setFallbackStage(target.pipelineStage);
+    if (!etapa && !detailOrigin.current) setFallbackStage(target.pipelineStage);
   }, [
     atendimentos,
     clienteIdFilter,
@@ -626,7 +704,7 @@ function Page() {
       origin.focus({ preventScroll: true });
     } else {
       const heading =
-        document.getElementById("attendance-detail-title") ??
+        document.querySelector<HTMLElement>("[data-attendance-title]") ??
         document.getElementById(`atendimento-open-${id}`) ??
         card ??
         document.getElementById("atendimento-stage-title") ??
@@ -883,22 +961,21 @@ function Page() {
   const agencyLabel =
     agency === "todas" ? "Todas as imobiliárias" : agency === "cordial" ? "Cordial" : "Morar";
   const scopeLabel = `${trackLabel(track)} · ${agencyLabel}${overdueOnly ? " · Somente atrasados" : ""}${clienteIdFilter ? " · Recorte por cliente" : ""}`;
-  const hasAnyActiveFilter = activeFilterCount > 0 || overdueOnly;
+  const hasAnyActiveFilter = activeFilterCount > 0;
 
   function clearAllFilters() {
     applyFilters(defaultAtendimentoFilters);
-    if (overdueOnly) setOverdueOnly(false);
   }
 
   return (
     <AttendanceReadOnlyContext.Provider value={readOnly}>
-      <div className="attendance-workspace space-y-2.5">
+      <div className="attendance-workspace att-page space-y-3">
         <span role="status" aria-live="polite" className="sr-only">
           {statusAnnouncement}
         </span>
 
         {/* Cabeçalho baixo e íntegro */}
-        <header className="space-y-2">
+        <header className="att-top space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
               <div className="flex items-center gap-2.5">
@@ -914,12 +991,52 @@ function Page() {
                   Atendimentos
                 </h1>
               </div>
-              {workspace.kind !== "etapa" ? (
-                <PortfolioCompositionPopover composition={composition} />
-              ) : null}
+              {workspace.kind !== "etapa" &&
+                (countsReady ? (
+                  <PortfolioCompositionPopover
+                    className="att-composition"
+                    composition={portfolio}
+                    visible={filteredAtendimentos.length}
+                  />
+                ) : (
+                  <span
+                    className="att-composition op-skeleton"
+                    aria-label="Carregando a carteira"
+                  />
+                ))}
+              {agency !== "todas" && (
+                <div className="att-brand">
+                  <span
+                    title={
+                      countsReady
+                        ? allAtendimentos.length -
+                          atendimentos.length +
+                          " atendimentos de outra imobiliária ocultos"
+                        : undefined
+                    }
+                  >
+                    <Info size={14} />
+                    {agency === "cordial" ? "Cordial" : "Morar"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAgency("todas");
+                      if (imobiliaria)
+                        void navigate({
+                          to: ".",
+                          search: (prev) => ({ ...prev, imobiliaria: undefined }),
+                          resetScroll: false,
+                        });
+                    }}
+                  >
+                    Mostrar todas
+                  </button>
+                </div>
+              )}
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div className="att-creation flex shrink-0 flex-wrap items-center gap-2">
               {isAdmin && workspace.kind !== "etapa" ? (
                 <button
                   type="button"
@@ -937,10 +1054,13 @@ function Page() {
                 <button
                   type="button"
                   onClick={() => setOpen(true)}
+                  aria-label="Novo atendimento"
                   className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[var(--att-copper)] px-4 text-xs font-semibold text-white shadow-xs transition-colors duration-150 hover:bg-[var(--att-copper-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--att-primary)] sm:text-sm"
                 >
                   <Plus className="size-4 shrink-0" aria-hidden="true" />
-                  <span>Novo atendimento</span>
+                  <span>
+                    Novo<span className="att-full-cta"> atendimento</span>
+                  </span>
                 </button>
               )}
             </div>
@@ -948,47 +1068,44 @@ function Page() {
 
           {/* Barra de controles coerente (quebra em grupos antes de cortar título ou trilha) */}
           {workspace.kind !== "etapa" ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--att-border)] pb-2.5">
+            <div className="att-controls">
               <div className="flex flex-wrap items-center gap-2">
                 <PipelineTrackSelector
                   value={track}
                   onChange={setTrack}
                   counts={trackCounts}
-                  compact
+                  pending={!countsReady}
                 />
-
-                {/* Ação discreta de Retornos atrasados (1 clique) */}
                 <button
                   type="button"
                   onClick={() => setOverdueOnly(!overdueOnly)}
                   aria-pressed={overdueOnly}
-                  className={cn(
-                    "inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--att-primary)]",
-                    overdueOnly
-                      ? "border-[var(--att-danger)] bg-[var(--att-danger)] text-white"
-                      : baseOverdueCount > 0
-                        ? "border-[var(--att-danger-border)] bg-[var(--att-danger-bg)] text-[var(--att-danger)] hover:brightness-97"
-                        : "border-[var(--att-border)] bg-[var(--att-surface-elevated)] text-[var(--att-ink-secondary)] hover:border-[var(--att-border-strong)] hover:text-[var(--att-ink)]",
-                  )}
+                  className="att-overdue"
+                  disabled={!countsReady}
+                  aria-label={
+                    "Retornos atrasados" +
+                    (countsReady ? " · " + baseOverdueCount : "") +
+                    (overdueOnly ? " · Ver todos" : "")
+                  }
                 >
-                  <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span className="whitespace-nowrap">Retornos atrasados</span>
-                  <span
-                    className={cn(
-                      "rounded-md px-1.5 py-0.5 font-display text-[11px] font-semibold tabular-nums leading-none",
-                      overdueOnly
-                        ? "bg-white/20 text-white"
-                        : baseOverdueCount > 0
-                          ? "bg-[var(--att-danger)]/12 text-[var(--att-danger)]"
-                          : "bg-[var(--att-surface-subtle)] text-[var(--att-ink)]",
-                    )}
-                  >
-                    {baseOverdueCount}
+                  <Clock3 size={16} aria-hidden />
+                  <span className="att-delay-label">Retornos atrasados</span>
+                  <span className="att-delay-short" aria-hidden>
+                    Atrasos
                   </span>
+                  {countsReady ? (
+                    <strong>{baseOverdueCount}</strong>
+                  ) : (
+                    <span className="op-skeleton" />
+                  )}
+                  {overdueOnly && (
+                    <span className="att-clear">
+                      Ver todos <X size={15} />
+                    </span>
+                  )}
                 </button>
               </div>
-
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="att-tools flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setFiltersOpen((v) => !v)}
@@ -1008,18 +1125,6 @@ function Page() {
                     </span>
                   ) : null}
                 </button>
-
-                {hasAnyActiveFilter ? (
-                  <button
-                    type="button"
-                    onClick={clearAllFilters}
-                    aria-label="Limpar filtros"
-                    className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface-elevated)] px-2.5 text-xs font-semibold text-[var(--att-ink-secondary)] transition-colors duration-150 hover:border-[var(--att-border-strong)] hover:text-[var(--att-ink)]"
-                  >
-                    <RotateCcw className="size-3.5" aria-hidden="true" />
-                    <span className="hidden sm:inline">Limpar</span>
-                  </button>
-                ) : null}
 
                 {/* Alternador Funil / Lista */}
                 <div
@@ -1099,26 +1204,13 @@ function Page() {
           brokerOptions={brokers}
         />
 
-        {/* Faixa de filtros ativos (incluindo Retornos atrasados e fonteProspeccao) */}
+        {/* Filtros adicionais. Atrasos são controlados no seletor da trilha. */}
         {hasAnyActiveFilter ? (
           <div
             aria-label="Filtros aplicados"
             className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface)] px-3 py-2 text-xs"
           >
             <span className="font-semibold text-[var(--att-ink-secondary)]">Filtros ativos:</span>
-            {overdueOnly ? (
-              <span className="inline-flex items-center gap-1 rounded-lg border border-[var(--att-danger-border)] bg-[var(--att-danger-bg)] px-2 py-0.5 font-semibold text-[var(--att-danger)]">
-                Retornos atrasados ({filteredAtendimentos.length})
-                <button
-                  type="button"
-                  onClick={() => setOverdueOnly(false)}
-                  aria-label="Remover filtro Retornos atrasados"
-                  className="rounded p-0.5 hover:bg-black/5"
-                >
-                  <X className="size-3" aria-hidden="true" />
-                </button>
-              </span>
-            ) : null}
             {activeFilterChips.map((chip) => (
               <span
                 key={chip.key}
@@ -1150,29 +1242,6 @@ function Page() {
             </button>
           </div>
         ) : null}
-
-        {agency !== "todas" && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface)] px-3.5 py-2 text-xs text-[var(--att-ink)]">
-            <span>
-              Mostrando só <strong>{agency === "cordial" ? "Cordial" : "Morar"}</strong>
-              {allAtendimentos.length - atendimentos.length > 0
-                ? ` · ${allAtendimentos.length - atendimentos.length} atendimento(s) da outra imobiliária ocultos`
-                : ""}
-            </span>
-            <button
-              type="button"
-              className="font-semibold text-[var(--att-primary)] underline underline-offset-2"
-              onClick={() => {
-                setAgency("todas");
-                if (imobiliaria) {
-                  navigate({ to: ".", search: (prev) => ({ ...prev, imobiliaria: undefined }) });
-                }
-              }}
-            >
-              Mostrar todas
-            </button>
-          </div>
-        )}
 
         {searchOutsideScope.length > 0 && (
           <div className="space-y-1 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface)] px-3.5 py-2 text-xs text-[var(--att-ink)]">
@@ -1241,23 +1310,26 @@ function Page() {
         ) : null}
 
         {/* Navegação compacta por etapas + Resumo recolhível */}
-        <AtendimentoSummaryCards
-          composition={composition}
-          selectedStage={selectedStage}
-          onStageChange={setSelectedStage}
-          onExpandStage={expandStage}
-          showInsights={summaryOpen && workspace.kind !== "etapa"}
-          canViewFinancialInsights={canViewFinancialInsights}
-          overdueOnly={overdueOnly}
-          onToggleOverdueOnly={() => setOverdueOnly(!overdueOnly)}
-        />
+        {countsReady ? (
+          <AtendimentoSummaryCards
+            composition={composition}
+            selectedStage={selectedStage}
+            onStageChange={setSelectedStage}
+            onExpandStage={expandStage}
+            showInsights={summaryOpen && workspace.kind !== "etapa"}
+            canViewFinancialInsights={canViewFinancialInsights}
+            isBoard={workspace.kind === "funil"}
+          />
+        ) : (
+          isLoading && <div className="att-index op-skeleton" aria-hidden />
+        )}
 
         {workspace.kind === "etapa" ? (
           <AtendimentoStageExpandedView
             key={`${workspace.stage}:${track}:${agency}`}
             stage={workspace.stage}
             atendimentos={grouped.byStage[workspace.stage]}
-            context={`${scopeLabel} · Filtros globais aplicados`}
+            context={scopeLabel}
             onBack={() =>
               void navigate({
                 to: ".",
@@ -1295,11 +1367,16 @@ function Page() {
         ) : (
           <section className="space-y-2.5">
             {isLoading ? (
-              <EmptyState
-                title="Carregando atendimentos..."
-                description="Buscando registros na nuvem."
-                icon={<Inbox className="size-5" />}
-              />
+              <div role="status" className="att-skeleton">
+                <span className="sr-only">Carregando atendimentos…</span>
+                {[1, 2, 3, 4, 5].map((key) => (
+                  <div key={key}>
+                    <span />
+                    <span />
+                    <span />
+                  </div>
+                ))}
+              </div>
             ) : isError && !filteredAtendimentos.length ? (
               <EmptyState
                 title="Não foi possível carregar os atendimentos."
@@ -1318,6 +1395,8 @@ function Page() {
             ) : filteredAtendimentos.length > 0 ? (
               view === "kanban" ? (
                 <AtendimentoKanban
+                  scope={columnScope}
+                  positions={columnPositions}
                   atendimentos={filteredAtendimentos}
                   selectedStage={selectedStage}
                   onSelectedStageChange={setSelectedStage}

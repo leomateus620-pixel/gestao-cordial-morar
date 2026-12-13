@@ -32,10 +32,8 @@ import { RichToolResult, StepTimeline } from "./RichResults";
 import "./assistant.css";
 import { useAssistantLauncher } from "./AssistantLauncher";
 
-export { contextFromLocation, contextSuggestions } from "@/lib/agent/context-routing";
 import {
   contextFromLocation,
-  contextSuggestions,
   preferredBotForContext,
   contextForActiveBot,
 } from "@/lib/agent/context-routing";
@@ -67,16 +65,25 @@ function GlobalAssistantPanel() {
   const catalog = useAssistantCatalog();
   const bots = catalog.bots;
   const active = bots.filter((b) => b.active);
-  const preferred = bots.find((entry) => entry.id === preferredBotForContext(context));
+  const preferred = bots.find(
+    (entry) =>
+      entry.id ===
+      (!context && location.pathname === "/atendimentos"
+        ? "lead"
+        : preferredBotForContext(context)),
+  );
   const bot = preferred ?? bots[0];
   const chatBot = bot?.active ? bot : active[0];
   const chatContext = contextForActiveBot(chatBot?.id ?? "agenda", context);
-  const chat = useAssistant(chatBot?.id ?? "agenda", undefined, chatContext);
+  // The launcher never renders the inbox. In particular, the Marketing chooser has no
+  // default conversation and must not start an Agenda read in the background.
+  const chat = useAssistant(chatBot?.id ?? "agenda", undefined, chatContext, false);
   const focus = useAssistantContext(copilot ? context : undefined);
   useEffect(() => {
     if (!active.length) return;
     function shortcut(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k" && !event.shiftKey) {
+        if (location.pathname === "/marketing" || location.pathname === "/atendimentos") return;
         if (session?.modules.includes("busca") && location.pathname !== "/imoveis") return;
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -86,13 +93,16 @@ function GlobalAssistantPanel() {
     window.addEventListener("keydown", shortcut, true);
     return () => window.removeEventListener("keydown", shortcut, true);
   }, [active.length, session?.modules, location.pathname]);
+  const resetConversation = chat.reset;
   useEffect(() => {
     setCopilot(false);
+    setCommand(false);
+    setQuery("");
     setDraft("");
     setPickedContext(undefined);
     setContextCleared(false);
-    chat.reset();
-  }, [location.pathname, location.searchStr]);
+    resetConversation();
+  }, [location.pathname, location.searchStr, resetConversation, setCopilot]);
   if (!session || !active.length || !bot || !chatBot || catalog.isError) return null;
   function openWorkspace(botId: string, prompt?: string, conversation?: string) {
     setCommand(false);
@@ -110,7 +120,7 @@ function GlobalAssistantPanel() {
   }
   return (
     <>
-      <Sheet open={copilot} onOpenChange={setCopilot}>
+      <Sheet open={copilot && location.pathname !== "/marketing"} onOpenChange={setCopilot}>
         <SheetContent
           ref={drawerViewport}
           closeLabel="Fechar copiloto"
@@ -192,7 +202,9 @@ function GlobalAssistantPanel() {
                         />
                       )}
                       <p className="assistant-message-content">{m.content}</p>
-                      {chat.busy && !m.failed && index === chat.messages.length - 1 && <AssistantResponseStatus streaming={!!m.content} />}
+                      {chat.busy && !m.failed && index === chat.messages.length - 1 && (
+                        <AssistantResponseStatus streaming={!!m.content} />
+                      )}
                       {m.results.map((r, i) => (
                         <RichToolResult key={i} result={r} />
                       ))}
@@ -264,42 +276,53 @@ function GlobalAssistantPanel() {
           )}
         </SheetContent>
       </Sheet>
-      <Dialog open={command} onOpenChange={setCommand}>
+      <Dialog
+        open={command || (copilot && location.pathname === "/marketing")}
+        onOpenChange={(open) => {
+          if (!open) setCopilot(false);
+          setCommand(open);
+        }}
+      >
         <DialogContent className="!gap-0 !rounded-3xl !p-0 sm:!max-w-xl">
           <DialogHeader className="px-6 pt-6 text-left">
             <DialogTitle className="flex items-center gap-2 text-base">
-              <Command size={17} className="text-primary" />O que precisa acontecer?
+              <Command size={17} className="text-primary" />
+              {location.pathname === "/marketing"
+                ? "Escolha um assistente"
+                : "O que precisa acontecer?"}
             </DialogTitle>
             <DialogDescription className="sr-only">
               Converse com sua equipe a partir de qualquer tela do Gestão.
             </DialogDescription>
           </DialogHeader>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (query.trim()) openWorkspace(chatBot.id, query);
-            }}
-            className="m-5 flex items-center gap-2 rounded-2xl border border-border p-3"
-          >
-            <Search size={16} className="shrink-0 text-muted-foreground" />
-            <input
-              autoFocus
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              maxLength={4000}
-              aria-label="Pergunte ao Cordial Bot"
-              placeholder="Pergunte ou escolha um colega…"
-              className="min-w-0 flex-1 bg-transparent text-sm outline-none"
-            />
-            <button
-              type="submit"
-              disabled={!query.trim()}
-              aria-label="Abrir conversa com este pedido"
-              className="assistant-icon-button !size-8 bg-primary !text-primary-foreground disabled:opacity-40"
+          {location.pathname !== "/marketing" && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (query.trim()) openWorkspace(chatBot.id, query);
+              }}
+              className="m-5 flex items-center gap-2 rounded-2xl border border-border p-3"
             >
-              <ArrowRight size={15} />
-            </button>
-          </form>
+              <Search size={16} className="shrink-0 text-muted-foreground" />
+              <input
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                maxLength={4000}
+                aria-label="Pergunte ao Cordial Bot"
+                placeholder="Pergunte ou escolha um colega…"
+                className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!query.trim()}
+                aria-label="Abrir conversa com este pedido"
+                className="assistant-icon-button !size-8 bg-primary !text-primary-foreground disabled:opacity-40"
+              >
+                <ArrowRight size={15} />
+              </button>
+            </form>
+          )}
           <div className="border-t border-border px-5 py-4">
             <p className="mb-3 text-[10px] font-semibold text-muted-foreground">Sua equipe</p>
             <div className="grid grid-cols-2 gap-2">
@@ -307,7 +330,12 @@ function GlobalAssistantPanel() {
                 <button
                   key={b.id}
                   type="button"
-                  onClick={() => openWorkspace(b.id, query || undefined)}
+                  onClick={() =>
+                    openWorkspace(
+                      b.id,
+                      location.pathname === "/marketing" ? undefined : query || undefined,
+                    )
+                  }
                   className="flex items-center gap-2 rounded-2xl bg-muted/35 p-2 text-left hover:bg-primary/5"
                 >
                   <WorkerAvatar bot={b} size={37} />

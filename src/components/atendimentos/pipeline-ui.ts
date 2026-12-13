@@ -1,8 +1,22 @@
+import {
+  MessagesSquare,
+  Building2,
+  CalendarCheck2,
+  FileSignature,
+  KeyRound,
+  Archive,
+  Hourglass,
+  ArchiveRestore,
+  type LucideIcon,
+} from "lucide-react";
 import type { PipelineStage } from "@/types/atendimento";
 
 export const pipelineStageUi: Record<
   PipelineStage,
   {
+    Icon: LucideIcon;
+    ink: string;
+    short: string;
     order: string;
     accent: string;
     badge: string;
@@ -11,6 +25,9 @@ export const pipelineStageUi: Record<
   }
 > = {
   primeiro_contato: {
+    Icon: MessagesSquare,
+    ink: "#105d69",
+    short: "Contato",
     order: "01",
     accent: "border-l-[#1e647d]",
     badge:
@@ -19,6 +36,9 @@ export const pipelineStageUi: Record<
     dot: "bg-[#1e647d]",
   },
   apresentando_solucao: {
+    Icon: Building2,
+    ink: "#1a6295",
+    short: "Solução",
     order: "02",
     accent: "border-l-[#2b7fa3]",
     badge:
@@ -27,6 +47,9 @@ export const pipelineStageUi: Record<
     dot: "bg-[#2b7fa3]",
   },
   visita: {
+    Icon: CalendarCheck2,
+    ink: "#6447a7",
+    short: "Visita",
     order: "03",
     accent: "border-l-[#6d5cae]",
     badge:
@@ -35,6 +58,9 @@ export const pipelineStageUi: Record<
     dot: "bg-[#6d5cae]",
   },
   proposta: {
+    Icon: FileSignature,
+    ink: "#94550f",
+    short: "Proposta",
     order: "04",
     accent: "border-l-[#c46c27]",
     badge:
@@ -43,6 +69,9 @@ export const pipelineStageUi: Record<
     dot: "bg-[#c46c27]",
   },
   fechamento: {
+    Icon: KeyRound,
+    ink: "#196945",
+    short: "Fechamento",
     order: "05",
     accent: "border-l-[#267d53]",
     badge:
@@ -51,6 +80,9 @@ export const pipelineStageUi: Record<
     dot: "bg-[#267d53]",
   },
   perdido: {
+    Icon: Archive,
+    ink: "#49555d",
+    short: "Perdido",
     order: "06",
     accent: "border-l-[#6c7580]",
     badge:
@@ -59,6 +91,9 @@ export const pipelineStageUi: Record<
     dot: "bg-[#6c7580]",
   },
   em_espera: {
+    Icon: Hourglass,
+    ink: "#4f607f",
+    short: "Espera",
     order: "⏸",
     accent: "border-l-[#9a6b1f]",
     badge:
@@ -67,6 +102,9 @@ export const pipelineStageUi: Record<
     dot: "bg-[#9a6b1f]",
   },
   arquivado: {
+    Icon: ArchiveRestore,
+    ink: "#525c62",
+    short: "Arquivo",
     order: "—",
     accent: "border-l-[#7b818a]",
     badge:

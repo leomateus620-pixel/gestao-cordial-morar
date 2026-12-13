@@ -1,3 +1,5 @@
+import { withGoogleCoverage } from "./campaign-page";
+import { marketingCampaignDto } from "./marketing.dto";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -29,7 +31,26 @@ async function snapshot(context: AdsContext, data: MarketingReportScope) {
     throw new Error(
       "Não foi possível preparar o relatório. Limite: 5.000 campanhas e 367 dias; reduza o escopo ou confira as migrações.",
     );
-  return buildMarketingReport(data, raw as ReportSource);
+  const source = raw as ReportSource;
+  const { googleCoverageReader } = await import("./marketing.functions");
+  const { canReadMarketingSpend, marketingAccess } = await import("@/lib/ads/authorization.server");
+  const access = await marketingAccess(context, "read_metrics");
+  const financial =
+    !data.omitSpend &&
+    source.financial_visible === true &&
+    (await canReadMarketingSpend(context, access, data.imobiliaria));
+  const { since, until, accountId, search, status } = data.filters;
+  const page = {
+    items: source.items.map((row) => marketingCampaignDto(row, financial)),
+    financialVisible: financial,
+  };
+  const checked = await withGoogleCoverage(
+    page,
+    { imobiliaria: data.imobiliaria, accountId: accountId?.replace(/^act_/, ""), search, status },
+    { since, until },
+    googleCoverageReader(context.supabase, access.isReviewer),
+  );
+  return buildMarketingReport(data, { ...source, financial_visible: financial }, checked.items);
 }
 export const previewMarketingReport = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -56,8 +77,10 @@ export type MarketingReportRecord = {
 };
 export const listMarketingReports = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((value: { imobiliaria: "cordial" | "morar" }) =>
-    z.object({ imobiliaria: z.enum(["cordial", "morar"]) }).parse(value),
+  .inputValidator((value: { imobiliaria: "cordial" | "morar"; omitSpend?: boolean }) =>
+    z
+      .object({ imobiliaria: z.enum(["cordial", "morar"]), omitSpend: z.boolean().optional() })
+      .parse(value),
   )
   .handler(async ({ context, data }): Promise<MarketingReportRecord[]> => {
     await permit(context, data.imobiliaria);
@@ -75,7 +98,7 @@ export const listMarketingReports = createServerFn({ method: "GET" })
       p_agency: data.imobiliaria,
     });
     return (rows ?? []).filter(
-      (r) => !r.financial || financial === true,
+      (r) => !r.financial || (!data.omitSpend && financial === true),
     ) as MarketingReportRecord[];
   });
 export const downloadMarketingReport = createServerFn({ method: "GET" })

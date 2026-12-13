@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   chatAssistant,
@@ -31,6 +31,7 @@ export function useAssistant(
   botId: string,
   initialConversation?: string,
   context?: AssistantRecordContext,
+  loadConversations = true,
 ) {
   const session = useSession();
   const qc = useQueryClient();
@@ -59,7 +60,7 @@ export function useAssistant(
   const conversations = useQuery({
     queryKey: ["assistant-conversations", session?.id, botId],
     queryFn: () => listAssistantConversations({ data: { botId, limit: 30 } }),
-    enabled: !!session,
+    enabled: !!session && loadConversations,
     staleTime: 15_000,
   });
   const history = useQuery({
@@ -83,14 +84,14 @@ export function useAssistant(
     setBusy(false);
     setError("Consulta interrompida por você. Os dados do Gestão não foram alterados.");
   }
-  function reset() {
+  const reset = useCallback(() => {
     controller.current?.abort();
     generation.current++;
     setConversationId(undefined);
     setMessages([]);
     setError(null);
     setBusy(false);
-  }
+  }, []);
   async function send(text: string) {
     if (!text.trim() || busy) return;
     controller.current = new AbortController();
@@ -144,7 +145,13 @@ export function useAssistant(
     } catch (err) {
       if (alive.current && version === generation.current && !activeController.signal.aborted) {
         setError(err instanceof Error ? err.message : "Não foi possível conversar agora.");
-        update((m) => ({ ...m, failed: true, steps: m.steps?.map(step => step.status === "running" ? { ...step, status: "error" } : step) }));
+        update((m) => ({
+          ...m,
+          failed: true,
+          steps: m.steps?.map((step) =>
+            step.status === "running" ? { ...step, status: "error" } : step,
+          ),
+        }));
         void qc.invalidateQueries({ queryKey: ["assistant-catalog"] });
       }
     } finally {

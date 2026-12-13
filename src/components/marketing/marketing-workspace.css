@@ -1,25 +1,282 @@
 .marketing-workspace {
-  --marketing-border: color-mix(in srgb, var(--border) 82%, var(--foreground));
-  --marketing-surface: var(--card);
+  --marketing-border: var(--op-border);
+  --marketing-surface: var(--op-card);
   font-variant-numeric: tabular-nums;
+  container: marketing / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-bottom: 28px;
 }
-
 .marketing-masthead {
-  background: var(--marketing-surface);
-  border: 1px solid var(--marketing-border);
-  border-radius: 1.25rem;
-  box-shadow: 0 12px 36px -30px color-mix(in srgb, var(--foreground) 45%, transparent);
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
 }
 .marketing-title {
-  line-height: 1;
-  letter-spacing: -0.045em;
+  line-height: 1.18;
+  letter-spacing: -0.04em;
+  font-weight: 680;
+  font-size: 29px;
+}
+.mkt-title-row,
+.mkt-dates,
+.mkt-create,
+.mkt-tools,
+.mkt-drill,
+.mkt-compare {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.mkt-title-row {
+  gap: 12px 16px;
+}
+.mkt-tools {
+  gap: 4px;
+  flex: none;
+}
+.mkt-create:empty {
+  display: none;
+}
+.mkt-create,
+.mkt-title-row .mkt-tools {
+  margin-left: auto;
+}
+.mkt-create:not(:empty) + .mkt-tools {
+  margin-left: 0;
+}
+.mkt-title-row button {
+  min-height: 42px;
+  font-size: 14px;
+  border-radius: 10px;
+}
+.mkt-period-trigger {
+  background: var(--op-card);
+  gap: 8px;
+  padding: 0 12px;
+  font-weight: 550;
+  max-width: 100%;
+  white-space: normal;
+}
+.mkt-dates {
+  gap: 6px 10px;
+}
+.mkt-compare {
+  min-height: 42px;
+  position: relative;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--op-muted);
+  border-radius: 8px;
+  padding: 0 6px;
+}
+.mkt-compare:hover {
+  background: var(--op-hover);
+}
+.mkt-compare select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  cursor: pointer;
+  opacity: 0;
+}
+.mkt-compare:focus-within {
+  outline: 2px solid var(--op-action);
 }
 .marketing-segments {
-  background: color-mix(in srgb, var(--muted) 70%, var(--card));
+  justify-self: center;
+  background: var(--op-hover);
+  width: max-content;
+  border-radius: 14px;
 }
-.marketing-segments [aria-current="page"] {
-  box-shadow: 0 1px 3px #0002;
+.mkt-access-pending {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 114px;
 }
+.mkt-access-pending .op-skeleton {
+  width: 62%;
+}
+.marketing-segments button {
+  padding-inline: 18px;
+}
+.mkt-drill {
+  gap: 10px 16px;
+  font-size: 14px;
+  justify-content: start;
+}
+.mkt-drill button:first-of-type {
+  margin-left: auto;
+}
+.mkt-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 14px;
+}
+.mkt-filters h3 {
+  font-weight: 600;
+  margin-top: 8px;
+}
+.mkt-filters p {
+  color: var(--op-muted);
+}
+.mkt-filters > button {
+  width: 100%;
+  min-height: 44px;
+}
+.mkt-period-panel {
+  width: min(36rem, calc(100vw - 24px));
+  max-height: min(86dvh, var(--radix-popover-content-available-height));
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: minmax(155px, 1fr) minmax(0, 1.9fr);
+  gap: 16px;
+  border-radius: 16px;
+  padding: 16px;
+  overscroll-behavior: contain;
+}
+.mkt-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-right: 1px solid var(--op-border);
+  padding-right: 12px;
+}
+.mkt-period-panel h2 {
+  font-size: 16px;
+  font-weight: 650;
+  margin-bottom: 6px;
+}
+.mkt-presets button {
+  font-size: 14px;
+  min-height: 42px;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+.mkt-presets button:is(:hover, [aria-pressed="true"]) {
+  background: var(--op-hover);
+  color: var(--op-action);
+}
+.mkt-presets p {
+  color: var(--op-muted);
+  line-height: 1.5;
+  font-size: 12px;
+  margin-top: 12px;
+}
+.mkt-custom-period {
+  min-width: 0;
+}
+.mkt-custom-period > div:last-child button {
+  min-height: 42px;
+}
+@container marketing (max-width: 920px) {
+  .mkt-title-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 10px;
+  }
+  .mkt-dates {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .mkt-create {
+    grid-column: 1/-1;
+    grid-row: 3;
+    justify-self: start;
+    margin-left: 0;
+  }
+  .mkt-tools {
+    grid-row: 1;
+    grid-column: 2;
+  }
+}
+@container marketing (max-width: 640px) {
+  .marketing-segments {
+    justify-self: start;
+  }
+  .marketing-segments button {
+    padding-inline: 12px;
+    font-size: 13px;
+    min-height: 44px;
+  }
+  .marketing-title {
+    font-size: 26px;
+  }
+  .mkt-tools {
+    gap: 0;
+  }
+  .mkt-tools button:first-child {
+    padding-inline: 8px;
+    gap: 5px;
+  }
+  .mkt-compare {
+    padding: 0;
+    font-size: 12px;
+  }
+  .mkt-period-trigger {
+    padding-inline: 8px;
+    font-size: 13px;
+    gap: 6px;
+  }
+  .mkt-title-row .mkt-create button {
+    min-height: 44px;
+  }
+}
+@container marketing (max-width: 370px) {
+  .mkt-title-row {
+    gap: 8px 4px;
+  }
+  .mkt-tools button {
+    max-width: 40px;
+  }
+  .mkt-tools button:first-child span {
+    display: none;
+  }
+  .mkt-tools button:first-child {
+    width: 40px;
+  }
+  .mkt-title-row .mkt-dates {
+    gap: 4px 8px;
+  }
+  .mkt-dates .mkt-period-trigger {
+    font-size: 13px;
+    gap: 4px;
+  }
+}
+@media (max-width: 580px) {
+  .mkt-period-panel {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+  }
+  .mkt-presets {
+    padding: 0;
+    border: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px;
+  }
+  .mkt-presets h2,
+  .mkt-presets p,
+  .mkt-presets button:last-of-type {
+    grid-column: 1/-1;
+  }
+  .mkt-presets p {
+    margin-top: 2px;
+  }
+  .mkt-presets button {
+    min-height: 44px;
+  }
+  .mkt-period-panel [data-slot="calendar"] {
+    padding: 4px;
+  }
+}
+
 .marketing-wallet {
   display: grid;
   gap: 1.4rem;

@@ -62,7 +62,8 @@ describe("complete Google creation contract", () => {
     const draft = draftFor("display");
     draft.groups[0].creatives[0].media = [];
     expect(googleDraftProblems(draft)).toContainEqual({
-      step: 2,
+      step: 3,
+      path: "groups.0.0.landscape",
       message: "Grupo 1, criativo 1: adicione título longo e imagens horizontal e quadrada.",
     });
   });

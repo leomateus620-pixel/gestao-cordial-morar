@@ -155,53 +155,84 @@ function httpsUrl(value: string) {
 export const populated = (values: string[]) => values.map((value) => value.trim()).filter(Boolean);
 
 export function googleDraftProblems(draft: GoogleDraftInput) {
-  const problems: Array<{ step: number; message: string }> = [];
-  const add = (step: number, message: string) => problems.push({ step, message });
-  if (draft.name.trim().length < 3) add(0, "Informe o nome da campanha.");
-  if (!amountMicros(draft.dailyBudget)) add(1, "Informe o orçamento diário.");
+  const problems: Array<{ step: number; message: string; path: string }> = [];
+  const add = (step: number, path: string, message: string) =>
+    problems.push({ step, path, message });
+  if (draft.name.trim().length < 3) add(0, "name", "Informe o nome da campanha.");
+  if (!amountMicros(draft.dailyBudget)) add(2, "dailyBudget", "Informe o orçamento diário.");
   if (draft.format !== "performance_max" && !amountMicros(draft.maxCpc))
-    add(1, "Informe o lance máximo por clique.");
+    add(2, "maxCpc", "Informe o lance máximo por clique.");
   if (
     !isDate(draft.startDate) ||
     (draft.endDate && (!isDate(draft.endDate) || draft.endDate < draft.startDate))
   )
-    add(1, "Informe uma data inicial e confira o término.");
-  if (draft.format !== "search" && !draft.businessName.trim()) add(2, "Informe o nome da empresa.");
-  if (draft.format === "performance_max" && !draft.logo) add(2, "Escolha um logotipo quadrado.");
+    add(
+      2,
+      isDate(draft.startDate) ? "endDate" : "startDate",
+      "Informe uma data inicial e confira o término.",
+    );
+  if (draft.format !== "search" && !draft.businessName.trim())
+    add(3, "businessName", "Informe o nome da empresa.");
+  if (draft.format === "performance_max" && !draft.logo)
+    add(3, "logo", "Escolha um logotipo quadrado.");
   const groupNames = new Set<string>();
   for (const [groupIndex, group] of draft.groups.entries()) {
     const label = `Grupo ${groupIndex + 1}`;
+    const prefix = `groups.${groupIndex}`;
     const name = group.name.trim().toLocaleLowerCase("pt-BR");
-    if (!name || groupNames.has(name)) add(2, `${label}: use um nome próprio.`);
+    if (!name || groupNames.has(name)) add(3, prefix + ".name", `${label}: use um nome próprio.`);
     groupNames.add(name);
     if (draft.format === "search" && !group.keywords.some((keyword) => keyword.text.trim()))
-      add(2, `${label}: informe uma palavra-chave.`);
+      add(3, prefix + ".keyword", `${label}: informe uma palavra-chave.`);
     if (draft.format === "performance_max" && group.creatives.length !== 1)
-      add(2, `${label}: reúna os criativos em um grupo de recursos.`);
+      add(3, prefix + ".name", `${label}: reúna os criativos em um grupo de recursos.`);
     for (const [index, ad] of group.creatives.entries()) {
       const item = `${label}, criativo ${index + 1}`;
-      if (!httpsUrl(ad.finalUrl.trim())) add(2, `${item}: informe o destino HTTPS.`);
+      const creativePrefix = prefix + "." + index + ".";
+      if (!httpsUrl(ad.finalUrl.trim()))
+        add(3, creativePrefix + "finalUrl", `${item}: informe o destino HTTPS.`);
       const headlines = populated(ad.headlines);
       const descriptions = populated(ad.descriptions);
       const search = draft.format === "search";
       const display = draft.format === "display";
       if (headlines.length < (display ? 1 : 3) || headlines.length > (search ? 15 : 5))
-        add(2, `${item}: preencha a quantidade de títulos do formato.`);
+        add(
+          3,
+          creativePrefix + "headlines",
+          `${item}: preencha a quantidade de títulos do formato.`,
+        );
       if (descriptions.length < (display ? 1 : 2) || descriptions.length > (search ? 4 : 5))
-        add(2, `${item}: preencha a quantidade de descrições do formato.`);
+        add(
+          3,
+          creativePrefix + "descriptions",
+          `${item}: preencha a quantidade de descrições do formato.`,
+        );
       if (
         !search &&
         (!ad.longHeadline.trim() ||
           !ad.media.some((m) => m.role === "landscape") ||
           !ad.media.some((m) => m.role === "square"))
       )
-        add(2, `${item}: adicione título longo e imagens horizontal e quadrada.`);
+        add(
+          3,
+          creativePrefix +
+            (!ad.longHeadline.trim()
+              ? "longHeadline"
+              : !ad.media.some((m) => m.role === "landscape")
+                ? "landscape"
+                : "square"),
+          `${item}: adicione título longo e imagens horizontal e quadrada.`,
+        );
       if (ad.media.length > 15 || ad.media.some((m) => m.role === "logo"))
-        add(2, `${item}: selecione até 15 imagens de campanha.`);
+        add(3, creativePrefix + "landscape", `${item}: selecione até 15 imagens de campanha.`);
     }
   }
   if (!draft.noEUPoliticalAdvertising)
-    add(3, "Confirme a declaração sobre publicidade política na União Europeia.");
+    add(
+      4,
+      "noEUPoliticalAdvertising",
+      "Confirme a declaração sobre publicidade política na União Europeia.",
+    );
   return problems;
 }
 

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import "./campaign-studio.css";
+import "./studio.css";
 
 export const studioField = "studio-input";
 
@@ -22,6 +23,7 @@ export function StudioSteps({
           <button
             type="button"
             className="studio-step"
+            title={`Etapa ${index + 1} de ${steps.length} · ${label}`}
             aria-current={active === index ? "step" : undefined}
             onClick={() => onSelect(index)}
           >
@@ -40,17 +42,23 @@ export function StudioCard({
   title,
   icon: Icon,
   action,
+  field,
   children,
   className,
 }: {
   title: string;
   icon?: LucideIcon;
   action?: ReactNode;
+  field?: string;
   children: ReactNode;
   className?: string;
 }) {
   return (
-    <section className={cn("studio-card", className)}>
+    <section
+      className={cn("studio-card", className)}
+      data-field={field}
+      tabIndex={field ? -1 : undefined}
+    >
       <header>
         <h3>
           {Icon && <Icon size={17} aria-hidden="true" />}

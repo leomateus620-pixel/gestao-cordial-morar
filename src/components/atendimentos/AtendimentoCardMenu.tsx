@@ -16,7 +16,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { pipelineStageUi } from "@/components/atendimentos/pipeline-ui";
+import { StageIcon } from "./StageHeading";
 import { useAttendanceReadOnly } from "@/components/atendimentos/attendance-read-only";
 import { WORKSPACE_PIPELINE_STAGES } from "@/lib/atendimentos/stage-workspace";
 import { cn } from "@/lib/utils";
@@ -45,7 +45,7 @@ export function AtendimentoCardMenu({
   if (readOnly) return null;
 
   async function moveTo(stage: PipelineStage) {
-    if (readOnly || moving || stage === atendimento.pipelineStage) return;
+    if (readOnly || moving || (stage === atendimento.pipelineStage && stage !== "visita")) return;
     onBeforeMove?.(menuRef.current);
     setMoving(true);
     try {
@@ -85,19 +85,22 @@ export function AtendimentoCardMenu({
         ref={menuRef}
         align="end"
         onClick={(event) => event.stopPropagation()}
-        className="w-60 rounded-xl border-[var(--att-border)] bg-[var(--att-surface-elevated)] text-[var(--att-ink)] shadow-lg"
+        className="attendance-workspace w-72 rounded-xl border-[var(--att-border)] bg-[var(--att-surface-elevated)] text-[var(--att-ink)] shadow-lg"
       >
         <DropdownMenuLabel className="text-xs font-semibold text-[var(--att-ink-secondary)]">
           Ações rápidas
         </DropdownMenuLabel>
-        <DropdownMenuItem onSelect={() => onOpen(atendimento)} className="min-h-9 gap-2 text-xs">
+        <DropdownMenuItem
+          onSelect={() => onOpen(atendimento)}
+          className="min-h-10 gap-2 text-[13px]"
+        >
           <ExternalLink className="size-3.5 text-[var(--att-primary)]" aria-hidden="true" />
           Abrir ficha completa
         </DropdownMenuItem>
         {onQuickScheduleReturn ? (
           <DropdownMenuItem
             onSelect={() => onQuickScheduleReturn(atendimento)}
-            className="min-h-9 gap-2 text-xs"
+            className="min-h-10 gap-2 text-[13px]"
           >
             <CalendarClock className="size-3.5 text-[var(--att-primary)]" aria-hidden="true" />
             Agendar próximo retorno
@@ -106,7 +109,7 @@ export function AtendimentoCardMenu({
         <DropdownMenuItem
           disabled={moving}
           onSelect={() => void moveTo("visita")}
-          className="min-h-9 gap-2 text-xs"
+          className="min-h-10 gap-2 text-[13px]"
         >
           <CalendarCheck2 className="size-3.5 text-[var(--att-primary)]" aria-hidden="true" />
           {atendimento.pipelineStage === "visita" ? "Regularizar / ver visita" : "Agendar visita"}
@@ -128,12 +131,9 @@ export function AtendimentoCardMenu({
                   void moveTo(stage);
                 }
               }}
-              className="min-h-9 gap-2 text-xs"
+              className="min-h-10 gap-2 text-[13px]"
             >
-              <span
-                aria-hidden="true"
-                className={cn("size-2 shrink-0 rounded-full", pipelineStageUi[stage].dot)}
-              />
+              <StageIcon stage={stage} size={15} />
               <span className="truncate">
                 {stage === "perdido" || stage === "fechamento"
                   ? `Gerenciar ${pipelineStageLabel(stage).toLowerCase()} na ficha`

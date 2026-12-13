@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useStudioFocus } from "./useStudioFocus";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -13,6 +14,7 @@ import {
   MapPin,
   Plus,
   Search,
+  Save,
   Upload,
   Wallet,
   X,
@@ -32,14 +34,13 @@ import {
   googleCampaignRegions,
   googleDraftImages,
   googleDraftImageUrls,
-  listGoogleCreationAccounts,
-  listGoogleDrafts,
   reconcileGoogleCampaign,
   saveGoogleDraft,
   uploadGoogleDraftImage,
   validateGoogleDraft,
 } from "@/lib/ads/google-drafts.functions";
 import {
+  amountMicros,
   emptyGoogleCreative,
   emptyGoogleGroup,
   googleAssetRoles,
@@ -65,12 +66,11 @@ import {
   studioField,
 } from "./CampaignStudio";
 
-const steps = [
-  { label: "Conta e formato", icon: Building2 },
-  { label: "Público e orçamento", icon: Wallet },
-  { label: "Grupos e criativos", icon: Layers3 },
-  { label: "Revisão e envio", icon: ClipboardCheck },
-];
+import { googleSteps as steps, useGoogleDrafts } from "./useGoogleDrafts";
+import { GoogleStudioPreview } from "./GoogleStudioPreview";
+import { AssetGallery, PreviewSwitch, StudioIssues } from "./StudioPreview";
+import { inspectAdImage } from "@/lib/ads/drafts.media";
+import { amountLabel } from "@/lib/marketing/studio-model";
 const formats = {
   search: { icon: Search, detail: "Títulos e descrições para a Pesquisa Google" },
   display: { icon: ImageIcon, detail: "Imagens e texto para a Rede de Display" },
@@ -79,85 +79,83 @@ const formats = {
 
 export function GoogleAdWorkspace({
   agency,
+  initial,
   accountId,
   onClose,
   onLinked,
 }: {
   agency: "cordial" | "morar" | "todas";
   accountId?: string;
+  initial?: GoogleStoredDraft;
   onClose: () => void;
   onLinked: (id: string) => void;
 }) {
-  const session = useSession();
   const qc = useQueryClient();
-  const listAccounts = useServerFn(listGoogleCreationAccounts);
-  const fetchDrafts = useServerFn(listGoogleDrafts);
   const save = useServerFn(saveGoogleDraft);
   const validate = useServerFn(validateGoogleDraft);
   const create = useServerFn(createPausedGoogleCampaign);
   const reconcile = useServerFn(reconcileGoogleCampaign);
-  const [choice, setChoice] = useState("");
-  const [record, setRecord] = useState<GoogleStoredDraft | null>(null);
-  const [draft, setDraft] = useState<GoogleDraftInput>(initialGoogleDraft);
-  const [step, setStep] = useState(0);
+  const [choice, setChoice] = useState(initial?.connection_id ?? "");
+  const [record, setRecord] = useState<GoogleStoredDraft | null>(initial ?? null);
+  const [draft, setDraft] = useState<GoogleDraftInput>(
+    () => initial?.payload ?? initialGoogleDraft(),
+  );
+  const [step, setStep] = useState(() =>
+    initial ? (initial.command ? 4 : (googleDraftProblems(initial.payload)[0]?.step ?? 4)) : 0,
+  );
+  const [preview, setPreview] = useState(false);
+  const [adFocus, setAdFocus] = useState("0.0");
+  const [uncertain, setUncertain] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
-  const [consent, setConsent] = useState(false);
+  const [approved, setApproved] = useState<{ draft: GoogleDraftInput; connection: string }>();
   const [dirty, setDirty] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [validated, setValidated] = useState(false);
   const [working, setWorking] = useState(false);
   const running = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const accounts = useQuery({
-    queryKey: ["marketing", "google-creator-accounts", session?.id, agency],
-    queryFn: () => listAccounts({ data: { agency: agency === "todas" ? undefined : agency } }),
-    retry: false,
-  });
-  const matched = accounts.data?.filter(
-    (account) => account.connected && account.accountId === accountId,
+  const { accounts, options, scope, drafts, selected } = useGoogleDrafts(agency, accountId, choice);
+  const mismatch = Boolean(
+    record &&
+    scope &&
+    (scope.accountId !== record.account_id ||
+      scope.connectionId !== record.connection_id ||
+      scope.agency !== record.imobiliaria),
   );
-  const candidates = accounts.data?.filter((account) => account.connected);
-  const selected =
-    accounts.data?.find((account) => account.connectionId === choice) ??
-    (matched?.length === 1
-      ? matched[0]
-      : agency !== "todas" && candidates?.length === 1
-        ? candidates[0]
-        : undefined);
-  const scope = selected
-    ? {
-        agency: selected.agency,
-        accountId: selected.accountId,
-        connectionId: selected.connectionId,
-      }
-    : undefined;
-  const drafts = useQuery({
-    queryKey: ["marketing", "google-drafts", session?.id, scope],
-    enabled: Boolean(scope),
-    retry: false,
-    queryFn: () => fetchDrafts({ data: scope! }),
-  });
-  useEffect(() => {
-    scrollRef.current?.scrollIntoView({ block: "nearest" });
-  }, [step]);
-  const locked = Boolean(record?.command);
+  const connected = Boolean(selected?.connected && !mismatch);
+  const consent = approved?.draft === draft && approved.connection === selected?.connectionId;
+  const locked = Boolean(record?.command || uncertain || mismatch);
+  const focusStep = useStudioFocus(scrollRef, working);
+  function selectStep(next: number, path?: string) {
+    setPreview(false);
+    setStep(next);
+    focusStep(path);
+  }
   const problems = googleDraftProblems(draft);
+  const micros = amountMicros(draft.dailyBudget);
   const activeError = problems.find((problem) => problem.step === step);
 
   function change(patch: Partial<GoogleDraftInput>) {
     setDraft((current) => ({ ...current, ...patch }));
     setDirty(true);
+    setStatus("");
+    setSaveFailed(false);
     setValidated(false);
-    setConsent(false);
+    setApproved(undefined);
     setError("");
   }
   function reset() {
     setRecord(null);
+    setSaveFailed(false);
+    setAdFocus("0.0");
+    setUncertain(false);
+    setPreview(false);
     setDraft(initialGoogleDraft());
     setStep(0);
     setDirty(false);
-    setConsent(false);
+    setApproved(undefined);
     setValidated(false);
     setError("");
     setStatus("");
@@ -167,17 +165,26 @@ export function GoogleAdWorkspace({
     reset();
     setRecord(saved);
     setDraft(saved.payload);
-    setStep(saved.command ? 3 : 0);
+    setChoice(saved.connection_id);
+    selectStep(saved.command ? 4 : (googleDraftProblems(saved.payload)[0]?.step ?? 4));
   }
   async function persist() {
     if (!scope) throw new Error("Selecione a conta Google Ads.");
+    if (locked) throw new Error("Este rascunho não aceita alterações.");
     if (record && !dirty) return record;
+    if (!record && !dirty) throw new Error("Preencha um campo para salvar o rascunho.");
+    setSaveFailed(false);
     const saved = await save({
       data: { ...scope, id: record?.id, revision: record?.revision, draft },
+    }).catch((reason) => {
+      setSaveFailed(true);
+      throw reason;
     });
+    setChoice(saved.connection_id);
     setRecord(saved);
     setDirty(false);
-    setStatus(`Rascunho salvo · revisão ${saved.revision}`);
+    setConfirmClose(false);
+    setStatus("");
     void qc.invalidateQueries({ queryKey: ["marketing", "google-drafts"] });
     return saved;
   }
@@ -190,6 +197,8 @@ export function GoogleAdWorkspace({
       await action();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Não foi possível concluir a operação.");
+      setPreview(false);
+      if (!activeError) scrollRef.current?.scrollTo({ top: 0 });
     } finally {
       running.current = false;
       setWorking(false);
@@ -202,6 +211,8 @@ export function GoogleAdWorkspace({
     const refreshed = await drafts.refetch();
     const saved = refreshed.data?.find((item) => item.id === draftId);
     if (saved) setRecord(saved);
+    setUncertain(result.state !== "rejected" && !saved?.command);
+    setApproved(undefined);
     if (result.state === "linked" && result.campaignId) {
       setStatus("Campanha pausada e criativos conferidos no Google.");
       await qc.invalidateQueries({ queryKey: ["marketing", "google-overview"] });
@@ -213,6 +224,9 @@ export function GoogleAdWorkspace({
       setStatus(
         "Campanha criada. Ainda falta confirmar os vínculos ou atualizar o acompanhamento.",
       );
+    } else if (result.state === "rejected") {
+      setStatus("O Google recusou a operação. Revise o anúncio antes de enviar.");
+      setValidated(false);
     } else {
       setStatus(
         "O Google ainda não confirmou a operação. Use Conferir criação para consultar o resultado.",
@@ -221,8 +235,11 @@ export function GoogleAdWorkspace({
   }
   function attemptClose() {
     if (working) return;
-    if (dirty) setConfirmClose(true);
-    else onClose();
+    if (dirty) {
+      setConfirmClose(true);
+      setPreview(false);
+      scrollRef.current?.scrollTo({ top: 0 });
+    } else onClose();
   }
 
   return (
@@ -234,30 +251,61 @@ export function GoogleAdWorkspace({
     >
       <SheetContent
         data-provider="google"
-        className="campaign-studio w-full sm:max-w-[min(1050px,96vw)] gap-0 p-0 overflow-y-auto"
+        className="campaign-studio op-studio op-surface w-full sm:max-w-[min(1160px,97vw)] gap-0 p-0"
+        data-preview={preview}
         closeLabel="Fechar assistente Google"
       >
         <SheetHeader className="studio-header text-left">
           <SheetTitle className="font-display text-2xl">Criar campanha no Google Ads</SheetTitle>
-          <SheetDescription>
-            {record?.command
+          <SheetDescription role="status" data-failed={saveFailed}>
+            {record?.command || uncertain
               ? "Acompanhamento do envio"
-              : dirty
-                ? "Alterações pendentes"
-                : record
-                  ? "Rascunho salvo"
-                  : "Novo rascunho"}
+              : saveFailed
+                ? "Falha ao salvar · edição local"
+                : working
+                  ? "Aguardando confirmação…"
+                  : dirty
+                    ? "Alterações locais"
+                    : record
+                      ? "Rascunho salvo · revisão " + record.revision
+                      : "Novo rascunho · ainda não salvo"}
           </SheetDescription>
-        </SheetHeader>
-        <div className="studio-frame" ref={scrollRef}>
-          <StudioSteps
-            steps={steps}
-            active={step}
-            onSelect={(index) => {
-              if (!working) setStep(index);
+          <PreviewSwitch
+            preview={preview}
+            onChange={(next) => {
+              setPreview(next);
+              scrollRef.current?.scrollTo({ top: 0 });
             }}
           />
-          <div className="studio-body">
+        </SheetHeader>
+        <StudioSteps
+          steps={steps}
+          active={step}
+          onSelect={(i) => {
+            if (!working) {
+              setError("");
+              selectStep(i);
+            }
+          }}
+        />
+        <div className="studio-frame" ref={scrollRef}>
+          <div className="studio-body" tabIndex={-1}>
+            {selected && !connected && (
+              <p className="studio-issues" role="status">
+                {mismatch
+                  ? "A conta do rascunho mudou. Confira o vínculo original."
+                  : "Conexão indisponível. Você pode salvar o rascunho. Para validar e enviar, revise a conexão Google."}
+              </p>
+            )}
+            {step === 4 && !locked && (
+              <StudioIssues
+                issues={problems}
+                onSelect={(i) => {
+                  setError("");
+                  selectStep(problems[i].step, problems[i].path);
+                }}
+              />
+            )}
             {error && (
               <p
                 role="alert"
@@ -272,7 +320,18 @@ export function GoogleAdWorkspace({
                   <Button variant="outline" onClick={() => setConfirmClose(false)}>
                     Continuar editando
                   </Button>
-                  <Button variant="destructive" onClick={onClose}>
+                  <Button
+                    disabled={!scope || working || locked}
+                    onClick={() =>
+                      void run(async () => {
+                        await persist();
+                        onClose();
+                      })
+                    }
+                  >
+                    Salvar e sair
+                  </Button>
+                  <Button disabled={working} variant="destructive" onClick={onClose}>
                     Descartar e sair
                   </Button>
                 </div>
@@ -286,21 +345,16 @@ export function GoogleAdWorkspace({
                       <select
                         className={studioField}
                         value={selected?.connectionId ?? ""}
-                        disabled={Boolean(record)}
+                        disabled={Boolean(record || (dirty && selected))}
                         onChange={(event) => {
                           setChoice(event.target.value);
-                          reset();
+                          if (!dirty) reset();
                         }}
                       >
                         <option value="">Selecione uma conta Google</option>
-                        {accounts.data?.map((account) => (
-                          <option
-                            key={account.connectionId}
-                            value={account.connectionId}
-                            disabled={!account.connected}
-                          >
+                        {options.map((account) => (
+                          <option key={account.connectionId} value={account.connectionId}>
                             {account.agency === "cordial" ? "Cordial" : "Morar"} · {account.label}
-                            {account.connected ? "" : " · conexão indisponível"}
                           </option>
                         ))}
                       </select>
@@ -315,13 +369,13 @@ export function GoogleAdWorkspace({
                         Não foi possível consultar os vínculos Google.
                       </p>
                     )}
-                    {accounts.isSuccess && !candidates?.length && (
+                    {accounts.isSuccess && !options.length && (
                       <p className="text-sm">
                         Uma conta Google Ads precisa estar vinculada em Integrações para esta
                         imobiliária.
                       </p>
                     )}
-                    {drafts.data?.length && !record ? (
+                    {drafts.data?.length && !record && !dirty ? (
                       <StudioField label="Retomar rascunho">
                         <select
                           className={studioField}
@@ -372,6 +426,7 @@ export function GoogleAdWorkspace({
                     <StudioField label="Nome da campanha">
                       <input
                         className={studioField}
+                        name="name"
                         value={draft.name}
                         maxLength={110}
                         onChange={(event) => change({ name: event.target.value })}
@@ -383,18 +438,30 @@ export function GoogleAdWorkspace({
               {step === 1 && (
                 <>
                   <StudioCard title="Localização" icon={MapPin}>
+                    <p className="text-sm text-muted-foreground">
+                      Direcione os anúncios para todo o Brasil ou adicione até 12 cidades e estados.
+                    </p>
                     <GoogleLocation
-                      scope={scope}
+                      scope={connected ? scope : undefined}
                       regions={draft.regions}
                       onChange={(regions) => change({ regions })}
                     />
                   </StudioCard>
+                </>
+              )}
+              {step === 2 && (
+                <>
                   <StudioCard title="Orçamento e calendário" icon={Wallet}>
+                    <p className="text-sm text-muted-foreground">
+                      Datas no fuso da conta, com o dia final incluído. O Google confere a
+                      elegibilidade e a moeda ao validar.
+                    </p>
                     <div className="studio-field-grid">
                       <StudioField label="Orçamento diário (R$)">
                         <input
                           className={studioField}
                           inputMode="decimal"
+                          name="dailyBudget"
                           value={draft.dailyBudget}
                           maxLength={24}
                           placeholder="50,00"
@@ -411,6 +478,7 @@ export function GoogleAdWorkspace({
                             className={studioField}
                             inputMode="decimal"
                             maxLength={24}
+                            name="maxCpc"
                             value={draft.maxCpc}
                             placeholder="2,00"
                             onChange={(event) => change({ maxCpc: event.target.value })}
@@ -421,6 +489,7 @@ export function GoogleAdWorkspace({
                         <input
                           className={studioField}
                           type="date"
+                          name="startDate"
                           value={draft.startDate}
                           onInput={(event) => change({ startDate: event.currentTarget.value })}
                         />
@@ -430,6 +499,7 @@ export function GoogleAdWorkspace({
                           className={studioField}
                           type="date"
                           min={draft.startDate || undefined}
+                          name="endDate"
                           value={draft.endDate}
                           onInput={(event) => change({ endDate: event.currentTarget.value })}
                         />
@@ -438,7 +508,7 @@ export function GoogleAdWorkspace({
                   </StudioCard>
                 </>
               )}
-              {step === 2 && (
+              {step === 3 && (
                 <>
                   {draft.format !== "search" && (
                     <StudioCard title="Identidade da imobiliária" icon={Building2}>
@@ -446,6 +516,7 @@ export function GoogleAdWorkspace({
                         <input
                           className={studioField}
                           maxLength={25}
+                          name="businessName"
                           value={draft.businessName}
                           onChange={(event) => change({ businessName: event.target.value })}
                         />
@@ -453,6 +524,8 @@ export function GoogleAdWorkspace({
                       {draft.format === "performance_max" && (
                         <GoogleMediaPicker
                           role="logo"
+                          path="logo"
+                          connected={connected}
                           scope={scope}
                           draftId={record?.id}
                           value={draft.logo ? [draft.logo] : []}
@@ -495,6 +568,7 @@ export function GoogleAdWorkspace({
                           <input
                             className={studioField}
                             maxLength={100}
+                            name={`groups.${index}.name`}
                             value={group.name}
                             onChange={(event) =>
                               updateGroup({ ...group, name: event.target.value })
@@ -512,6 +586,7 @@ export function GoogleAdWorkspace({
                                   <input
                                     className={studioField}
                                     maxLength={80}
+                                    name={`groups.${index}.keyword`}
                                     value={word.text}
                                     onChange={(event) =>
                                       updateGroup({
@@ -590,7 +665,8 @@ export function GoogleAdWorkspace({
                             });
                           return (
                             <section
-                              className="grid gap-3 rounded-xl border bg-background/65 p-3"
+                              className="grid min-w-0 grid-cols-1 gap-3 rounded-xl border bg-background/65 p-3"
+                              onFocusCapture={() => setAdFocus(index + "." + adIndex)}
                               key={adIndex}
                             >
                               <header className="flex items-center justify-between gap-2">
@@ -619,6 +695,7 @@ export function GoogleAdWorkspace({
                                   className={studioField}
                                   type="url"
                                   maxLength={1500}
+                                  name={`groups.${index}.${adIndex}.finalUrl`}
                                   value={ad.finalUrl}
                                   placeholder="https://"
                                   onChange={(event) => updateAd({ finalUrl: event.target.value })}
@@ -626,6 +703,7 @@ export function GoogleAdWorkspace({
                               </StudioField>
                               <TextItems
                                 label="Título"
+                                path={`groups.${index}.${adIndex}.headlines`}
                                 values={ad.headlines}
                                 maxLength={30}
                                 limit={draft.format === "search" ? 15 : 5}
@@ -636,6 +714,7 @@ export function GoogleAdWorkspace({
                                   <input
                                     className={studioField}
                                     maxLength={90}
+                                    name={`groups.${index}.${adIndex}.longHeadline`}
                                     value={ad.longHeadline}
                                     onChange={(event) =>
                                       updateAd({ longHeadline: event.target.value })
@@ -645,6 +724,7 @@ export function GoogleAdWorkspace({
                               )}
                               <TextItems
                                 label="Descrição"
+                                path={`groups.${index}.${adIndex}.descriptions`}
                                 values={ad.descriptions}
                                 maxLength={90}
                                 limit={draft.format === "search" ? 4 : 5}
@@ -655,6 +735,8 @@ export function GoogleAdWorkspace({
                                   <GoogleMediaPicker
                                     key={role}
                                     role={role}
+                                    path={`groups.${index}.${adIndex}.${role}`}
+                                    connected={connected}
                                     scope={scope}
                                     draftId={record?.id}
                                     value={ad.media.filter((asset) => asset.role === role)}
@@ -670,19 +752,6 @@ export function GoogleAdWorkspace({
                                     }
                                   />
                                 ))}
-                              {(ad.headlines[0] || ad.descriptions[0]) && (
-                                <div className="studio-card" aria-label="Prévia do anúncio">
-                                  <small className="text-muted-foreground">
-                                    Prévia do criativo
-                                  </small>
-                                  <strong className="text-primary">
-                                    {ad.headlines.filter(Boolean).slice(0, 3).join(" · ")}
-                                  </strong>
-                                  {ad.descriptions[0] && (
-                                    <p className="text-sm">{ad.descriptions[0]}</p>
-                                  )}
-                                </div>
-                              )}
                             </section>
                           );
                         })}
@@ -719,23 +788,29 @@ export function GoogleAdWorkspace({
                 </>
               )}
             </fieldset>
-            {step === 3 && (
+            {step === 4 && (
               <>
-                <StudioReviewCard title="Campanha" icon={Building2} onEdit={() => setStep(0)}>
+                <StudioReviewCard title="Campanha" icon={Building2} onEdit={() => selectStep(0)}>
                   <StudioFact label="Nome">{draft.name}</StudioFact>
                   <StudioFact label="Conta">{selected?.label}</StudioFact>
                   <StudioFact label="Formato">{googleCampaignFormats[draft.format]}</StudioFact>
                 </StudioReviewCard>
                 <StudioReviewCard
-                  title="Público e orçamento"
-                  icon={Wallet}
-                  onEdit={() => setStep(1)}
+                  title="Público e região"
+                  icon={MapPin}
+                  onEdit={() => selectStep(1)}
                 >
-                  <StudioFact label="Orçamento diário">
-                    {draft.dailyBudget ? `R$ ${draft.dailyBudget}` : ""}
-                  </StudioFact>
                   <StudioFact label="Localização">
                     {draft.regions.map((region) => region.name).join(", ") || "Brasil"}
+                  </StudioFact>
+                </StudioReviewCard>
+                <StudioReviewCard
+                  title="Orçamento e calendário"
+                  icon={Wallet}
+                  onEdit={() => selectStep(2)}
+                >
+                  <StudioFact label="Orçamento diário">
+                    {micros ? amountLabel(Number(BigInt(micros) / 10000n)) : "Pendente"}
                   </StudioFact>
                   <StudioFact label="Início">
                     {draft.startDate.split("-").reverse().join("/")}
@@ -749,7 +824,7 @@ export function GoogleAdWorkspace({
                 <StudioReviewCard
                   title="Grupos e criativos"
                   icon={Layers3}
-                  onEdit={() => setStep(2)}
+                  onEdit={() => selectStep(3)}
                 >
                   {draft.groups.flatMap((group, index) =>
                     group.creatives.map((creative, position) => (
@@ -780,6 +855,8 @@ export function GoogleAdWorkspace({
                     <label className="flex items-start gap-2 text-sm">
                       <input
                         type="checkbox"
+                        name="noEUPoliticalAdvertising"
+                        disabled={working}
                         checked={draft.noEUPoliticalAdvertising}
                         onChange={(event) =>
                           change({ noEUPoliticalAdvertising: event.target.checked })
@@ -790,8 +867,15 @@ export function GoogleAdWorkspace({
                     <label className="flex items-start gap-2 text-sm">
                       <input
                         type="checkbox"
-                        checked={consent}
-                        onChange={(event) => setConsent(event.target.checked)}
+                        disabled={working || !connected || problems.length > 0}
+                        checked={consent && connected && !problems.length}
+                        onChange={(event) =>
+                          setApproved(
+                            event.target.checked && selected
+                              ? { draft, connection: selected.connectionId }
+                              : undefined,
+                          )
+                        }
                       />{" "}
                       Conferi a conta, o orçamento e os criativos. Autorizo a criação pausada no
                       Google Ads.
@@ -811,38 +895,55 @@ export function GoogleAdWorkspace({
               </p>
             )}
           </div>
+          <GoogleStudioPreview
+            draft={draft}
+            scope={scope}
+            draftId={record?.id}
+            focus={adFocus}
+            onSelect={setAdFocus}
+            connected={connected}
+          />
         </div>
-        <footer className="studio-footer">
+        <footer className="studio-footer" data-review={step === 4 && !locked}>
           <Button
             variant="ghost"
             disabled={step === 0 || working}
-            onClick={() => setStep(step - 1)}
+            aria-label="Voltar"
+            onClick={() => {
+              setError("");
+              selectStep(step - 1);
+            }}
           >
             <ArrowLeft size={16} />
-            Voltar
+            <span>Voltar</span>
           </Button>
           {!locked && (
             <Button
               variant="outline"
-              disabled={!scope || working}
+              disabled={!scope || working || !dirty}
+              aria-label="Salvar rascunho"
               onClick={() =>
                 void run(async () => {
                   await persist();
                 })
               }
             >
-              Salvar rascunho
+              <Save size={16} />
+              Salvar<span> rascunho</span>
             </Button>
           )}
-          {step < 3 ? (
+          {step < 4 ? (
             <Button
               className="ml-auto"
               disabled={!scope || working}
               onClick={() =>
                 void run(async () => {
-                  if (!locked && activeError) throw new Error(activeError.message);
-                  if (!locked) await persist();
-                  setStep(step + 1);
+                  if (!locked && activeError) {
+                    selectStep(activeError.step, activeError.path);
+                    throw new Error(activeError.message);
+                  }
+                  if (!locked && dirty) await persist();
+                  selectStep(step + 1);
                 })
               }
             >
@@ -866,11 +967,11 @@ export function GoogleAdWorkspace({
               <Button
                 className="ml-auto"
                 variant="outline"
-                disabled={!scope || working}
+                disabled={!scope || !connected || working}
                 onClick={() =>
                   void run(async () => {
                     if (problems.length) {
-                      setStep(problems[0].step);
+                      selectStep(problems[0].step, problems[0].path);
                       throw new Error(problems[0].message);
                     }
                     const saved = await persist();
@@ -882,20 +983,27 @@ export function GoogleAdWorkspace({
                 Validar no Google
               </Button>
               <Button
-                disabled={!scope || !consent || working}
+                disabled={!scope || !connected || !consent || working || problems.length > 0}
                 onClick={() =>
                   void run(async () => {
                     if (problems.length) {
-                      setStep(problems[0].step);
+                      selectStep(problems[0].step, problems[0].path);
                       throw new Error(problems[0].message);
                     }
                     const saved = await persist();
-                    await reflect(
-                      await create({
+                    setApproved(undefined);
+                    setUncertain(true);
+                    try {
+                      const result = await create({
                         data: { id: saved.id, revision: saved.revision, confirmed: true },
-                      }),
-                      saved.id,
-                    );
+                      });
+                      await reflect(result, saved.id);
+                    } catch {
+                      void drafts.refetch();
+                      throw new Error(
+                        "Envio sem confirmação. Confira o resultado antes de repetir.",
+                      );
+                    }
                   })
                 }
               >
@@ -910,6 +1018,7 @@ export function GoogleAdWorkspace({
 }
 
 function TextItems({
+  path,
   label,
   values,
   limit,
@@ -917,6 +1026,7 @@ function TextItems({
   onChange,
 }: {
   label: string;
+  path: string;
   values: string[];
   limit: number;
   maxLength: number;
@@ -932,6 +1042,15 @@ function TextItems({
           >
             <input
               className={studioField}
+              name={
+                index ===
+                Math.max(
+                  0,
+                  values.findIndex((v) => !v.trim()),
+                )
+                  ? path
+                  : undefined
+              }
               value={value}
               maxLength={maxLength}
               onChange={(event) =>
@@ -1058,6 +1177,8 @@ function GoogleLocation({
 }
 
 function GoogleMediaPicker({
+  path,
+  connected,
   scope,
   draftId,
   role,
@@ -1069,6 +1190,8 @@ function GoogleMediaPicker({
   scope?: GoogleDraftScope;
   draftId?: string;
   role: GoogleAssetRole;
+  path: string;
+  connected: boolean;
   value: GoogleDraftMedia[];
   onChange: (value: GoogleDraftMedia[]) => void;
   persist: () => Promise<GoogleStoredDraft>;
@@ -1082,14 +1205,16 @@ function GoogleMediaPicker({
   const sign = useServerFn(googleDraftImageUrls);
   const uploaded = value.filter((item) => item.ref.startsWith("upload:")).map((item) => item.ref);
   const providerAssets = useQuery({
-    queryKey: ["marketing", "google-draft-library", session?.id, scope],
-    enabled: Boolean(scope && (browse || value.some((item) => item.ref.startsWith("asset:")))),
+    queryKey: ["marketing", "google-draft-library", session?.id, session?.perfil, scope],
+    enabled: Boolean(
+      connected && scope && (browse || value.some((item) => item.ref.startsWith("asset:"))),
+    ),
     queryFn: () => list({ data: scope! }),
     retry: false,
     staleTime: 300000,
   });
   const signed = useQuery({
-    queryKey: ["marketing", "google-draft-media", session?.id, draftId, uploaded],
+    queryKey: ["marketing", "google-draft-media", session?.id, session?.perfil, draftId, uploaded],
     enabled: Boolean(draftId && uploaded.length),
     queryFn: () => sign({ data: { draftId: draftId!, refs: uploaded } }),
     staleTime: 600000,
@@ -1099,8 +1224,19 @@ function GoogleMediaPicker({
       role === "logo" ? [media] : [...value.filter((item) => item.ref !== media.ref), media],
     );
   async function fileSelected(file?: File) {
-    if (!file) return;
+    if (!file || !scope) return;
     await run(async () => {
+      if (file.size > 5 * 1024 * 1024 || !["image/png", "image/jpeg"].includes(file.type))
+        throw new Error("Selecione JPEG ou PNG com até 5 MB.");
+      const size = inspectAdImage(new Uint8Array(await file.arrayBuffer()));
+      if (!googleImageFits(role, size.width, size.height))
+        throw new Error(
+          "O tamanho ou a proporção não serve para " +
+            googleAssetRoles[role].toLocaleLowerCase("pt-BR") +
+            ".",
+        );
+      const image = await createImageBitmap(file);
+      image.close();
       const saved = await persist();
       const form = new FormData();
       form.set("draftId", saved.id);
@@ -1117,13 +1253,15 @@ function GoogleMediaPicker({
   return (
     <section
       className="studio-dropzone"
+      data-field={path}
+      tabIndex={-1}
       aria-label={googleAssetRoles[role]}
       onDragOver={(event) => {
         if (scope) event.preventDefault();
       }}
       onDrop={(event) => {
-        if (scope) {
-          event.preventDefault();
+        event.preventDefault();
+        if (scope && !event.currentTarget.closest("fieldset:disabled")) {
           void fileSelected(event.dataTransfer.files[0]);
         }
       }}
@@ -1148,7 +1286,7 @@ function GoogleMediaPicker({
         <Button
           variant="outline"
           size="sm"
-          disabled={!scope}
+          disabled={!scope || !connected}
           onClick={() => setBrowse((previous) => !previous)}
           aria-expanded={browse}
         >
@@ -1156,31 +1294,20 @@ function GoogleMediaPicker({
         </Button>
       </div>
       {browse && (
-        <StudioField label="Imagem da conta">
-          <select
-            className={studioField}
-            value=""
-            onChange={(event) => {
-              const asset = options?.find((item) => item.id === event.target.value);
-              if (asset) append({ role, ref: "asset:" + asset.id, label: asset.label });
-            }}
-          >
-            <option value="">
-              {providerAssets.isFetching
-                ? "Buscando imagens…"
-                : options?.length
-                  ? "Escolher imagem"
-                  : "Nenhuma imagem compatível"}
-            </option>
-            {options
-              ?.filter((item) => !value.some((asset) => asset.ref === "asset:" + item.id))
-              .map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label} · {item.width}×{item.height}
-                </option>
-              ))}
-          </select>
-        </StudioField>
+        <AssetGallery
+          name={path}
+          assets={(options ?? []).map((item) => ({
+            id: item.id,
+            name: `${item.label} · ${item.width}×${item.height}`,
+            url: item.url,
+          }))}
+          loading={providerAssets.isFetching}
+          selected={value.at(-1)?.ref.replace(/^asset:/, "")}
+          onPick={(id) => {
+            const asset = options?.find((item) => item.id === id);
+            if (asset) append({ role, ref: "asset:" + id, label: asset.label });
+          }}
+        />
       )}
       {providerAssets.isError && (
         <p role="alert" className="text-sm">

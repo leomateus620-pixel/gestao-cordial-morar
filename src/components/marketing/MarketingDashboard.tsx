@@ -22,15 +22,16 @@ import { toast } from "sonner";
 import { CampaignCreateDrawer } from "@/components/marketing/CampaignCreateDrawer";
 import { CampaignDetailsDrawer } from "@/components/marketing/CampaignDetailsDrawer";
 import { MarketingEmptyState } from "@/components/marketing/MarketingEmptyState";
+import { CreateAdAction } from "./CreateAdAction";
 import { MarketingSkeleton } from "@/components/marketing/MarketingSkeleton";
+import { GoogleDraftShelf } from "./GoogleDraftShelf";
+import type { GoogleStoredDraft } from "@/lib/ads/google-drafts.model";
 import { GoogleAdWorkspace } from "./GoogleAdWorkspace";
 import { GoogleMarketingSection } from "@/components/marketing/GoogleMarketingSection";
-import {
-  CampaignTable,
-  InsightsBlock,
-  KpiGrid,
-  TrendChart,
-} from "@/components/marketing/MarketingAdsPanels";
+import { CampaignGallery } from "./MarketingAdsPanels";
+import { ResultAnalysis } from "./ResultAnalysis";
+import type { Investigation } from "./ResultTrend";
+import { SelectionIndicator } from "../operacao/SelectionIndicator";
 import { MarketingPeriodControl } from "./MarketingPeriodControl";
 import { MarketingSearchSelect } from "./MarketingSearchSelect";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -42,7 +43,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+
 import {
   Sheet,
   SheetContent,
@@ -73,14 +74,7 @@ import { isAdminUser } from "@/lib/access-control";
 import { useMarketingActions } from "@/hooks/useMarketingActions";
 import { cn } from "@/lib/utils";
 import { normalizeMarketingCampaigns } from "@/services/marketing";
-import {
-  buildInsights,
-  campaignStats,
-  dailyTrend,
-  periodKpis,
-  shiftCompetence,
-  summaryKpis,
-} from "@/services/marketing-insights";
+import { campaignStats } from "@/services/marketing-insights";
 import type { CampaignPage } from "@/lib/marketing/marketing.functions";
 import type { MarketingAgencyId, MarketingCampaign } from "@/types/marketing";
 const MetaLeadsInbox = lazy(() =>
@@ -106,7 +100,8 @@ type Props = {
   onQueryChange?: (query: MarketingDashboardQuery) => void;
   total?: number;
   pageSize?: number;
-  summary?: CampaignPage["summary"];
+  analytics?: CampaignPage["analytics"];
+  order?: CampaignPage["order"];
   ranges: { current: { since: string; until: string }; previous: { since: string; until: string } };
 };
 const MarketingCampaignImport = lazy(() =>
@@ -126,8 +121,9 @@ export function MarketingDashboard({
   onQueryChange,
   total,
   pageSize = 25,
-  summary,
-  ranges,
+  analytics,
+  order,
+  ranges: requestedRanges,
 }: Props) {
   const session = useSession(),
     admin = isAdminUser(session);
@@ -136,14 +132,33 @@ export function MarketingDashboard({
   );
   const filters = query ?? localQuery;
   const tab = filters.area;
+  const actions = useMarketingActions();
   const googleData = useGoogleMarketing(
     agency,
     filters,
-    ranges.current,
+    requestedRanges.current,
     canViewFinancialInsights,
-    filters.platform === "google" && tab !== "wallet",
+    filters.platform === "google" && tab !== "wallet" && actions.isSuccess,
   );
-  const actions = useMarketingActions();
+  const google = filters.platform === "google";
+  const analysis = google ? googleData.query.data?.analytics : analytics;
+  const ranges = analysis
+    ? {
+        current: analysis.current.range,
+        previous: analysis.previous?.range ?? requestedRanges.previous,
+      }
+    : requestedRanges;
+  const [investigation, setInvestigation] = useState<{
+    filters: MarketingDashboardQuery;
+    point: Investigation;
+  }>();
+  const sameContext =
+    investigation &&
+    investigation.filters.agency === agency &&
+    (investigation.point.source ?? investigation.filters.platform) === filters.platform &&
+    investigation.filters.accountId === filters.accountId;
+  const [restore, setRestore] = useState<Investigation>();
+
   const canOperate = actions.can("manage_manual", agency);
   const walletAgencies = (["cordial", "morar"] as const).filter((brand) =>
     actions.can("read_ad_billing", brand),
@@ -153,7 +168,11 @@ export function MarketingDashboard({
   const qc = useQueryClient();
   const requestPeriod = useServerFn(requestCordialCampaignPeriod);
   const periodPlatform = filters.platform === "google" ? "google" : "meta";
+  const supportsSync =
+    !filters.history &&
+    Date.parse(ranges.current.until) - Date.parse(ranges.current.since) <= 93 * 86400000;
   const queuePeriod =
+    supportsSync &&
     agency === "cordial" &&
     (tab === "overview" || tab === "campaigns") &&
     (!filters.platform || filters.platform === "meta" || filters.platform === "google") &&
@@ -197,7 +216,8 @@ export function MarketingDashboard({
       (agency === "todas" || agency === brand) && actions.can("google_manage_campaigns", brand),
   );
   const [googleWizardOpen, setGoogleWizardOpen] = useState(false);
-  const googleWizardButton = useRef<HTMLButtonElement>(null);
+  const googleDraftTrigger = useRef<HTMLElement | null>(null);
+  const [googleResume, setGoogleResume] = useState<GoogleStoredDraft>();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [contextToolbarTarget, setContextToolbarTarget] = useState<HTMLDivElement | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -206,9 +226,37 @@ export function MarketingDashboard({
   const wizardButtonRef = useRef<HTMLButtonElement>(null);
   const [newDraftKey, setNewDraftKey] = useState(0);
   function change(patch: Partial<MarketingDashboardQuery>) {
+    if (patch.area || patch.platform || patch.agency || patch.since || patch.history)
+      setRestore(undefined);
     const next = changeMarketingQuery(filters, patch);
     setLocalQuery(next);
     onQueryChange?.(next);
+  }
+  function inspect(point: Investigation) {
+    setInvestigation({ filters: { ...filters, agency }, point });
+    change({
+      area: "campaigns",
+      platform: point.source ?? filters.platform,
+      accountId: filters.accountId,
+      status: filters.status,
+      since: point.since,
+      until: point.until,
+      history: undefined,
+      observed: "yes",
+      page: 1,
+    });
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>("[data-marketing-header]")
+        ?.scrollIntoView({ block: "nearest" }),
+    );
+  }
+  function returnToTrend() {
+    if (!investigation || !sameContext) return;
+    setRestore(investigation.point);
+    setLocalQuery(investigation.filters);
+    onQueryChange?.(investigation.filters);
+    setInvestigation(undefined);
   }
   const manualButtonRef = useRef<HTMLButtonElement | null>(null);
   const createReturnFocus = useRef<HTMLElement | null>(null);
@@ -238,6 +286,7 @@ export function MarketingDashboard({
   const ads = useAds(ids, agency);
   const accountOptions = new Map<string, string>();
   for (const account of googleData.query.data?.accounts ?? []) {
+    if (!google || (agency !== "todas" && account.agency !== agency)) continue;
     const label = `${account.name || account.id} · ${account.agency}`;
     accountOptions.set(
       account.id,
@@ -247,43 +296,34 @@ export function MarketingDashboard({
   for (const connection of ads.connections) {
     if (
       connection.accountId &&
-      !accountOptions.has(connection.accountId) &&
+      (agency === "todas" || connection.imobiliaria === agency) &&
+      !accountOptions.has(connection.accountId.replace(/^act_/, "")) &&
       (!filters.platform || connection.platform === filters.platform)
     )
       accountOptions.set(
-        connection.accountId,
+        connection.accountId.replace(/^act_/, ""),
         `${connection.accountLabel || connection.accountId} · ${connection.imobiliaria || "Conta vinculada"}`,
       );
   }
+  for (const source of analysis?.current.sources ?? []) {
+    const id = source.account?.replace(/^act_/, "");
+    if (id && !accountOptions.has(id)) accountOptions.set(id, `${source.agency} · Conta ${id}`);
+  }
   for (const campaign of all) {
+    const id = campaign.externalAccountId?.replace(/^act_/, "");
     if (
-      campaign.externalAccountId &&
-      !accountOptions.has(campaign.externalAccountId) &&
+      id &&
+      !accountOptions.has(id) &&
       (!filters.platform || campaign.platform === filters.platform)
     )
-      accountOptions.set(
-        campaign.externalAccountId,
-        `${campaign.imobiliaria} · Conta ${campaign.externalAccountId}`,
-      );
+      accountOptions.set(id, `${campaign.imobiliaria} · Conta ${id}`);
   }
   const timeZone = "America/Sao_Paulo";
-  const previousComp = shiftCompetence(filters.competence, -1);
-  const stats = all
-    .map((c) => campaignStats(c, filters.competence, ranges.current))
-    .sort((a, b) =>
-      filters.sort === "name"
-        ? a.campaign.name.localeCompare(b.campaign.name, "pt-BR")
-        : filters.sort === "updated"
-          ? (b.campaign.lastSyncedAt ?? "").localeCompare(a.campaign.lastSyncedAt ?? "")
-          : b.leads - a.leads,
-    );
-  const previousStats = all.map((c) => campaignStats(c, previousComp, ranges.previous));
-  const kpis = summary ? summaryKpis(summary.current) : periodKpis(stats),
-    previousKpis = summary ? summaryKpis(summary.previous) : periodKpis(previousStats);
-  if (total === 1 && stats.length === 1) {
-    kpis.reach = stats[0].reach;
-    kpis.frequency = stats[0].frequency;
-  }
+  const currentRange = ranges.current;
+  const stats = useMemo(
+    () => all.map((c) => campaignStats(c, filters.competence, currentRange)),
+    [all, filters.competence, currentRange],
+  );
   const selected =
     all.find((c) => c.id === selectedId) ??
     (createdCampaign?.id === selectedId ? createdCampaign : null);
@@ -295,11 +335,7 @@ export function MarketingDashboard({
   const activeJobs = ads.jobs.filter((j: { status: string }) =>
     ["queued", "running"].includes(j.status),
   );
-  const lastSynced = all
-    .map((c) => c.lastSyncedAt)
-    .filter((v): v is string => Boolean(v))
-    .sort()
-    .at(-1);
+  const lastSynced = analysis?.current.lastSync;
   useEffect(() => {
     const status = new URLSearchParams(window.location.search).get("ads");
     if (status === "conectado")
@@ -337,109 +373,137 @@ export function MarketingDashboard({
     );
   }
   const campaignArea = tab === "overview" || tab === "campaigns";
-  const clearCampaignFilters = () => change({ search: "", status: "" });
   const scopeControls = (
-    <>
-      <MarketingSearchSelect
-        label="Conta de anúncios"
-        value={filters.accountId}
-        placeholder="Todas as contas"
-        options={[
-          { value: "", label: "Todas as contas" },
-          ...[...accountOptions].map(([value, label]) => ({ value, label })),
-        ]}
-        onValueChange={(accountId) => change({ accountId })}
-        className="w-full sm:w-48"
-      />
-    </>
-  );
-  const campaignToolbar = (inPanel = false) => (
-    <div
-      className={cn("min-w-0 flex-wrap items-center gap-2", inPanel ? "flex" : "hidden sm:flex")}
-      aria-label="Filtros de campanhas"
-    >
-      <Select
-        value={filters.status || "all"}
-        onValueChange={(status) => change({ status: status === "all" ? "" : status })}
-      >
-        <SelectTrigger
-          aria-label={
-            filters.platform === "google" ? "Status registrado da campanha" : "Status da campanha"
-          }
-          className="h-11 w-auto min-w-36 gap-2 rounded-xl bg-card text-sm sm:h-10"
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">
-            {filters.platform === "google" ? "Status registrado: todos" : "Status: todos"}
-          </SelectItem>
-          {[
-            "Ativa",
-            "Planejada",
-            "Pausada",
-            "Encerrada",
-            "Em análise",
-            "Com baixo desempenho",
-            ...(filters.platform === "google" ? ["Não identificado"] : []),
-          ].map((value) => (
-            <SelectItem key={value} value={value}>
-              {value}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {filters.platform !== "google" && (
-        <Popover>
-          <PopoverTrigger asChild>
-            <Button variant="outline" className="h-11 rounded-xl bg-card sm:h-10">
-              <SlidersHorizontal className="size-4" />
-              Opções
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent align="end" className="w-72 rounded-xl space-y-3">
-            <p className="text-sm font-semibold">Ordenar a página atual</p>
-            <Select
-              value={filters.sort}
-              onValueChange={(sort) => change({ sort: sort as MarketingDashboardQuery["sort"] })}
-            >
-              <SelectTrigger aria-label="Ordenação das campanhas" className="h-10">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="leads">Mais leads nesta página</SelectItem>
-                <SelectItem value="name">Nome nesta página</SelectItem>
-                <SelectItem value="updated">Atualização nesta página</SelectItem>
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-foreground/70">
-              A ordenação abrange até {pageSize} campanhas carregadas. Os indicadores usam o filtro
-              completo quando disponível.
-            </p>
-          </PopoverContent>
-        </Popover>
+    <div className="mkt-filters">
+      <h3>Conta de anúncios</h3>
+      {accountOptions.size > 1 || filters.accountId ? (
+        <MarketingSearchSelect
+          label="Conta de anúncios"
+          value={filters.accountId}
+          placeholder="Todas as contas"
+          options={[
+            { value: "", label: "Todas as contas" },
+            ...[...accountOptions].map(([value, label]) => ({ value, label })),
+          ]}
+          onValueChange={(accountId) => change({ accountId })}
+          className="w-full"
+        />
+      ) : (
+        <p>{[...accountOptions.values()][0] ?? "Sem conta identificada neste recorte"}</p>
       )}
-      {(filters.search || filters.status) && (
+      {(campaignArea || tab === "reports") && (
+        <>
+          <h3>Status da campanha</h3>
+          <Select
+            value={filters.status || "all"}
+            onValueChange={(status) => change({ status: status === "all" ? "" : status })}
+          >
+            <SelectTrigger
+              aria-label={
+                filters.platform === "google"
+                  ? "Status registrado da campanha"
+                  : "Status da campanha"
+              }
+              className="h-11 w-auto min-w-36 gap-2 rounded-xl bg-card text-sm sm:h-10"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">
+                {filters.platform === "google" ? "Status registrado: todos" : "Status: todos"}
+              </SelectItem>
+              {[
+                "Ativa",
+                "Planejada",
+                "Pausada",
+                "Encerrada",
+                "Em análise",
+                "Com baixo desempenho",
+                ...(filters.platform === "google" ? ["Não identificado"] : []),
+              ].map((value) => (
+                <SelectItem key={value} value={value}>
+                  {value}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {filters.platform !== "google" && (
+            <>
+              <h3>Ordenar todas as campanhas</h3>
+              <Select
+                value={filters.sort}
+                onValueChange={(sort) => change({ sort: sort as MarketingDashboardQuery["sort"] })}
+              >
+                <SelectTrigger aria-label="Ordenação das campanhas">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="leads">Mais leads</SelectItem>
+                  <SelectItem value="clicks">Mais cliques</SelectItem>
+                  {canViewFinancialInsights && analysis?.current.totals.currency && (
+                    <SelectItem value="spend">Maior investimento</SelectItem>
+                  )}
+                  <SelectItem value="name">Nome</SelectItem>
+                  <SelectItem value="updated">Atualização mais recente</SelectItem>
+                </SelectContent>
+              </Select>
+            </>
+          )}
+        </>
+      )}
+      {(filters.accountId || filters.search || filters.status || filters.observed) && (
         <Button
-          variant="ghost"
-          className="h-11 px-2 text-xs sm:h-10"
-          onClick={clearCampaignFilters}
+          variant="outline"
+          onClick={() => change({ search: "", accountId: "", status: "", observed: undefined })}
         >
           Limpar filtros
         </Button>
       )}
     </div>
   );
+  const navigation = (
+    <nav aria-label="Áreas do marketing" className="op-segments marketing-segments">
+      <SelectionIndicator value={tab === "wallet" && !walletVisible ? "" : tab} />
+      {(
+        [
+          ["overview", "Visão geral", LayoutDashboard],
+          ["campaigns", "Campanhas", Megaphone],
+          ["leads", "Leads", Users],
+          ["reports", "Relatórios", FileText],
+          ...(walletVisible ? [["wallet", "Carteira", Wallet] as const] : []),
+        ] as const
+      ).map(([value, label, Icon]) => (
+        <button
+          key={value}
+          type="button"
+          aria-current={tab === value ? "page" : undefined}
+          onClick={() =>
+            change({
+              area: value,
+              googleCampaignId: "",
+              ...(value === "overview" ? { page: 1 } : {}),
+            })
+          }
+        >
+          <Icon className="size-4 shrink-0" aria-hidden="true" />
+          <span>{label}</span>
+        </button>
+      ))}
+      {actions.isPending && !walletVisible && (
+        <span className="mkt-access-pending" aria-hidden="true">
+          <span className="op-skeleton" />
+        </span>
+      )}
+    </nav>
+  );
   return (
     <>
-      <div className="marketing-workspace mx-auto w-full max-w-[96rem] space-y-4 pb-5 sm:space-y-5">
-        <header data-marketing-header className="marketing-masthead relative space-y-4 p-4 sm:p-5">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-            <h1 className="marketing-title mr-1 shrink-0 font-display text-3xl font-semibold tracking-tight sm:text-[36px]">
-              Marketing
-            </h1>
+      <div className="marketing-workspace mx-auto w-full max-w-[96rem]">
+        <header data-marketing-header className="marketing-masthead">
+          <div className="mkt-title-row">
+            <h1 className="marketing-title font-display">Marketing</h1>
             {tab !== "wallet" && (
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <div className="mkt-dates">
                 <MarketingPeriodControl
                   query={filters}
                   ranges={ranges}
@@ -448,208 +512,194 @@ export function MarketingDashboard({
                 />
               </div>
             )}
-            {tab !== "wallet" && (
-              <div className="hidden min-w-0 flex-wrap items-center gap-2 md:flex">
-                {scopeControls}
-              </div>
-            )}
-            {campaignArea && campaignToolbar()}
+            <div className="mkt-create">
+              <CreateAdAction
+                anchor={wizardButtonRef}
+                meta={
+                  tab === "campaigns" &&
+                  canCreateMeta &&
+                  (!filters.platform || filters.platform === "meta")
+                }
+                google={
+                  campaignArea &&
+                  canCreateGoogle &&
+                  (filters.platform === "google" || (!filters.platform && tab === "campaigns"))
+                }
+                onOpen={(platform) => {
+                  if (platform === "meta") {
+                    setNewDraftKey((key) => key + 1);
+                    setWizardOpen(true);
+                  } else {
+                    setGoogleResume(undefined);
+                    googleDraftTrigger.current = null;
+                    setGoogleWizardOpen(true);
+                  }
+                }}
+              />
+            </div>
+            <div className="mkt-tools">
+              {tab !== "wallet" && (
+                <Button
+                  variant="outline"
+                  ref={scopeButtonRef}
+                  aria-label="Opções de Marketing"
+                  className="h-11 rounded-xl"
+                  onClick={() => setFiltersOpen(true)}
+                >
+                  <SlidersHorizontal className="size-4" />
+                  <span>Opções</span>
+                </Button>
+              )}
+              {campaignArea && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-11 rounded-xl sm:size-10"
+                  aria-label="Reconsultar campanhas salvas"
+                  title={
+                    filters.platform === "google"
+                      ? "Reconsultar dados Google"
+                      : lastSynced
+                        ? `Reconsultar dados salvos. Última sincronização: ${new Date(lastSynced).toLocaleString("pt-BR")}`
+                        : "Reconsultar dados salvos. Sem sincronização concluída."
+                  }
+                  disabled={filters.platform !== "google" && isRefreshing}
+                  onClick={() =>
+                    void qc.invalidateQueries({
+                      queryKey: [
+                        "marketing",
+                        filters.platform === "google" ? "google-overview" : "campaigns",
+                      ],
+                    })
+                  }
+                >
+                  <RefreshCw
+                    className={cn(
+                      "size-4",
+                      isRefreshing && "animate-spin motion-reduce:animate-none",
+                    )}
+                  />
+                </Button>
+              )}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    ref={manualButtonRef}
+                    variant="ghost"
+                    size="icon"
+                    className="size-11 rounded-xl sm:size-10"
+                    aria-label="Mais ações de Marketing"
+                  >
+                    <MoreHorizontal className="size-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="op-surface max-w-[calc(100vw-2rem)]">
+                  <DropdownMenuLabel>Ações de Marketing</DropdownMenuLabel>
+                  {campaignArea && canOperate && filters.platform !== "google" && (
+                    <DropdownMenuItem
+                      disabled={!supportsSync || syncingAll || activeJobs.length > 0 || !ids.length}
+                      onSelect={() => void syncAll()}
+                    >
+                      <RefreshCw className="size-4" />
+                      {!supportsSync
+                        ? "Sincronização disponível em períodos de até 94 dias"
+                        : activeJobs.length
+                          ? `${activeJobs.length} sincronizações na fila`
+                          : `Sincronizar ${ids.length} campanhas desta página`}
+                    </DropdownMenuItem>
+                  )}
+                  {campaignArea && canOperate && filters.platform !== "google" && (
+                    <DropdownMenuItem onSelect={() => setImportOpen(true)}>
+                      <Upload className="size-4" />
+                      Importar campanhas existentes
+                    </DropdownMenuItem>
+                  )}
+                  {tab === "campaigns" && canOperate && (
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        createReturnFocus.current = manualButtonRef.current;
+                        setCreateOpen(true);
+                      }}
+                    >
+                      <Plus className="size-4" />
+                      Registrar campanha manual
+                    </DropdownMenuItem>
+                  )}
+                  {admin && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem asChild>
+                        <a href="/integracoes">
+                          <Settings2 className="size-4" />
+                          Configurações · Integrações
+                        </a>
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="max-w-72 whitespace-normal text-xs font-normal text-foreground/70">
+                    {lastSynced
+                      ? `Última sincronização: ${new Date(lastSynced).toLocaleString("pt-BR")}`
+                      : "Ainda sem sincronização concluída"}
+                  </DropdownMenuLabel>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
+          {navigation}
           <div
             ref={setContextToolbarTarget}
             className="empty:hidden"
             data-marketing-context-toolbar
           />
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-            <nav
-              aria-label="Áreas do marketing"
-              className="marketing-segments flex w-full min-w-0 gap-1 overflow-x-auto rounded-xl p-1 lg:w-auto"
-            >
-              {(
-                [
-                  ["overview", "Visão geral", LayoutDashboard],
-                  ["campaigns", "Campanhas", Megaphone],
-                  ["leads", "Leads", Users],
-                  ["reports", "Relatórios", FileText],
-                  ...(walletVisible ? [["wallet", "Carteira", Wallet] as const] : []),
-                ] as const
-              ).map(([value, label, Icon]) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-current={tab === value ? "page" : undefined}
-                  onClick={() => change({ area: value })}
-                  className={cn(
-                    "flex min-h-11 flex-1 whitespace-nowrap flex-col items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:min-h-10 sm:flex-row sm:gap-2 sm:px-3 sm:text-sm motion-reduce:transition-none",
-                    tab === value ? "bg-card text-primary shadow-sm" : "text-foreground/70",
-                  )}
-                >
-                  <Icon className="size-4 shrink-0" aria-hidden="true" />
-                  <span>{label}</span>
+          {filters.observed && campaignArea && (
+            <div className="mkt-drill">
+              <span>Somente campanhas com observação no intervalo</span>
+              {sameContext && (
+                <button className="result-link" onClick={returnToTrend}>
+                  <ChevronLeft size={16} />
+                  Voltar ao gráfico
                 </button>
-              ))}
-            </nav>
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              {tab === "campaigns" &&
-                canCreateMeta &&
-                (!filters.platform || filters.platform === "meta") && (
-                  <Button
-                    ref={wizardButtonRef}
-                    className="h-11 rounded-xl sm:h-10"
-                    onClick={() => {
-                      setNewDraftKey((key) => key + 1);
-                      setWizardOpen(true);
-                    }}
-                  >
-                    <Plus className="size-4" />
-                    {agency === "morar" ? "Criar campanha na Meta" : "Criar anúncio na Meta"}
-                  </Button>
-                )}{" "}
-              {(tab === "overview" || tab === "campaigns") &&
-                canCreateGoogle &&
-                (filters.platform === "google" || (!filters.platform && tab === "campaigns")) && (
-                  <Button
-                    ref={googleWizardButton}
-                    className="h-11 rounded-xl sm:h-10"
-                    onClick={() => setGoogleWizardOpen(true)}
-                  >
-                    <Plus className="size-4" /> Criar campanha no Google Ads
-                  </Button>
-                )}
-              <div className="absolute right-3 top-3 ml-auto flex shrink-0 items-center gap-1 sm:static">
-                {tab !== "wallet" && (
-                  <Button
-                    variant="outline"
-                    ref={scopeButtonRef}
-                    aria-label="Escopo de Marketing"
-                    className="h-11 rounded-xl md:hidden"
-                    onClick={() => setFiltersOpen(true)}
-                  >
-                    <SlidersHorizontal className="size-4" />
-                    <span className="hidden min-[400px]:inline">Escopo</span>
-                  </Button>
-                )}
-                {campaignArea && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-11 rounded-xl sm:size-10"
-                    aria-label="Reconsultar campanhas salvas"
-                    title={
-                      filters.platform === "google"
-                        ? "Reconsultar dados Google"
-                        : lastSynced
-                          ? `Reconsultar dados salvos. Última sincronização: ${new Date(lastSynced).toLocaleString("pt-BR")}`
-                          : "Reconsultar dados salvos. Sem sincronização concluída."
-                    }
-                    disabled={filters.platform !== "google" && isRefreshing}
-                    onClick={() =>
-                      void qc.invalidateQueries({
-                        queryKey: [
-                          "marketing",
-                          filters.platform === "google" ? "google-overview" : "campaigns",
-                        ],
-                      })
-                    }
-                  >
-                    <RefreshCw
-                      className={cn(
-                        "size-4",
-                        isRefreshing && "animate-spin motion-reduce:animate-none",
-                      )}
-                    />
-                  </Button>
-                )}
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      ref={manualButtonRef}
-                      variant="ghost"
-                      size="icon"
-                      className="size-11 rounded-xl sm:size-10"
-                      aria-label="Mais ações de Marketing"
-                    >
-                      <MoreHorizontal className="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="max-w-[calc(100vw-2rem)]">
-                    <DropdownMenuLabel>Ações de Marketing</DropdownMenuLabel>
-                    {campaignArea && canOperate && filters.platform !== "google" && (
-                      <DropdownMenuItem
-                        disabled={syncingAll || activeJobs.length > 0 || !ids.length}
-                        onSelect={() => void syncAll()}
-                      >
-                        <RefreshCw className="size-4" />
-                        {activeJobs.length
-                          ? `${activeJobs.length} sincronizações na fila`
-                          : `Sincronizar ${ids.length} campanhas desta página`}
-                      </DropdownMenuItem>
-                    )}
-                    {campaignArea && canOperate && filters.platform !== "google" && (
-                      <DropdownMenuItem onSelect={() => setImportOpen(true)}>
-                        <Upload className="size-4" />
-                        Importar campanhas existentes
-                      </DropdownMenuItem>
-                    )}
-                    {tab === "campaigns" && canOperate && (
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          createReturnFocus.current = manualButtonRef.current;
-                          setCreateOpen(true);
-                        }}
-                      >
-                        <Plus className="size-4" />
-                        Registrar campanha manual
-                      </DropdownMenuItem>
-                    )}
-                    {admin && (
-                      <>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem asChild>
-                          <a href="/integracoes">
-                            <Settings2 className="size-4" />
-                            Configurações · Integrações
-                          </a>
-                        </DropdownMenuItem>
-                      </>
-                    )}
-                    <DropdownMenuSeparator />
-                    <DropdownMenuLabel className="max-w-72 whitespace-normal text-xs font-normal text-foreground/70">
-                      {lastSynced
-                        ? `Última sincronização: ${new Date(lastSynced).toLocaleString("pt-BR")}`
-                        : "Ainda sem sincronização concluída"}
-                    </DropdownMenuLabel>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-            </div>
-          </div>
-          {campaignArea && (filters.search || filters.status) && (
-            <div className="flex flex-wrap gap-2" aria-label="Filtros de campanhas ativos">
-              {(
-                [
-                  ["search", filters.search],
-                  ["status", filters.status],
-                ] as const
-              )
-                .filter(([, value]) => value)
-                .map(([key, value]) => (
-                  <Button
-                    key={key}
-                    variant="secondary"
-                    size="sm"
-                    className="h-auto min-h-8 max-w-full gap-2 rounded-lg py-1 text-xs"
-                    onClick={() => change({ [key]: "" })}
-                    aria-label={`Remover filtro ${key === "search" ? "busca" : "status"}: ${value}`}
-                  >
-                    <span className="min-w-0 truncate">
-                      {key === "search" ? `Busca: ${value}` : value}
-                    </span>
-                    <X className="size-3 shrink-0" />
-                  </Button>
-                ))}
+              )}
+              <button className="result-link" onClick={() => change({ observed: undefined })}>
+                Todas no período
+              </button>
             </div>
           )}
+          {tab !== "wallet" &&
+            (filters.accountId ||
+              ((campaignArea || tab === "reports") && (filters.search || filters.status))) && (
+              <div className="flex flex-wrap gap-2" aria-label="Filtros de campanhas ativos">
+                {(
+                  [
+                    ["search", tab === "leads" ? "" : filters.search],
+                    ["status", tab === "leads" ? "" : filters.status],
+                    [
+                      "accountId",
+                      filters.accountId
+                        ? (accountOptions.get(filters.accountId) ?? "Conta " + filters.accountId)
+                        : "",
+                    ],
+                  ] as const
+                )
+                  .filter(([, value]) => value)
+                  .map(([key, value]) => (
+                    <Button
+                      key={key}
+                      variant="secondary"
+                      size="sm"
+                      className="h-auto min-h-8 max-w-full gap-2 rounded-lg py-1 text-xs"
+                      onClick={() => change({ [key]: "" })}
+                      aria-label={`Remover filtro ${key === "search" ? "busca" : key === "accountId" ? "conta" : "status"}: ${value}`}
+                    >
+                      <span className="min-w-0 truncate">
+                        {key === "search" ? `Busca: ${value}` : value}
+                      </span>
+                      <X className="size-3 shrink-0" />
+                    </Button>
+                  ))}
+              </div>
+            )}
           {activeJobs.length > 0 && campaignArea && filters.platform !== "google" && (
             <p role="status" className="text-xs text-primary">
               {activeJobs.length} sincronização(ões) na fila. Os dados serão atualizados ao
@@ -657,13 +707,32 @@ export function MarketingDashboard({
             </p>
           )}
         </header>
+        {tab === "campaigns" &&
+          canCreateGoogle &&
+          (!filters.platform || filters.platform === "google") && (
+            <GoogleDraftShelf
+              agency={agency}
+              accountId={filters.platform === "google" ? filters.accountId : undefined}
+              onOpen={(draft, trigger) => {
+                googleDraftTrigger.current = trigger;
+                setGoogleResume(draft);
+                setGoogleWizardOpen(true);
+              }}
+            />
+          )}
         {googleWizardOpen && canCreateGoogle && (
           <GoogleAdWorkspace
+            initial={googleResume}
             agency={agency}
             accountId={filters.platform === "google" ? filters.accountId : undefined}
             onClose={() => {
               setGoogleWizardOpen(false);
-              requestAnimationFrame(() => googleWizardButton.current?.focus());
+              requestAnimationFrame(() =>
+                (googleDraftTrigger.current?.isConnected
+                  ? googleDraftTrigger.current
+                  : wizardButtonRef.current
+                )?.focus({ preventScroll: true }),
+              );
             }}
             onLinked={(id) =>
               change({
@@ -679,7 +748,7 @@ export function MarketingDashboard({
         )}
         <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
           <SheetContent
-            className="w-full max-w-sm overflow-y-auto bg-card"
+            className="op-surface w-full max-w-sm overflow-y-auto bg-card p-5"
             closeLabel="Fechar filtros"
             onCloseAutoFocus={(event) => {
               event.preventDefault();
@@ -687,14 +756,14 @@ export function MarketingDashboard({
             }}
           >
             <SheetHeader>
-              <SheetTitle>Escopo de Marketing</SheetTitle>
+              <SheetTitle>Opções de Marketing</SheetTitle>
               <SheetDescription>
                 Conta de anúncios para a área selecionada. Plataforma e imobiliária são definidas no
                 topo do sistema.
               </SheetDescription>
             </SheetHeader>
             <div className="mt-5 flex flex-col gap-3">{scopeControls}</div>
-            {campaignArea && <div className="mt-5 sm:hidden">{campaignToolbar(true)}</div>}
+
             <Button className="mt-5 w-full" onClick={() => setFiltersOpen(false)}>
               Concluir
             </Button>
@@ -738,8 +807,36 @@ export function MarketingDashboard({
             Consultando o recorte selecionado…
           </p>
         )}
+        {(tab === "overview" || tab === "reports") &&
+          analysis &&
+          !filters.googleCampaignId &&
+          !(google ? googleData.query.isError : isError) && (
+            <ResultAnalysis
+              key={[
+                agency,
+                filters.platform,
+                filters.accountId,
+                session?.id,
+                canViewFinancialInsights,
+              ].join("/")}
+              data={analysis}
+              financial={canViewFinancialInsights}
+              google={google}
+              comparison={filters.comparison}
+              onInvestigate={inspect}
+              restore={restore}
+              onActive={() => change({ area: "campaigns", status: "Ativa", page: 1 })}
+              report={tab === "reports"}
+            />
+          )}
         <Suspense fallback={<MarketingSkeleton />}>
-          {tab === "wallet" ? (
+          {actions.isPending ? (
+            tab === "wallet" ? (
+              <p role="status">Consultando acesso à carteira…</p>
+            ) : (
+              <MarketingSkeleton gallery={tab === "campaigns"} />
+            )
+          ) : tab === "wallet" ? (
             <AdBillingWallet
               agency={agency}
               platform={filters.platform}
@@ -818,31 +915,40 @@ export function MarketingDashboard({
               />
             </>
           ) : filters.platform === "google" && tab !== "reports" ? (
-            <GoogleMarketingSection
-              agency={agency}
-              filters={filters}
-              range={ranges.current}
-              onChange={change}
-              canViewFinancialInsights={canViewFinancialInsights}
-            />
-          ) : filters.platform === "google" ? (
-            <section className="rounded-xl border bg-card p-6" aria-labelledby="google-data-title">
-              <h2 id="google-data-title" className="text-lg font-semibold">
-                Google Ads
-              </h2>
-              <p className="mt-2 text-sm text-foreground/70">
-                {tab === "reports"
-                  ? "Os relatórios Google ainda não estão disponíveis."
-                  : "A visualização de métricas Google ainda não está disponível."}
-              </p>
-              {admin && (
-                <Button asChild variant="outline" className="mt-4 min-h-11">
-                  <a href="/integracoes">Configurar Google Ads</a>
-                </Button>
-              )}
-            </section>
-          ) : tab === "reports" ? (
+            actions.isPending ? (
+              <MarketingSkeleton />
+            ) : (
+              <GoogleMarketingSection
+                agency={agency}
+                filters={filters}
+                range={requestedRanges.current}
+                onChange={change}
+                canViewFinancialInsights={canViewFinancialInsights}
+              />
+            )
+          ) : tab === "reports" && (google ? googleData.query.isError : isError) ? (
+            <div role="alert" className="rounded-xl border bg-card p-4">
+              Não foi possível carregar a série. Confira o recorte e tente novamente.
+              <Button
+                variant="outline"
+                className="ml-2 min-h-11"
+                onClick={() =>
+                  void qc.invalidateQueries({
+                    queryKey: ["marketing", google ? "google-overview" : "campaigns"],
+                  })
+                }
+              >
+                Tentar novamente
+              </Button>
+            </div>
+          ) : tab === "reports" &&
+            !analysis &&
+            (google ? googleData.query.isLoading : isLoading) ? (
+            <MarketingSkeleton />
+          ) : tab === "reports" && (filters.history || filters.observed) ? null : tab ===
+            "reports" ? (
             <MarketingReportsSection
+              showFinancial={canViewFinancialInsights}
               toolbarTarget={contextToolbarTarget}
               imobiliaria={agency}
               filters={{
@@ -876,7 +982,7 @@ export function MarketingDashboard({
                 />
               )}
               {isLoading ? (
-                <MarketingSkeleton />
+                <MarketingSkeleton gallery={tab === "campaigns"} />
               ) : isError ? (
                 <div role="alert" className="rounded-xl border border-red-200 bg-card p-4">
                   <h2 className="flex items-center gap-2 text-sm font-semibold text-red-800">
@@ -899,37 +1005,17 @@ export function MarketingDashboard({
                 </div>
               ) : (
                 <>
-                  {tab === "overview" && (
-                    <>
-                      <KpiGrid
-                        curr={kpis}
-                        prev={previousKpis}
-                        showFinancial={canViewFinancialInsights}
-                        showScopeLabel={Boolean(total && total > all.length)}
-                        scopeLabel={
-                          summary
-                            ? `Filtro completo · ${total ?? all.length} campanhas`
-                            : `Página atual · ${all.length} campanhas`
-                        }
-                      />
-                      <TrendChart
-                        data={dailyTrend(all, filters.competence, ranges.current)}
-                        previousData={dailyTrend(all, previousComp, ranges.previous)}
-                        ranges={ranges}
-                        showFinancial={canViewFinancialInsights}
-                        currency={kpis.currency}
-                        campaignCount={all.length}
-                      />
-                      <InsightsBlock
-                        insights={buildInsights(stats, previousStats).filter(
-                          (i) => canViewFinancialInsights || !i.financial,
-                        )}
-                      />
-                    </>
-                  )}
                   {all.length ? (
-                    <CampaignTable
+                    <CampaignGallery
                       stats={stats}
+                      range={ranges.current}
+                      total={total ?? all.length}
+                      sort={order ?? filters.sort}
+                      onViewAll={
+                        tab === "overview"
+                          ? () => change({ area: "campaigns", page: 1 })
+                          : undefined
+                      }
                       showFinancial={canViewFinancialInsights}
                       syncingId={syncingId}
                       onOpen={(id, trigger) => {
@@ -937,7 +1023,7 @@ export function MarketingDashboard({
                         detailsOpenRef.current = true;
                         setSelectedId(id);
                       }}
-                      onSync={canOperate ? (id) => void syncOne(id) : undefined}
+                      onSync={canOperate && supportsSync ? (id) => void syncOne(id) : undefined}
                     />
                   ) : (
                     <MarketingEmptyState
@@ -945,7 +1031,7 @@ export function MarketingDashboard({
                       description="Ajuste a busca ou os filtros para encontrar campanhas."
                     />
                   )}
-                  {Boolean(total && total > pageSize) && (
+                  {tab === "campaigns" && Boolean(total && total > pageSize) && (
                     <div className="flex items-center justify-between gap-2 text-xs text-foreground/65">
                       <span>
                         {total} campanhas · página {filters.page}

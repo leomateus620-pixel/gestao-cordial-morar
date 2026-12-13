@@ -28,6 +28,8 @@ export const sampleCampaign = (id = "sample"): CampaignRow => ({
   created_at: "2026-10-01",
   updated_at: "2026-10-28",
   platform: "meta",
+  collection_coverage: "complete",
+  collection_range: scope.filters,
   currency: "BRL",
   timezone: "America/Sao_Paulo",
   daily_metrics: [
@@ -43,7 +45,7 @@ const source = (items: CampaignRow[], financial = true) => ({
   funnel: { submissions: 0, attendances: 0, linkedSubmissions: 0 },
 });
 describe("report scope and shared analytics", () => {
-  it("rejects Google anywhere in the complete scope and refuses incomplete snapshots", () => {
+  it("rejects unreconciled Google anywhere in the complete scope and refuses incomplete snapshots", () => {
     const many = Array.from({ length: 101 }, (_, i) => sampleCampaign(String(i)));
     many[100] = { ...many[100], platform: "google" };
     expect(() => buildMarketingReport(scope, source(many))).toThrow(/Google Ads/);
@@ -71,7 +73,12 @@ describe("report scope and shared analytics", () => {
     expect(JSON.stringify(model)).not.toContain("PRIVATE");
   });
   it("absence stays unavailable, exact empty evidence stays distinguishable", () => {
-    const c = { ...sampleCampaign(), daily_metrics: [], sync_status: "synced" };
+    const c = {
+      ...sampleCampaign(),
+      daily_metrics: [],
+      collection_coverage: null,
+      sync_status: "synced",
+    };
     const model = buildMarketingReport(scope, source([c]));
     expect(model.rows[0].coverage).toBe("pending");
     expect(model.rows[0].spend).toBeNull();

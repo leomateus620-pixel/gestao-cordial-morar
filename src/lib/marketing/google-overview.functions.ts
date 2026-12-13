@@ -1,3 +1,5 @@
+import { googleAnalysis } from "./google-analysis";
+import { calendarDay } from "./period-control";
 import { createServerFn } from "@tanstack/react-start";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -12,6 +14,11 @@ import type { GoogleMarketingOverview, GoogleMarketingQuery } from "./google-ove
 const date = z.iso.date();
 export const googleOverviewQuerySchema = z
   .object({
+    analysis: z.boolean().optional(),
+    history: z.literal("all").optional(),
+    observed: z.literal("yes").optional(),
+    selectedId: z.string().uuid().optional(),
+    previous: z.object({ since: date, until: date }).optional(),
     agency: z.enum(["cordial", "morar"]).nullish(),
     accountId: z
       .string()
@@ -214,18 +221,35 @@ export const getGoogleMarketingOverview = createServerFn({ method: "GET" })
       throw new Error("Selecione uma imobiliária e uma conta para ordenar por métricas.");
     if (["cost_desc", "cpc_desc", "cost_per_conversion_desc"].includes(data.sort) && !financial)
       throw new Error("Ordenação financeira não permitida para este perfil.");
-    const db = context.supabase as unknown as SupabaseClient;
-    const { data: result, error } = await db.rpc("google_marketing_overview", {
-      p_agency: data.agency ?? null,
-      p_account_id: data.accountId ?? null,
-      p_since: data.since,
-      p_until: data.until,
-      p_search: data.search || null,
-      p_status: data.status ?? null,
-      p_page: data.page,
-      p_page_size: data.pageSize,
-      p_sort: data.sort,
-    });
-    if (error) throw new Error("Não foi possível consultar os dados Google. Tente novamente.");
-    return googleOverviewDto(result, data, financial);
+    const read = (input: GoogleMarketingQuery) =>
+      readGooglePage(context.supabase, googleOverviewQuerySchema.parse(input), financial);
+    if (!data.analysis) return read(data);
+    const day = calendarDay();
+    return googleAnalysis(
+      data.history ? { ...data, since: day, until: day } : data,
+      financial,
+      read,
+    );
   });
+
+/** Uses the caller's authenticated client. Never obtains a provider token. */
+export async function readGooglePage(
+  client: unknown,
+  data: z.output<typeof googleOverviewQuerySchema>,
+  financial: boolean,
+) {
+  const db = client as SupabaseClient;
+  const { data: result, error } = await db.rpc("google_marketing_overview", {
+    p_agency: data.agency ?? null,
+    p_account_id: data.accountId ?? null,
+    p_since: data.since,
+    p_until: data.until,
+    p_search: data.search || null,
+    p_status: data.status ?? null,
+    p_page: data.page,
+    p_page_size: data.pageSize,
+    p_sort: data.sort,
+  });
+  if (error) throw new Error("Não foi possível consultar os dados Google. Tente novamente.");
+  return googleOverviewDto(result, data, financial);
+}

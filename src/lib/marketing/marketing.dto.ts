@@ -57,12 +57,18 @@ export type DailyRow = {
   ctr?: number | string | null;
   conversions?: number | string | null;
   conversion_event?: string | null;
+  metric_source?: string | null;
+  lead_action_type?: string | null;
   landing_page_views?: number | string | null;
 };
 const numeric = (v: unknown) =>
-  v === null || v === undefined ? undefined : Number.isFinite(Number(v)) ? Number(v) : undefined;
+  v === null || v === undefined || (typeof v === "string" && !v.trim())
+    ? undefined
+    : Number.isFinite(Number(v))
+      ? Number(v)
+      : undefined;
 
-function dailyDto(row: DailyRow, financial: boolean): MarketingDailyMetric {
+function dailyDto(row: DailyRow, financial: boolean, integrated: boolean): MarketingDailyMetric {
   return {
     date: row.data,
     leads: row.leads ?? 0,
@@ -78,7 +84,9 @@ function dailyDto(row: DailyRow, financial: boolean): MarketingDailyMetric {
     landingPageViews: numeric(row.landing_page_views),
     ...(financial
       ? {
-          spend: numeric(row.spend) ?? numeric(row.investimento),
+          spend: integrated
+            ? numeric(row.spend)
+            : (numeric(row.investimento) ?? numeric(row.spend)),
           cpc: numeric(row.cpc),
           cpm: numeric(row.cpm),
         }
@@ -97,13 +105,20 @@ function campaignSource(row: CampaignRow): string | null {
 }
 export function marketingCampaignDto(row: CampaignRow, financial: boolean): MarketingCampaign {
   const dailyMetrics = (row.daily_metrics ?? [])
-    .map((d) => dailyDto(d, financial))
+    .filter((d) => !row.platform || d.metric_source == null || d.metric_source === "synced")
+    .map((d) => dailyDto(d, financial, Boolean(row.platform)))
     .sort((a, b) => a.date.localeCompare(b.date));
   const sum = (key: "leads" | "clicks" | "accesses" | "views" | "impressions") =>
     dailyMetrics.reduce((s, d) => s + (d[key] ?? 0), 0);
   const leads = sum("leads"),
     accesses = sum("accesses");
-  const investment = financial ? (numeric(row.investimento) ?? 0) : null;
+  const investment = !financial
+    ? null
+    : row.platform
+      ? dailyMetrics.length && dailyMetrics.every((d) => d.spend != null)
+        ? dailyMetrics.reduce((total, d) => total + d.spend!, 0)
+        : null
+      : (numeric(row.investimento) ?? null);
   return {
     id: row.id,
     name: row.nome,
@@ -120,11 +135,11 @@ export function marketingCampaignDto(row: CampaignRow, financial: boolean): Mark
     impressions: sum("impressions"),
     conversionRate: accesses > 0 ? Math.round((leads / accesses) * 10000) / 100 : 0,
     costPerLead:
-      investment !== null && leads > 0 ? Math.round((investment / leads) * 100) / 100 : null,
+      investment !== null && leads > 0 && row.platform !== "google" ? investment / leads : null,
     bestLocation: "Não informado",
     responsiblePerson: row.responsavel ?? "",
     notes: row.observacoes ?? "",
-    diagnosis: row.diagnostico ?? "",
+    diagnosis: financial ? (row.diagnostico ?? "") : "",
     expectedLeads: row.leads_esperados ?? undefined,
     referenceUrl: row.referencia_url ?? undefined,
     dailyMetrics,
@@ -132,7 +147,8 @@ export function marketingCampaignDto(row: CampaignRow, financial: boolean): Mark
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     imobiliaria: row.imobiliaria as MarketingAgencyId,
-    platform: (row.platform as MarketingCampaign["platform"]) ?? null,
+    platform:
+      (row.platform === "manual" ? null : (row.platform as MarketingCampaign["platform"])) ?? null,
     externalCampaignId: row.external_campaign_id ?? null,
     externalAccountId: row.external_account_id ?? null,
     sourceUrl: campaignSource(row),
@@ -146,6 +162,14 @@ export function marketingCampaignDto(row: CampaignRow, financial: boolean): Mark
     currency: row.currency ?? (row.platform ? null : "BRL"),
     accountTimezone: row.account_timezone ?? row.timezone ?? null,
     financialVisible: financial,
-    periodAggregate: row.period_insights ?? null,
+    periodAggregate: row.period_insights
+      ? {
+          since: row.period_insights.since,
+          until: row.period_insights.until,
+          frequency: row.period_insights.frequency,
+          reach: row.period_insights.reach,
+          has_data: row.period_insights.has_data,
+        }
+      : null,
   };
 }

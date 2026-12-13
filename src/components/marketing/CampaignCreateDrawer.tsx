@@ -242,7 +242,7 @@ export function CampaignCreateDrawer({
             </Field>
 
             {canViewFinancialInsights && (
-              <Field label="Investimento">
+              <Field label="Investimento realizado (R$)">
                 <input
                   type="number"
                   min="0"

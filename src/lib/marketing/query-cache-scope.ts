@@ -9,6 +9,19 @@ export function sameMarketingPlaceholderScope(
     previous &&
     previous.imobiliaria === next.imobiliaria &&
     previous.accountId === next.accountId &&
-    previous.platform === next.platform,
+    previous.platform === next.platform &&
+    previous.since === next.since &&
+    previous.until === next.until &&
+    previous.currentSince === next.currentSince &&
+    previous.previousUntil === next.previousUntil &&
+    previous.search === next.search &&
+    previous.status === next.status &&
+    previous.campaignId === next.campaignId &&
+    previous.page === next.page &&
+    previous.pageSize === next.pageSize &&
+    previous.sort === next.sort &&
+    previous.analysis === next.analysis &&
+    previous.history === next.history &&
+    previous.observed === next.observed,
   );
 }

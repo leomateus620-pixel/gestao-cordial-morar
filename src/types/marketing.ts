@@ -61,6 +61,7 @@ export type MarketingDailyMetric = {
   ctr?: number;
   conversions?: number;
   conversionEvent?: string;
+  attributedLeads?: number;
   landingPageViews?: number;
 };
 

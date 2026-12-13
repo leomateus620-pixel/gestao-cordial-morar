@@ -41,6 +41,19 @@ export type EntityInsightPage = {
   apiVersion: string | null;
   attributionRequested: Record<string, string | boolean> | null;
 };
+/** The UI may narrow the RPC's grant for a mixed-brand view. It can never expand it. */
+export function scopeEntitySpend<T extends Pick<EntityInsightPage, "financialVisible" | "rows">>(
+  page: T,
+  omitSpend = false,
+): T {
+  if (!omitSpend && page.financialVisible === true) return page;
+  return {
+    ...page,
+    financialVisible: false,
+    rows: page.rows.map((row) => ({ ...row, spend: null })),
+  };
+}
+
 const decimalPattern = /^\d{1,20}(?:\.\d{1,10})?$/;
 /** Missing values stay absent, and malformed provider values reject the whole page. */
 export function insightDecimal(value: unknown): string | null {

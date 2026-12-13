@@ -29,6 +29,12 @@ export type GoogleMarketingSort =
   | "cpc_desc"
   | "cost_per_conversion_desc";
 export type GoogleMarketingQuery = {
+  analysis?: boolean;
+  previous?: { since: string; until: string };
+  history?: "all";
+  observed?: "yes";
+  selectedId?: string;
+
   agency?: "cordial" | "morar" | null;
   accountId?: string | null;
   since: string;
@@ -61,6 +67,8 @@ export type GoogleMarketingCampaign = {
   dailySeries: Array<{ date: string; metrics: GoogleMetricTotals }> | null;
 };
 export type GoogleMarketingOverview = {
+  analytics?: import("./analytics").MarketingAnalytics;
+
   scope: {
     agency: "cordial" | "morar" | null;
     accountId: string | null;

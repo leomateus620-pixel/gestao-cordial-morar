@@ -18,7 +18,7 @@ import { sameMarketingPlaceholderScope } from "@/lib/marketing/query-cache-scope
 
 export function useMarketing(
   filters: MarketingQuery = {},
-  options: { allPages?: boolean; enabled?: boolean } = {},
+  options: { allPages?: boolean; enabled?: boolean; financialGrant?: boolean } = {},
 ) {
   const allPages = options.allPages === true;
   const qc = useQueryClient();
@@ -37,20 +37,43 @@ export function useMarketing(
     if (previous && (previous.id !== sessionId || previous.profile !== sessionProfile))
       qc.removeQueries({
         predicate: (query) =>
-          query.queryKey[0] === "marketing" && query.queryKey.includes(previous.id),
+          query.queryKey[0] === "marketing" &&
+          query.queryKey.includes(previous.id) &&
+          (previous.id !== sessionId || query.queryKey.includes(previous.profile)),
       });
     previousIdentity.current =
       sessionId && sessionProfile ? { id: sessionId, profile: sessionProfile } : null;
   }, [qc, sessionId, sessionProfile]);
+  useEffect(() => {
+    if (!sessionId || options.financialGrant !== false) return;
+    qc.removeQueries({
+      predicate: (q) =>
+        q.queryKey[0] === "marketing" &&
+        q.queryKey[2] === sessionId &&
+        (q.meta?.marketingSpend === true ||
+          (q.queryKey[1] === "campaigns" && q.queryKey[6] !== false) ||
+          (q.queryKey[1] === "google-overview" && q.queryKey[5] === true)),
+    });
+  }, [sessionId, qc, options.financialGrant]);
   const scope = {
     ...filters,
     imobiliaria:
       "imobiliaria" in filters ? filters.imobiliaria : agency === "todas" ? null : agency,
   };
   const query = useQuery({
-    queryKey: ["marketing", "campaigns", session?.id, session?.perfil, scope, allPages],
-    queryFn: () =>
-      allPages ? readAllCampaigns((data) => list({ data }), scope) : list({ data: scope }),
+    queryKey: [
+      "marketing",
+      "campaigns",
+      session?.id,
+      session?.perfil,
+      scope,
+      allPages,
+      options.financialGrant,
+    ],
+    queryFn: ({ signal }) =>
+      allPages
+        ? readAllCampaigns((data) => list({ data, signal }), scope)
+        : list({ data: scope, signal }),
     enabled: Boolean(session) && options.enabled !== false,
     staleTime: 30_000,
     refetchInterval: !allPages && scope.imobiliaria === "morar" ? 60_000 : false,
@@ -59,6 +82,7 @@ export function useMarketing(
       const oldKey = previousQuery?.queryKey;
       const oldScope = oldKey?.[4] as MarketingQuery | undefined;
       return oldKey?.[5] === allPages &&
+        oldKey[6] === options.financialGrant &&
         oldKey?.[2] === session?.id &&
         oldKey?.[3] === session?.perfil &&
         sameMarketingPlaceholderScope(oldScope, scope)
@@ -86,6 +110,9 @@ export function useMarketing(
     onSuccess: invalidate,
   });
   return {
+    analytics: query.data?.analytics,
+    order: query.data?.order,
+    resolvedPage: query.data?.page,
     summary: query.data?.summary,
     campaigns: query.data?.items ?? [],
     total: query.data?.total ?? 0,

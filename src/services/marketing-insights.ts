@@ -1,3 +1,4 @@
+import { currencyOf, isComplete, preciseSum, quotient } from "@/lib/marketing/analytics";
 import type { MarketingCampaign } from "@/types/marketing";
 
 export type Competence = string;
@@ -79,15 +80,15 @@ export function campaignStats(
 ): CampaignPeriodStats {
   const range = requestedRange ?? competenceRange(comp);
   const days = c.dailyMetrics.filter((d) => d.date >= range.since && d.date <= range.until);
-  const hasDailySpend = c.dailyMetrics.some((d) => d.spend !== undefined);
-  let spend: number | null =
-    c.financialVisible === false || c.investment === null
-      ? null
-      : days.reduce((s, d) => s + (d.spend ?? 0), 0);
-  if (spend !== null && !hasDailySpend) {
-    const contained = c.startDate >= range.since && Boolean(c.endDate) && c.endDate <= range.until;
-    spend = !c.platform && contained ? c.investment : null;
-  }
+  const currency = currencyOf(c);
+  const isFinancial = c.financialVisible !== false && !!currency;
+  const hasDailySpend = days.some((d) => d.spend != null);
+  const contained = c.startDate >= range.since && !!c.endDate && c.endDate <= range.until;
+  let spend = !isFinancial
+    ? null
+    : !c.platform && contained && !hasDailySpend
+      ? c.investment
+      : preciseSum(days.map((d) => d.spend));
   const leads = days.reduce((s, d) => s + d.leads, 0);
   const clicks = days.reduce((s, d) => s + d.clicks, 0);
   const impressions = days.reduce((s, d) => s + (d.impressions ?? 0), 0);
@@ -96,38 +97,43 @@ export function campaignStats(
       ? c.periodAggregate
       : null;
   // An old successful sync for another period is not evidence of zero delivery here.
-  const confirmedEmpty =
-    (aggregate?.has_data === false && !aggregate.reach) ||
-    (c.collectionCoverage === "complete" &&
-      c.collectionRange?.since === range.since &&
-      c.collectionRange.until === range.until &&
-      days.length === 0);
+  const confirmedEmpty = !!c.platform && days.length === 0 && isComplete(c, range, days.length);
   const events = new Set(days.flatMap((day) => (day.conversionEvent ? [day.conversionEvent] : [])));
-  const conversionEvent = events.size === 1 ? [...events][0] : undefined;
-  const conversions = conversionEvent
-    ? days
-        .filter((day) => day.conversionEvent === conversionEvent)
-        .reduce((sum, day) => sum + (day.conversions ?? 0), 0)
-    : undefined;
-  if (c.platform && days.length === 0)
-    spend = confirmedEmpty && c.financialVisible !== false ? 0 : null;
+  const conversionEvent =
+    c.platform === "google" ? "Conversão Google" : events.size === 1 ? [...events][0] : undefined;
+  const conversions =
+    conversionEvent && days.some((d) => d.conversions != null)
+      ? days
+          .filter((day) => c.platform === "google" || day.conversionEvent === conversionEvent)
+          .reduce((sum, day) => sum + (day.conversions ?? 0), 0)
+      : undefined;
+  if (c.platform && days.length === 0) spend = confirmedEmpty && isFinancial ? 0 : null;
   // Reach is non-additive: daily reach is never a substitute for a period aggregate.
   const reach = aggregate?.reach ?? null;
   return {
     campaign: c,
-    spend: spend === null ? null : round(spend),
+    spend,
     leads,
     clicks,
     impressions,
     conversionEvent,
     conversions,
-    costPerConversion: conversions === undefined ? null : ratio(spend, conversions),
+    costPerConversion:
+      days.every(
+        (d) =>
+          d.conversions != null &&
+          d.spend != null &&
+          (c.platform === "google" || d.conversionEvent === conversionEvent),
+      ) &&
+      (!c.collectionCoverage || c.collectionCoverage === "complete")
+        ? quotient(spend, conversions ?? null)
+        : null,
     reach,
-    cpl: ratio(spend, leads),
+    cpl: c.platform === "google" ? null : quotient(spend, leads),
     ctr: ratio(clicks, impressions, 100),
     frequency: aggregate?.frequency ?? ratio(impressions, reach ?? 0),
     hasData: days.length > 0 || confirmedEmpty || (!c.platform && spend !== null),
-    currency: c.currency ?? (c.platform ? null : "BRL"),
+    currency,
   };
 }
 export function periodKpis(stats: CampaignPeriodStats[]): PeriodKpis {
@@ -153,7 +159,7 @@ export function periodKpis(stats: CampaignPeriodStats[]): PeriodKpis {
     cpm: ratio(spend, impressions, 1000),
     frequency: stats.length === 1 ? stats[0].frequency : null,
     activeCampaigns: stats.filter((s) => s.campaign.status === "Ativa").length,
-    currency: !mixedCurrencies ? ([...currencies][0] ?? "BRL") : null,
+    currency: !mixedCurrencies ? ([...currencies][0] ?? null) : null,
     mixedCurrencies,
     hasData: stats.some((s) => s.hasData),
   };
@@ -171,7 +177,8 @@ export function summaryKpis(summary: {
     summary.currencies.map((value) => (value && /^[A-Z]{3}$/.test(value) ? value : null)),
   );
   const mixedCurrencies = currencies.size > 1 || currencies.has(null);
-  const spend = mixedCurrencies || !summary.has_data ? null : summary.spend;
+  const spend =
+    mixedCurrencies || currencies.size !== 1 || !summary.has_data ? null : summary.spend;
   return {
     spend,
     leads: summary.leads,
@@ -184,7 +191,7 @@ export function summaryKpis(summary: {
     cpm: ratio(spend, summary.impressions, 1000),
     reach: null,
     frequency: null,
-    currency: !mixedCurrencies ? ([...currencies][0] ?? "BRL") : null,
+    currency: !mixedCurrencies ? ([...currencies][0] ?? null) : null,
     mixedCurrencies,
     hasData: summary.has_data,
   };
@@ -208,7 +215,7 @@ export function dailyTrend(
   comp: Competence,
   range = competenceRange(comp),
 ): TrendPoint[] {
-  const currencies = new Set(campaigns.map((c) => c.currency ?? (c.platform ? null : "BRL")));
+  const currencies = new Set(campaigns.map(currencyOf));
   const financial =
     currencies.size <= 1 &&
     !currencies.has(null) &&
@@ -316,7 +323,7 @@ export type Insight = {
 export function buildInsights(curr: CampaignPeriodStats[], prev: CampaignPeriodStats[]): Insight[] {
   const out: Insight[] = [];
   const money = (s: CampaignPeriodStats, amount: number) =>
-    amount.toLocaleString("pt-BR", { style: "currency", currency: s.currency ?? "BRL" });
+    s.currency ? amount.toLocaleString("pt-BR", { style: "currency", currency: s.currency }) : "—";
   const withLeads = curr
     .filter((s) => s.leads > 0 && s.cpl !== null && (s.spend ?? 0) > 0)
     .sort((a, b) => a.cpl! - b.cpl!);

@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { defaultAtendimentoFilters } from "@/hooks/useAttendances";
-import {
-  countActiveAtendimentoFilters,
-  getActiveAtendimentoFilterChips,
-} from "./AtendimentoFilters";
+import { countActiveAtendimentoFilters, getActiveAtendimentoFilterChips } from "./active-filters";
 
 test("countActiveAtendimentoFilters counts fonteProspeccao when it is the only active filter", () => {
   assert.equal(countActiveAtendimentoFilters(defaultAtendimentoFilters), 0);
