@@ -1,6 +1,6 @@
 # Retornos no mesmo atendimento
 
-**Implementação validada localmente, com implantação pendente.** A base é a main após o [merge da PR #79](https://github.com/leomateus620-pixel/gestao-cordial-morar/pull/79), revisão `4e569f02` também recebida pelo Lovable. Esta branch acrescenta o registro de contatos. As migrações 0156 e 0157 ainda não foram aplicadas pelo conector do Lovable. Não houve publicação deste recurso, envio externo nem validação em um atendimento real.
+**Banco atualizado em 13/12/2026.** O migrador oficial do Lovable aplicou 0156 e 0157 depois do [merge da PR #79](https://github.com/leomateus620-pixel/gestao-cordial-morar/pull/79). O servidor e a interface desta revisão usam esse contrato. A validação de ponta a ponta usa dados sintéticos. A verificação em atendimento real depende do próximo encaminhamento legítimo.
 
 [Vídeo do registro e da abertura pelo sino](novo-contato.mp4) · [Linha do tempo](timeline.png) · [Linha do tempo no celular](historico-360.png)
 
@@ -48,12 +48,17 @@ A conferência em leitura pelo Lovable verificou tipos, chaves, permissões, gat
 
 O ensaio nativo aguarda a confirmação em `pg_locks` de que a segunda transação está bloqueada. Com duas primeiras tentativas, uma com imóvel e outra sem, grava uma vez e a outra recebe revisão. O mesmo ocorre usando um só cadastro e sinais diferentes. Duas operações com a mesma chave devolvem o mesmo evento. O gatilho sintético que lança uma exceção antes do aviso comprova que não sobram evento, recibo nem aviso de uma operação abortada. Duas submissões legítimas de texto idêntico geram eventos distintos. Os serviços de e-mail foram substituídos em memória. Nenhum pacote de teste recebe uma URL de banco de produção.
 
-## Implantação pendente
+## Implantação e controle
 
-1. Conferir a ponta da main, o journal do Drizzle e o corpo das funções vigentes. Em particular, a função de vínculos da 0134 foi conferida em leitura antes de ser estendida. Em caso de mudança concorrente, reconciliar os arquivos e repetir a suíte em um banco efêmero.
-2. Coordenar uma janela para **novo atendimento e encaminhamento manual**. A 0156 fecha o caminho anterior de inserção direta. Clientes com a tela antiga devem concluir seus envios antes da troca e atualizar a página após a publicação. O servidor antigo não deve continuar recebendo cadastros nesse intervalo.
-3. Aplicar 0156 e 0157, nessa ordem, pelo executor direto do journal do Lovable. A segunda migração só confere esquema, funções, identidade e permissões. Verificar o resultado pelo conector, inclusive a política de bloqueio da inserção legada. Não há limpeza, preenchimento retroativo ou envio de teste.
-4. Abrir a PR dependente apenas depois da confirmação acima. Publicar a mesma revisão de servidor, worker e interface, verificar o identificador pelo Lovable e liberar os encaminhamentos. Em caso de falha, manter a escrita manual indisponível enquanto se corrige a revisão. Não liberar um caminho alternativo que ignore a transação.
-5. No próximo encaminhamento legítimo de um perfil autorizado, conferir no recorte autorizado um ID, evento, aviso e destinatário, situação da fila e preservação dos indicadores de primeira resposta. Se houver duplicação, vazamento de escopo ou divergência de histórico, interromper a liberação de novos envios. Esta verificação ainda não ocorreu.
+Em 13/12/2026 o migrador oficial do Lovable criou os metadados abaixo. Os dois hashes no banco coincidem byte a byte com o SQL testado na revisão `e4801dfb`. Os horários efetivos do journal prevalecem sobre os horários propostos inicialmente.
 
-O projeto conectado permite consultas em leitura. O conector não disponibiliza executor direto do journal e impede DDL via `query_database` em projeto Drizzle. A alternativa de enviar comandos por chat está excluída por instrução do responsável.
+| Migração | Registro Drizzle | Horário do journal | SHA-256                                                            |
+| -------- | ---------------: | -----------------: | ------------------------------------------------------------------ |
+| 0156     |              183 |      1797142846454 | `3096882f98660839dc78dd4f997efa68df65c4f744fd42b848e742e8a321e8ce` |
+| 0157     |              184 |      1797142875980 | `524773d5a83ebd1de43d3ba869b1170abadcab71ba85c5d3352e660619e4241b` |
+
+A conferência de produção pelo conector confirmou as RPCs, o dono limitado da escrita, a tabela de recibos, o bloqueio do caminho legado e a verificação de escopo nos cinco leitores do sino. Os auxiliares privados de gravação não aceitam chamadas de usuários. O despacho de e-mail continua restrito ao serviço.
+
+A versão antiga do aplicativo não pode mais inserir diretamente. Publicar servidor, interface e worker juntos e recarregar telas antigas. Não reaplicar o SQL. Não houve teste com dados fictícios em produção, criação retroativa de eventos ou chamada real de envio pelo teste.
+
+No próximo encaminhamento autorizado, conferir um ID, um evento e um aviso por contato, vínculo e destinatário, estado da fila e preservação da primeira resposta. Se houver divergência, restringir o fluxo manual enquanto se investiga, sem restaurar o caminho de inserção que contorna a transação.
