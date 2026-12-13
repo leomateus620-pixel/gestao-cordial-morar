@@ -1,0 +1,662 @@
+[
+  {
+    "crm": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 2,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 578,
+      "elements": 4271
+    },
+    "drag": 398,
+    "filtered": 220,
+    "after": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 3,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 1298,
+      "elements": 852
+    },
+    "marketing": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 5,
+      "lists": 0,
+      "cls": 0.0002937415036576383,
+      "ms": 410,
+      "elements": 1942
+    },
+    "targets": [
+      {
+        "name": "Todas",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Cordial",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Morar",
+        "cut": false,
+        "hits": [
+          false,
+          false,
+          false
+        ]
+      }
+    ]
+  },
+  {
+    "crm": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 2,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 579,
+      "elements": 4271
+    },
+    "drag": 419,
+    "filtered": 146,
+    "after": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 3,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 1314,
+      "elements": 852
+    },
+    "marketing": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 5,
+      "lists": 0,
+      "cls": 0.0002937415036576383,
+      "ms": 405,
+      "elements": 1942
+    },
+    "targets": [
+      {
+        "name": "Todas",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Cordial",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Morar",
+        "cut": false,
+        "hits": [
+          false,
+          false,
+          false
+        ]
+      }
+    ]
+  },
+  {
+    "crm": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 2,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 578,
+      "elements": 4271
+    },
+    "drag": 418,
+    "filtered": 144,
+    "after": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 3,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 1298,
+      "elements": 852
+    },
+    "marketing": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 5,
+      "lists": 0,
+      "cls": 0.0002937415036576383,
+      "ms": 413,
+      "elements": 1942
+    },
+    "targets": [
+      {
+        "name": "Todas",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Cordial",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Morar",
+        "cut": false,
+        "hits": [
+          false,
+          false,
+          false
+        ]
+      }
+    ]
+  },
+  {
+    "crm": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 2,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 577,
+      "elements": 4271
+    },
+    "drag": 420,
+    "filtered": 158,
+    "after": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 3,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 1313,
+      "elements": 852
+    },
+    "marketing": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 5,
+      "lists": 0,
+      "cls": 0.0002937415036576383,
+      "ms": 422,
+      "elements": 1942
+    },
+    "targets": [
+      {
+        "name": "Todas",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Cordial",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Morar",
+        "cut": false,
+        "hits": [
+          false,
+          false,
+          false
+        ]
+      }
+    ]
+  },
+  {
+    "crm": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 2,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 577,
+      "elements": 4271
+    },
+    "drag": 401,
+    "filtered": 221,
+    "after": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 3,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 1298,
+      "elements": 852
+    },
+    "marketing": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 5,
+      "lists": 0,
+      "cls": 0.0002937415036576383,
+      "ms": 394,
+      "elements": 1942
+    },
+    "targets": [
+      {
+        "name": "Todas",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Cordial",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Morar",
+        "cut": false,
+        "hits": [
+          false,
+          false,
+          false
+        ]
+      }
+    ]
+  },
+  {
+    "crm": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 2,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 578,
+      "elements": 4271
+    },
+    "drag": 417,
+    "filtered": 146,
+    "after": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 3,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 1314,
+      "elements": 852
+    },
+    "marketing": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 5,
+      "lists": 0,
+      "cls": 0.0002937415036576383,
+      "ms": 411,
+      "elements": 1942
+    },
+    "targets": [
+      {
+        "name": "Todas",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Cordial",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Morar",
+        "cut": false,
+        "hits": [
+          false,
+          false,
+          false
+        ]
+      }
+    ]
+  },
+  {
+    "crm": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 2,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 577,
+      "elements": 4271
+    },
+    "drag": 418,
+    "filtered": 145,
+    "after": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 3,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 1298,
+      "elements": 852
+    },
+    "marketing": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 5,
+      "lists": 0,
+      "cls": 0.0002937415036576383,
+      "ms": 411,
+      "elements": 1942
+    },
+    "targets": [
+      {
+        "name": "Todas",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Cordial",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Morar",
+        "cut": false,
+        "hits": [
+          false,
+          false,
+          false
+        ]
+      }
+    ]
+  },
+  {
+    "crm": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 2,
+      "lists": 1,
+      "cls": 0.002090329255983833,
+      "ms": 593,
+      "elements": 4271
+    },
+    "drag": 402,
+    "filtered": 144,
+    "after": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 3,
+      "lists": 1,
+      "cls": 0.002090329255983833,
+      "ms": 1297,
+      "elements": 852
+    },
+    "marketing": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 5,
+      "lists": 0,
+      "cls": 0.0002937415036576383,
+      "ms": 411,
+      "elements": 1942
+    },
+    "targets": [
+      {
+        "name": "Todas",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Cordial",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Morar",
+        "cut": false,
+        "hits": [
+          false,
+          false,
+          false
+        ]
+      }
+    ]
+  },
+  {
+    "crm": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 2,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 577,
+      "elements": 4271
+    },
+    "drag": 421,
+    "filtered": 159,
+    "after": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 3,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 1313,
+      "elements": 852
+    },
+    "marketing": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 5,
+      "lists": 0,
+      "cls": 0.0002937415036576383,
+      "ms": 405,
+      "elements": 1942
+    },
+    "targets": [
+      {
+        "name": "Todas",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Cordial",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Morar",
+        "cut": false,
+        "hits": [
+          false,
+          false,
+          false
+        ]
+      }
+    ]
+  },
+  {
+    "crm": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 2,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 593,
+      "elements": 4271
+    },
+    "drag": 416,
+    "filtered": 143,
+    "after": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 3,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 1313,
+      "elements": 852
+    },
+    "marketing": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 5,
+      "lists": 0,
+      "cls": 0.0002937415036576383,
+      "ms": 422,
+      "elements": 1942
+    },
+    "targets": [
+      {
+        "name": "Todas",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Cordial",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Morar",
+        "cut": false,
+        "hits": [
+          false,
+          false,
+          false
+        ]
+      }
+    ]
+  },
+  {
+    "crm": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 2,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 577,
+      "elements": 4271
+    },
+    "drag": 417,
+    "filtered": 143,
+    "after": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 3,
+      "lists": 1,
+      "cls": 0.0033294624513270036,
+      "ms": 1297,
+      "elements": 852
+    },
+    "marketing": {
+      "width": 1363,
+      "overflow": 0,
+      "queries": 5,
+      "lists": 0,
+      "cls": 0.0002937415036576383,
+      "ms": 411,
+      "elements": 1942
+    },
+    "targets": [
+      {
+        "name": "Todas",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Cordial",
+        "cut": false,
+        "hits": [
+          true,
+          true,
+          true
+        ]
+      },
+      {
+        "name": "Morar",
+        "cut": false,
+        "hits": [
+          false,
+          false,
+          false
+        ]
+      }
+    ]
+  }
+]
