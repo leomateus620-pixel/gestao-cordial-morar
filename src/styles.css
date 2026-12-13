@@ -3416,19 +3416,19 @@ html[data-inspection-keyboard] .inspection-workspace > header { position: relati
 
 /* ─── CRM de Atendimentos (escopo restrito ao módulo e suas superfícies) ── */
 .attendance-workspace {
-  --att-bg: var(--system-background, #f5f1eb);
-  --att-surface: #fcfbf8;
+  --att-bg: var(--op-bg);
+  --att-surface: #f9fbfb;
   --att-surface-elevated: #ffffff;
-  --att-surface-subtle: #f3eee6;
-  --att-border: #dfd6ca;
-  --att-border-strong: #c8bdb0;
-  --att-ink: #171b21;
-  --att-ink-secondary: #49525c;
-  --att-primary: #1e647d;
-  --att-primary-hover: #174d61;
-  --att-primary-soft: #e9f2f5;
-  --att-copper: #b95f20;
-  --att-copper-hover: #9f4f18;
+  --att-surface-subtle: #e6eeee;
+  --att-border: #d4e1e1;
+  --att-border-strong: #a9c3c5;
+  --att-ink: #152f36;
+  --att-ink-secondary: #49616a;
+  --att-primary: #105d69;
+  --att-primary-hover: #0a4954;
+  --att-primary-soft: #e4f1f1;
+  --att-copper: #a64910;
+  --att-copper-hover: #82380c;
   --att-danger: #a61d24;
   --att-danger-bg: #fef2f2;
   --att-danger-border: #f5c2c7;

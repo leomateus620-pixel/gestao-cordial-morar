@@ -1,27 +1,44 @@
-export function MarketingSkeleton() {
+/** Reserve the same four indicators and analysis surface. Loading has no numeric meaning. */
+export function MarketingSkeleton({ gallery = false }: { gallery?: boolean }) {
   return (
-    <div className="space-y-5" aria-label="Carregando campanhas de marketing">
-      <div className="premium-card h-40 animate-pulse rounded-3xl motion-reduce:animate-none" />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {Array.from({ length: 8 }, (_, index) => (
-          <div
-            key={index}
-            className="h-28 animate-pulse rounded-3xl border border-white/60 bg-white/50 motion-reduce:animate-none"
-          />
-        ))}
+    <section
+      className="result-section"
+      role="status"
+      aria-busy="true"
+      aria-label="Carregando campanhas de marketing"
+    >
+      <div aria-hidden="true" className="flex justify-between gap-4 py-1">
+        <span className="op-skeleton h-4 w-44" />
+        <span className="op-skeleton h-4 w-28" />
       </div>
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,1.25fr)_minmax(18rem,0.75fr)]">
-        <div className="h-72 animate-pulse rounded-3xl border border-white/60 bg-white/50 motion-reduce:animate-none" />
-        <div className="h-72 animate-pulse rounded-3xl border border-white/60 bg-white/50 motion-reduce:animate-none" />
-      </div>
-      <div className="grid gap-3 xl:grid-cols-2">
-        {Array.from({ length: 4 }, (_, index) => (
-          <div
-            key={index}
-            className="h-72 animate-pulse rounded-3xl border border-white/60 bg-white/50 motion-reduce:animate-none"
-          />
-        ))}
-      </div>
-    </div>
+      {gallery ? (
+        <div className="campaign-gallery" aria-hidden="true">
+          {Array.from({ length: 6 }, (_, i) => (
+            <div className="result-stat min-h-56" key={i}>
+              <div className="op-skeleton col-span-full h-5 w-2/3" />
+              <div className="op-skeleton col-span-full my-3" />
+              <div className="op-skeleton col-span-full h-6" />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <>
+          <div className="result-stats" aria-hidden="true">
+            {Array.from({ length: 4 }, (_, i) => (
+              <div className="result-stat min-h-32" key={i}>
+                <div className="op-skeleton col-span-full h-4 w-3/4" />
+                <div className="op-skeleton col-span-full h-7 w-2/3 self-center" />
+                <div className="op-skeleton col-span-full h-4 w-2/5" />
+              </div>
+            ))}
+          </div>
+          <div className="result-chart grid gap-6 pb-6" aria-hidden="true">
+            <div className="op-skeleton h-6 w-2/3 max-w-72" />
+            <div className="result-plot op-skeleton my-4" />
+            <div className="op-skeleton mb-5 h-14" />
+          </div>
+        </>
+      )}
+    </section>
   );
 }

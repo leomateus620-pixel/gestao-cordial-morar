@@ -19,6 +19,6 @@ export function useMarketingActions() {
   return {
     ...query,
     can: (action: string, agency?: string | null) =>
-      marketingActionAllowed(query.data, action, agency, session?.perfil),
+      !query.isError && marketingActionAllowed(query.data, action, agency, session?.perfil),
   };
 }

@@ -21,6 +21,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { MetaCampaignInventory } from "@/components/marketing/MetaCampaignInventory";
+import { aggregateWindow, currencyOf, quotient } from "@/lib/marketing/analytics";
+import { formatValue, reason } from "./results-model";
 import { CampaignStatusBadge } from "@/components/marketing/CampaignStatusBadge";
 import {
   Sheet,
@@ -65,7 +67,7 @@ export function CampaignDetailsDrawer({
           }
         }}
         side="right"
-        className="marketing-inspector flex h-full w-full max-w-full flex-col overflow-y-auto overscroll-contain border-border bg-background p-0 lg:max-w-[min(76rem,90vw)]"
+        className="op-surface marketing-inspector flex h-full w-full max-w-full flex-col overflow-y-auto overscroll-contain border-border bg-background p-0 lg:max-w-[min(76rem,90vw)]"
       >
         {campaign && (
           <CampaignDetailsContent
@@ -91,7 +93,7 @@ function campaignChartRows(metrics: MarketingDailyMetric[], range?: DateRange): 
   const start = Date.parse(`${since}T12:00:00Z`),
     days = Math.round((Date.parse(`${until}T12:00:00Z`) - start) / 86400000) + 1;
   const byDate = new Map(ordered.map((metric) => [metric.date, metric]));
-  return Array.from({ length: Math.min(367, Math.max(0, days)) }, (_, index) => {
+  return Array.from({ length: Math.max(0, days) }, (_, index) => {
     const date = new Date(start + index * 86400000).toISOString().slice(0, 10);
     return byDate.get(date) ?? { date, leads: null, clicks: null };
   });
@@ -120,8 +122,34 @@ function CampaignDetailsContent({
         (day) => day.date >= metricsRange!.since && day.date <= metricsRange!.until,
       ),
     };
+  const google = campaign.platform === "google";
+  const chat = campaign.channel === "WhatsApp" || stat?.conversionEvent === "Conversa iniciada";
+  const resultLabel = google
+    ? "Conversões Google"
+    : chat
+      ? "Conversas iniciadas"
+      : "Leads reportados";
+  const totals = metricsRange
+    ? aggregateWindow([campaign], metricsRange, canViewFinancialInsights).totals
+    : null;
+  const result = totals
+    ? google
+      ? totals.conversions
+      : chat
+        ? totals.conversations
+        : totals.leads
+    : campaign.leads;
+  const price = totals
+    ? google
+      ? totals.costPerConversion
+      : chat
+        ? totals.state === "complete"
+          ? quotient(totals.spend, result)
+          : null
+        : totals.cpl
+    : campaign.costPerLead;
   const hasData = stat?.hasData !== false;
-  const currency = campaign.currency ?? (campaign.platform ? null : "BRL");
+  const currency = currencyOf(campaign);
   const money = (value: number | null) =>
     value === null || currency === null
       ? "—"
@@ -156,6 +184,9 @@ function CampaignDetailsContent({
             : ""}
         </SheetDescription>
       </SheetHeader>
+      {totals && totals.state !== "complete" && (
+        <p className="mt-4 text-sm font-medium text-muted-foreground">{reason[totals.state]}</p>
+      )}
       {campaign.syncStatus === "error" && (
         <p
           role="alert"
@@ -185,17 +216,21 @@ function CampaignDetailsContent({
       >
         <DetailMetric
           icon={TrendingUp}
-          label="Leads reportados"
-          value={hasData ? formatMarketingNumber(campaign.leads) : "—"}
+          label={resultLabel}
+          value={hasData ? formatValue(result, google ? "conversions" : "leads") : "—"}
         />
         {canViewFinancialInsights ? (
           <>
             <DetailMetric
               icon={Wallet}
               label="Gasto no período"
-              value={money(campaign.investment)}
+              value={money(totals ? totals.spend : campaign.investment)}
             />
-            <DetailMetric icon={Target} label="CPL" value={money(campaign.costPerLead)} />
+            <DetailMetric
+              icon={Target}
+              label={google ? "Custo por conversão" : chat ? "Custo por conversa" : "CPL"}
+              value={result === 0 && !google && !chat ? "Sem leads no período" : money(price)}
+            />
           </>
         ) : (
           <>
@@ -219,10 +254,10 @@ function CampaignDetailsContent({
       </section>
       <section
         className="mt-4 min-w-0 rounded-xl border bg-card p-4"
-        aria-label="Evolução dos leads da campanha"
+        aria-label={"Evolução · " + resultLabel}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">Evolução dos leads reportados</h3>
+          <h3 className="text-sm font-semibold">Evolução · {resultLabel}</h3>
           <span className="text-xs text-foreground/65">Contagem diária</span>
         </div>
         {trend.length ? (
@@ -251,14 +286,16 @@ function CampaignDetailsContent({
                   axisLine={false}
                   tick={{ ...axisTick, fontSize: 12, fill: "var(--muted-foreground)" }}
                   width={34}
-                  allowDecimals={false}
+                  allowDecimals={google}
                 />
-                <Tooltip content={<DetailsTooltip />} />
+                <Tooltip
+                  content={<DetailsTooltip label={resultLabel} byConversion={chat || google} />}
+                />
                 <Area
                   isAnimationActive={false}
                   type="linear"
-                  dataKey="leads"
-                  name="Leads reportados"
+                  dataKey={google || chat ? "conversions" : "leads"}
+                  name={resultLabel}
                   stroke={chartSystem}
                   strokeWidth={2}
                   fill={chartSystem}
@@ -278,6 +315,7 @@ function CampaignDetailsContent({
       </section>
       {campaign.platform === "meta" && metricsRange && (
         <MetaCampaignInventory
+          showFinancial={canViewFinancialInsights && campaign.financialVisible !== false}
           key={`${campaign.id}:${metricsRange.since}:${metricsRange.until}`}
           campaign={campaign}
           range={metricsRange}
@@ -304,15 +342,33 @@ function CampaignDetailsContent({
           )}
           <DetailMetric
             icon={Target}
-            label={campaign.platform ? "Leads / visualizações destino" : "Leads / acessos"}
-            value={conversion}
+            label={
+              google
+                ? "Leads atribuídos no Google"
+                : campaign.platform
+                  ? "Leads / visualizações destino"
+                  : "Leads / acessos"
+            }
+            value={
+              google
+                ? formatValue(
+                    campaign.dailyMetrics.length &&
+                      campaign.dailyMetrics.every((d) => d.attributedLeads != null)
+                      ? campaign.dailyMetrics.reduce((n, d) => n + d.attributedLeads!, 0)
+                      : null,
+                    "leads",
+                  )
+                : conversion
+            }
           />
         </div>
         <p className="mt-3 text-xs leading-relaxed text-foreground/70">
-          Leads reportados, submissões recebidas e atendimentos únicos são contagens diferentes. Um
-          traço indica dado ou base de cálculo indisponível.
+          {google
+            ? "Uma conversão pode receber atribuição fracionada e não equivale a um lead do CRM."
+            : "Leads reportados, submissões recebidas e atendimentos únicos são contagens diferentes."}{" "}
+          Um traço indica dado ou base de cálculo indisponível.
         </p>
-        {campaign.diagnosis && (
+        {canViewFinancialInsights && campaign.diagnosis && (
           <p className="mt-4 text-sm leading-relaxed text-foreground/80">{campaign.diagnosis}</p>
         )}
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -451,9 +507,13 @@ function InfoBlock({
   );
 }
 function DetailsTooltip({
+  label,
+  byConversion,
   active,
   payload,
 }: {
+  label: string;
+  byConversion: boolean;
   active?: boolean;
   payload?: Array<{ payload?: DetailChartPoint }>;
 }) {
@@ -470,8 +530,8 @@ function DetailsTooltip({
         })}
       </p>
       <TooltipLine
-        label="Leads reportados"
-        value={item.leads === null ? "Sem dado" : formatMarketingNumber(item.leads)}
+        label={label}
+        value={formatValue(byConversion ? (item.conversions ?? null) : item.leads, "conversions")}
       />
       <TooltipLine
         label="Cliques"

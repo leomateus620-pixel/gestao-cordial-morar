@@ -1,3 +1,4 @@
+import { calendarDay, comparisonFor, validateMarketingPeriod } from "./period-control";
 import { z } from "zod";
 import { comparisonRanges, currentCompetence } from "@/services/marketing-insights";
 
@@ -8,6 +9,9 @@ const marketingSearchObject = z.object({
     .string()
     .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
     .catch(() => currentCompetence()),
+  comparison: z.enum(["duration", "month", "off"]).catch("duration"),
+  history: z.literal("all").optional().catch(undefined),
+  observed: z.literal("yes").optional().catch(undefined),
   since: z.iso.date().optional().catch(undefined),
   until: z.iso.date().optional().catch(undefined),
   search: z.string().max(100).catch(""),
@@ -29,7 +33,7 @@ const marketingSearchObject = z.object({
   leadCampaignId: z.union([z.string().uuid(), z.literal("")]).catch(""),
   leadBrokerId: z.union([z.string().uuid(), z.literal("")]).catch(""),
   leadPage: z.coerce.number().int().min(1).max(10000).catch(1),
-  sort: z.enum(["leads", "name", "updated"]).catch("leads"),
+  sort: z.enum(["leads", "name", "updated", "spend", "clicks"]).catch("leads"),
   googleSort: z
     .enum([
       "name_asc",
@@ -67,6 +71,9 @@ export function changeMarketingQuery(
     "status",
     "accountId",
     "googleSort",
+    "sort",
+    "history",
+    "observed",
   ].some(
     (key) =>
       key in patch && patch[key as keyof typeof patch] !== current[key as keyof typeof current],
@@ -78,6 +85,7 @@ export function changeMarketingQuery(
     "competence",
     "since",
     "until",
+    "history",
     "leadStatus",
     "leadSearch",
     "leadFormId",
@@ -91,8 +99,8 @@ export function changeMarketingQuery(
     ...current,
     // An account identifier has meaning only within its platform. Never carry it
     // into a new platform implicitly, even when navigation originates outside the selector.
-    ...(patch.platform !== undefined &&
-    patch.platform !== current.platform &&
+    ...(((patch.platform !== undefined && patch.platform !== current.platform) ||
+      (patch.agency !== undefined && patch.agency !== current.agency)) &&
     patch.accountId === undefined
       ? { accountId: "" }
       : {}),
@@ -105,6 +113,9 @@ export function changeMarketingQuery(
       ? { googleSort: undefined }
       : {}),
     ...(resetCampaignPage ? { page: 1 } : {}),
+    ...("since" in patch || "until" in patch || "competence" in patch || "history" in patch
+      ? { observed: undefined }
+      : {}),
     ...(resetCampaignPage && current.googleCampaignId ? { googleCampaignId: "" } : {}),
     ...(resetLeadPage ? { leadPage: 1 } : {}),
     ...patch,
@@ -112,23 +123,17 @@ export function changeMarketingQuery(
 }
 
 export function marketingQueryRanges(
-  query: Pick<MarketingDashboardQuery, "competence" | "since" | "until">,
+  query: Pick<MarketingDashboardQuery, "competence" | "since" | "until"> &
+    Partial<Pick<MarketingDashboardQuery, "comparison" | "history">>,
   now = new Date(),
   timeZone = "America/Sao_Paulo",
 ) {
-  if (query.since && query.until) {
-    const from = Date.parse(`${query.since}T12:00:00Z`),
-      to = Date.parse(`${query.until}T12:00:00Z`);
-    const days = (to - from) / 86400000 + 1;
-    if (days > 0 && days <= 367) {
-      return {
-        current: { since: query.since, until: query.until },
-        previous: {
-          since: new Date(from - days * 86400000).toISOString().slice(0, 10),
-          until: new Date(from - 86400000).toISOString().slice(0, 10),
-        },
-      };
-    }
-  }
-  return comparisonRanges(query.competence, now, timeZone);
+  const { current: month } = comparisonRanges(query.competence, now, timeZone);
+  const current =
+    query.history === "all"
+      ? { since: calendarDay(now, timeZone), until: calendarDay(now, timeZone) }
+      : query.since && query.until && !validateMarketingPeriod(query.since, query.until)
+        ? { since: query.since, until: query.until }
+        : month;
+  return { current, previous: comparisonFor(current, query.comparison ?? "duration") };
 }

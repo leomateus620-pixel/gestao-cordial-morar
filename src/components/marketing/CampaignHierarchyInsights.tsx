@@ -49,7 +49,9 @@ const coverageLabels: Record<string, string> = {
 export function CampaignHierarchyInsights({
   campaignId,
   range,
+  showFinancial = false,
 }: {
+  showFinancial?: boolean;
   campaignId: string;
   range: { since: string; until: string };
 }) {
@@ -72,8 +74,18 @@ export function CampaignHierarchyInsights({
   };
   const validRange = Date.parse(range.until) - Date.parse(range.since) <= 93 * 86400000;
   const query = useQuery({
-    queryKey: ["marketing", "entity-insights", session?.id, session?.perfil, scope, page],
-    queryFn: () => list({ data: { ...scope, page, pageSize: 25 } }),
+    queryKey: [
+      "marketing",
+      "entity-insights",
+      session?.id,
+      session?.perfil,
+      scope,
+      page,
+      showFinancial,
+    ],
+    meta: { marketingSpend: showFinancial },
+    queryFn: ({ signal }) =>
+      list({ signal, data: { ...scope, page, pageSize: 25, omitSpend: !showFinancial } }),
     enabled: Boolean(session) && validRange,
     staleTime: 30_000,
     refetchInterval: (q) =>
@@ -90,7 +102,7 @@ export function CampaignHierarchyInsights({
     status: "ready" | "queued";
   } | null>(null);
   const pdf = useMutation({
-    mutationFn: (jobId: string) => generateReport({ data: { jobId } }),
+    mutationFn: (jobId: string) => generateReport({ data: { jobId, omitSpend: !showFinancial } }),
     onSuccess: (result, jobId) => {
       setReport({ jobId, id: result.id, status: result.status });
       void qc.invalidateQueries({ queryKey: ["marketing", "reports"] });
@@ -343,7 +355,7 @@ export function CampaignHierarchyInsights({
                       <th className="px-3 py-2.5 text-right">Cliques</th>
                       <th className="px-3 py-2.5 text-right">Cliques no link</th>
                       <th className="px-3 py-2.5 text-right">Leads</th>
-                      {query.data.financialVisible && (
+                      {showFinancial && query.data.financialVisible && (
                         <th className="whitespace-nowrap px-3 py-2.5 text-right">
                           Investimento ({query.data.currency || "—"})
                         </th>
@@ -380,7 +392,7 @@ export function CampaignHierarchyInsights({
                           {number(row.inlineLinkClicks)}
                         </td>
                         <td className="px-3 py-2.5 text-right tabular-nums">{number(row.leads)}</td>
-                        {query.data!.financialVisible && (
+                        {showFinancial && query.data!.financialVisible && (
                           <td className="px-3 py-2.5 text-right tabular-nums">
                             {number(row.spend)}
                           </td>

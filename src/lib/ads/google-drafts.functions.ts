@@ -564,7 +564,14 @@ export const reconcileGoogleCampaign = createServerFn({ method: "POST" })
 
 export const readGoogleCreativeInventory = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ id: z.uuid(), since: z.iso.date(), until: z.iso.date() }).parse)
+  .inputValidator(
+    z.object({
+      id: z.uuid(),
+      since: z.iso.date(),
+      until: z.iso.date(),
+      omitSpend: z.boolean().optional(),
+    }).parse,
+  )
   .handler(async ({ context, data }) => {
     const access = await requireMarketingAction(context, "read_metrics");
     if (
@@ -591,7 +598,8 @@ export const readGoogleCreativeInventory = createServerFn({ method: "GET" })
     const { token } = await credential(scope);
     const format = row.provider_state?.channelType;
     if (format !== "SEARCH" && format !== "DISPLAY" && format !== "PERFORMANCE_MAX") return null;
-    const financial = await canReadMarketingSpend(context, access, scope.agency);
+    const financial =
+      !data.omitSpend && (await canReadMarketingSpend(context, access, scope.agency));
     const { getGoogleInventory } = await import("./google-inventory.server");
     const inventory = await getGoogleInventory(
       scope.accountId,

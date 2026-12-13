@@ -1,0 +1,1030 @@
+.att-page {
+  container: attendance / inline-size;
+  --gap: 12px;
+}
+.att-top {
+  font-variant-numeric: tabular-nums;
+}
+.att-top .att-composition {
+  min-height: 36px;
+  font-size: 13px;
+  border: 0;
+  background: transparent;
+  padding-inline: 4px;
+}
+.att-top .att-composition.op-skeleton {
+  width: 190px;
+  background: var(--op-border);
+}
+.att-brand,
+.att-brand span,
+.att-controls,
+.att-overdue,
+.att-clear,
+.att-late-count {
+  display: flex;
+  align-items: center;
+}
+.att-brand {
+  gap: 10px;
+  font-size: 13px;
+}
+.att-brand span {
+  gap: 5px;
+  color: var(--op-muted);
+}
+.att-brand button {
+  font-weight: 600;
+  color: var(--op-action);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  min-height: 36px;
+}
+.att-creation button {
+  min-height: 42px;
+  font-size: 14px;
+}
+.att-controls {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.att-controls > div {
+  min-width: 0;
+}
+.att-tracks {
+  background: var(--att-surface-elevated);
+  box-shadow: 0 0 0 1px var(--op-border);
+}
+.att-tracks[data-track="aluguel"] {
+  --op-select: #454890;
+}
+/* Espaço do total, relógio e atrasos durante a leitura. */
+.att-tracks .att-count-pending {
+  width: 4.8em;
+}
+.att-tracks strong {
+  font-size: 15px;
+}
+.att-late-count {
+  gap: 3px;
+  font-size: 13px;
+  color: var(--att-danger);
+}
+.att-tracks [aria-selected="true"] .att-late-count {
+  color: #ffdcc1;
+}
+.att-overdue {
+  gap: 7px;
+  height: 44px;
+  padding: 0 12px;
+  background: var(--op-card);
+  border: 1px solid var(--op-border);
+  border-radius: 12px;
+  color: var(--att-danger);
+  font-size: 14px;
+  font-weight: 600;
+}
+.att-overdue:not(:disabled):hover {
+  border-color: var(--att-danger-border);
+  background: var(--att-danger-bg);
+}
+.att-overdue[aria-pressed="true"] {
+  border-color: var(--att-danger-border);
+  background: var(--att-danger-bg);
+}
+.att-clear {
+  gap: 6px;
+  padding-left: 10px;
+  margin-left: 4px;
+  border-left: 1px solid var(--att-danger-border);
+  font-size: 13px;
+}
+.att-tools > button {
+  min-height: 42px;
+}
+.att-tools [role="group"] button {
+  min-height: 36px;
+}
+.att-tools button {
+  font-size: 13px;
+}
+.att-index {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  min-height: 42px;
+  overflow-x: auto;
+  align-items: stretch;
+  scroll-padding: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--att-border-strong) transparent;
+}
+.att-index > div {
+  display: flex;
+  align-items: stretch;
+  flex: 1 0 auto;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+.att-index > div:is(:hover, :focus-within) {
+  background: var(--op-card);
+}
+.att-index > div[data-current="true"] {
+  border-color: color-mix(in srgb, var(--stage) 55%, var(--op-border));
+  background: color-mix(in srgb, var(--stage) 7%, var(--op-card));
+}
+.att-index button,
+.att-insights button {
+  color: var(--op-ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.att-index button:first-child {
+  flex: 1;
+  padding-inline: 8px 4px;
+}
+.att-index button:last-child {
+  min-width: 32px;
+  color: var(--op-muted);
+}
+.att-index button:focus-visible,
+.op-shell .app-shell-content .att-index button:focus-visible {
+  outline-offset: -3px;
+}
+.att-index button:hover,
+.att-heading button:hover,
+.att-insights button:hover {
+  color: var(--op-action);
+  background: var(--op-hover);
+}
+.att-symbol {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--stage);
+}
+.dark .att-symbol {
+  color: color-mix(in srgb, var(--stage) 35%, white);
+}
+.att-index b,
+.att-heading h2 span {
+  font-weight: 700;
+  color: var(--stage);
+}
+.dark :is(.att-index b, .att-heading h2 span) {
+  color: var(--att-ink);
+}
+.att-insights {
+  border: 1px solid var(--op-border);
+  background: var(--op-card);
+  padding: 16px;
+  margin-top: 8px;
+  border-radius: 14px;
+}
+.att-insights p {
+  margin-bottom: 8px;
+  font-size: 14px;
+  color: var(--op-muted);
+}
+.att-insights p strong {
+  color: var(--op-ink);
+}
+.att-insights > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 8px;
+}
+.att-insights button {
+  gap: 12px;
+  text-align: left;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--op-bg);
+  font-size: 14px;
+}
+.att-insights b {
+  font-size: 20px;
+  margin-left: auto;
+}
+.att-board,
+.att-skeleton {
+  --tracks: 3;
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% + var(--gap)) / var(--tracks) - var(--gap));
+  gap: var(--gap);
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  overscroll-behavior-inline: contain;
+  padding-bottom: 8px;
+}
+.att-column,
+.att-skeleton > div {
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  height: clamp(380px, calc(100dvh - 292px), 1400px);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--stage, #105d69) 6%, var(--op-bg));
+  border: 1px solid color-mix(in srgb, var(--stage, #105d69) 10%, var(--op-border));
+  min-width: 0;
+  overflow: hidden;
+}
+.att-column[data-selected="true"] {
+  border-color: color-mix(in srgb, var(--stage) 32%, var(--op-border));
+}
+.att-column[data-drop="true"] {
+  box-shadow: inset 0 0 0 2px var(--stage);
+}
+.att-drop,
+.att-empty {
+  padding: 20px 12px;
+  border-radius: 12px;
+  font-size: 14px;
+  color: var(--op-muted);
+  text-align: center;
+}
+.att-drop {
+  background: var(--op-card);
+  color: var(--op-ink);
+  font-weight: 600;
+  margin: 8px 8px 0;
+  border: 2px dashed var(--stage);
+}
+.att-empty {
+  border: 1px dashed var(--att-border-strong);
+}
+.att-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 8px 12px 12px;
+  min-height: 76px;
+  color: var(--op-ink);
+  background: color-mix(in srgb, var(--stage) 6%, var(--op-card));
+  border-bottom: 1px solid color-mix(in srgb, var(--stage) 12%, var(--op-border));
+}
+.att-heading > .att-symbol {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: var(--stage);
+  color: #fff;
+}
+.att-heading > div {
+  flex: 1;
+  min-width: 0;
+}
+.att-heading h2 {
+  font-size: 15px;
+  line-height: 1.3;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.att-heading h2 span {
+  margin-left: 4px;
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+}
+.att-heading p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 13px;
+  color: var(--op-muted);
+  margin-top: 3px;
+}
+.att-heading strong {
+  font-weight: 600;
+  color: var(--att-danger);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.att-heading button,
+.att-grip {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 36px;
+  border-radius: 10px;
+  color: var(--op-muted);
+}
+.att-stack {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--att-border-strong) transparent;
+}
+.att-stack > .att-record + .att-record {
+  margin-top: 8px;
+}
+.att-record {
+  background: var(--op-card);
+  border: 1px solid color-mix(in srgb, var(--stage, var(--op-action)) 7%, var(--op-border));
+  border-radius: 12px;
+  color: var(--op-ink);
+  box-shadow: var(--op-shadow);
+  transition: border-color 150ms;
+}
+.att-record:is(:hover, :focus-within, [data-origin-active="true"]) {
+  border-color: var(--stage, var(--op-action));
+}
+.att-record > div {
+  padding: 10px 12px;
+}
+.att-record.att-roomy > div {
+  padding: 16px;
+}
+.att-record header {
+  align-items: flex-start;
+  margin: -4px -6px 0 0;
+}
+.att-record header button {
+  min-height: 36px;
+}
+.att-record header button[aria-haspopup] {
+  width: 36px;
+}
+.att-record header h3 {
+  font-size: 16px;
+  line-height: 1.35;
+  font-weight: 650;
+}
+.att-record .att-grip {
+  touch-action: none;
+  cursor: grab;
+}
+.att-record .att-grip:active {
+  cursor: grabbing;
+}
+.att-record .att-grip:hover {
+  background: var(--op-bg);
+}
+.att-interest,
+.att-reason,
+.att-note {
+  color: var(--op-muted);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.att-interest {
+  margin: 0 0 10px;
+}
+.att-interest:empty {
+  display: none;
+}
+.att-interest span {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.att-next {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  width: 100%;
+  padding: 7px 9px;
+  color: var(--op-action);
+  background: var(--att-primary-soft);
+  border-radius: 9px;
+  font-size: 14px;
+  line-height: 1.36;
+  text-align: left;
+  transition: box-shadow 150ms;
+}
+.att-next svg {
+  flex: none;
+}
+.att-next[data-kind="late"] {
+  background: var(--att-danger-bg);
+  color: var(--att-danger);
+}
+.att-next[data-kind="visit"] {
+  color: #593b99;
+  background: #f4f0fb;
+}
+.dark .att-next[data-kind="visit"] {
+  color: #dcd4ff;
+  background: #392c52;
+}
+.att-next > span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.att-next small {
+  display: block;
+  font-size: 13px;
+  margin-top: 2px;
+}
+.att-next strong {
+  font-weight: 650;
+}
+.att-next time {
+  font-variant-numeric: tabular-nums;
+}
+button.att-next:hover {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.att-record footer,
+.att-record footer > span,
+.att-record footer a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 550;
+}
+.att-record footer {
+  margin: 6px 0 -4px;
+  justify-content: space-between;
+  min-height: 36px;
+}
+.att-record footer > span > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.att-record footer svg {
+  flex: none;
+}
+.att-record footer a {
+  color: #156742;
+  padding-inline: 4px;
+  min-height: 36px;
+  flex: none;
+  border-radius: 8px;
+}
+.att-record footer a:hover {
+  background: #e2f4ed;
+}
+.dark .att-record footer a {
+  color: #80dfbc;
+}
+.dark .att-record footer a:hover {
+  background: #234738;
+}
+.att-note {
+  border-top: 1px solid var(--op-border);
+  margin-top: 8px;
+  padding-top: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.att-skeleton {
+  overflow: hidden;
+}
+.att-skeleton > div {
+  padding: 12px;
+  gap: 10px;
+}
+.att-skeleton span {
+  border-radius: 12px;
+  background: var(--op-card);
+  height: 190px;
+}
+.att-skeleton span:first-child {
+  height: 56px;
+}
+@container attendance (min-width:1192px) {
+  .att-board,
+  .att-skeleton {
+    --tracks: 4;
+  }
+}
+@container attendance (min-width:1488px) {
+  .att-stage-nav[data-board="true"] .att-index {
+    justify-content: end;
+  }
+  .att-stage-nav[data-board="true"] .att-index > div {
+    flex: none;
+  }
+  .att-stage-nav[data-board="true"] .att-index > div[data-secondary="false"] {
+    display: none;
+  }
+  .att-board,
+  .att-skeleton {
+    --tracks: 5;
+  }
+}
+@container attendance (min-width:900px) and (max-width:1020px) {
+  .att-index {
+    gap: 2px;
+  }
+  .att-index button:first-child {
+    gap: 4px;
+    padding-inline: 5px 2px;
+  }
+}
+@container attendance (max-width:940px) {
+  .att-controls > div {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+@container attendance (width < 900px) {
+  .att-board,
+  .att-skeleton {
+    --tracks: 2;
+  }
+}
+.att-board[data-desktop="false"] {
+  --tracks: 1;
+}
+@media (max-width: 1023px) {
+  .att-skeleton {
+    --tracks: 1;
+  }
+  .att-column,
+  .att-skeleton > div {
+    height: max(440px, calc(100dvh - 188px));
+  }
+  .att-creation button,
+  .att-record footer a,
+  .att-tools > button,
+  .att-next,
+  .att-index button,
+  .att-record header button {
+    min-height: 44px;
+  }
+  .att-index button:last-child,
+  .att-record header button[aria-haspopup],
+  .att-heading button {
+    height: 44px;
+    min-width: 44px;
+  }
+  .att-tools [role="group"] button {
+    min-height: 40px;
+  }
+}
+@container attendance (max-width:600px) {
+  .att-top > div:first-child {
+    position: relative;
+  }
+  .att-top > div:first-child > div:first-child {
+    width: 100%;
+  }
+  .att-top > div:first-child > div:first-child > div:first-child {
+    width: 100%;
+    min-height: 44px;
+  }
+  .att-creation {
+    position: absolute;
+    top: 0;
+    right: 0;
+    gap: 4px;
+  }
+  .att-creation button {
+    min-width: 42px;
+    padding-inline: 10px;
+    justify-content: center;
+  }
+  .att-creation [aria-label="Histórico em PDF"] span,
+  .att-full-cta {
+    display: none;
+  }
+  .att-top .att-composition {
+    min-height: 28px;
+    padding: 0;
+  }
+  .att-brand {
+    font-size: 12px;
+  }
+  .att-tracks {
+    width: 100%;
+  }
+  .att-tracks button {
+    min-height: 44px;
+    flex: 1 1 auto;
+    font-size: 13px;
+    padding-inline: 6px;
+    gap: 5px;
+  }
+  .att-tracks strong {
+    font-size: 14px;
+  }
+  .att-overdue {
+    width: 100%;
+    justify-content: center;
+  }
+  .att-tools {
+    gap: 4px;
+  }
+  .att-tools button {
+    font-size: 13px;
+    gap: 5px;
+    padding: 0 8px;
+  }
+  .att-index {
+    scrollbar-width: none;
+  }
+  .att-index > div {
+    background: var(--op-card);
+  }
+}
+@container attendance (max-width:355px) {
+  .att-creation button[aria-label="Novo atendimento"] > span {
+    display: none;
+  }
+  .att-tools > button svg {
+    display: none;
+  }
+  .att-tools button {
+    padding-inline: 6px;
+  }
+  .att-tracks button {
+    padding-inline: 2px;
+    gap: 4px;
+  }
+  .att-tracks button > .att-late-count {
+    gap: 2px;
+  }
+}
+.att-delay-short {
+  display: none;
+}
+.att-filters :is(label, select) {
+  font-size: 13px;
+  min-height: 42px;
+  min-width: 0;
+}
+.att-filters select {
+  max-width: 100%;
+  padding-right: 16px;
+}
+.att-detail {
+  overflow: clip;
+  top: var(--op-top, 0px);
+  height: var(--op-visible, 100dvh);
+}
+.att-detail [data-visit-state] {
+  font-size: 14px;
+  min-height: 44px;
+}
+.att-detail [data-visit-state] button {
+  min-height: 32px;
+}
+.att-form-shell {
+  position: fixed;
+  z-index: 50;
+  left: 50%;
+  top: calc(var(--op-top, 0px) + var(--op-visible, 100dvh) / 2);
+  translate: -50% -50%;
+  width: min(940px, 96vw);
+  max-height: var(--op-visible, 100dvh);
+  /* scrollIntoView must only move the form body. A hidden ancestor can still
+     scroll programmatically and crop the dialog heading and close button. */
+  overflow: clip;
+  background: var(--op-bg);
+  border: 1px solid var(--op-border);
+  box-shadow: 0 24px 70px #05222930;
+  border-radius: 20px;
+}
+.att-form {
+  display: flex;
+  flex-direction: column;
+  max-height: min(calc(var(--op-visible, 100dvh) - 48px), 1080px);
+  isolation: isolate;
+}
+.att-form > header,
+.att-form > footer {
+  background: var(--op-card);
+  border-color: var(--op-border);
+  flex: none;
+}
+.att-form > header {
+  padding-bottom: 10px;
+}
+.att-form > header button,
+.att-form > footer button {
+  box-shadow: none;
+  background: var(--op-bg);
+  border-radius: 10px;
+}
+.att-form > header button {
+  color: var(--op-ink);
+}
+.att-form > footer [type="submit"] {
+  background: var(--op-action);
+  color: var(--primary-foreground);
+}
+.att-form-nav {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.att-form .att-form-nav button {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--op-action);
+  min-height: 36px;
+  white-space: nowrap;
+  padding: 0 12px;
+}
+.att-form .att-form-nav button:focus-visible {
+  outline-offset: -2px;
+}
+.att-form .att-form-nav button:hover {
+  background: var(--op-hover);
+}
+.att-form-scroll {
+  padding: 16px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scroll-padding-block: 16px;
+  scrollbar-width: thin;
+}
+.att-form-section {
+  background: var(--op-card);
+  border: 1px solid var(--op-border);
+  border-radius: 14px;
+  padding: 16px;
+  min-width: 0;
+}
+.att-field {
+  display: block;
+  min-width: 0;
+}
+.att-field > span:first-child {
+  color: var(--op-muted);
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.att-field[data-invalid="true"] :is(input, select, textarea) {
+  border-color: var(--att-danger);
+}
+.att-dialog {
+  max-height: calc(var(--op-visible, 100dvh) - 32px);
+  overflow-y: auto;
+  max-width: min(94vw, 32rem);
+  background: var(--op-card);
+  border-color: var(--op-border);
+  border-radius: 16px;
+  top: calc(var(--op-top, 0px) + var(--op-visible, 100dvh) / 2);
+}
+.att-dialog input,
+.att-dialog button {
+  min-height: 42px;
+}
+.att-dialog > button:last-child {
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  min-width: 42px;
+}
+@media (max-width: 700px) {
+  .att-form-shell {
+    width: 100vw;
+    border: 0;
+    border-radius: 0;
+  }
+  .att-form {
+    height: var(--op-visible, 100dvh);
+    max-height: 100%;
+  }
+  .att-form-scroll {
+    padding: 12px;
+  }
+  .att-form-section {
+    padding: 14px;
+  }
+  .att-form > header {
+    padding: 10px 14px;
+  }
+  .att-form > footer {
+    padding-inline: 12px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .att-form > footer button {
+    padding-inline: 10px;
+    font-size: 13px;
+    min-height: 44px;
+  }
+  .att-form > footer [type="submit"] {
+    margin-left: auto;
+    justify-content: center;
+    flex: 1 1 auto;
+  }
+  .att-form > footer [type="submit"] svg {
+    display: none;
+  }
+  .att-form > header h2 {
+    margin-top: 8px;
+  }
+  .attendance-workspace :is(input:not([type="checkbox"], [type="radio"]), textarea, select) {
+    font-size: 16px;
+  }
+  .att-detail [data-radix-scroll-area-viewport] {
+    scroll-padding-block: 16px;
+  }
+  .att-detail > div:first-child > div:first-child {
+    max-height: 38%;
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+}
+@container attendance (max-width:600px) {
+  .att-controls {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 8px;
+  }
+  .att-controls > div:first-child {
+    display: contents;
+  }
+  .att-tracks {
+    grid-column: 1/-1;
+  }
+  .att-overdue {
+    font-size: 13px;
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  .att-delay-label,
+  .att-overdue[aria-pressed="true"] .att-delay-short {
+    display: none;
+  }
+  .att-delay-short {
+    display: inline;
+  }
+  .att-clear {
+    padding: 0;
+    border: 0;
+    margin: 0;
+    gap: 2px;
+  }
+  .att-tools {
+    justify-content: flex-end;
+  }
+  .att-tools > button {
+    line-height: 1;
+    min-width: 42px;
+    flex: 1;
+  }
+  .att-tools > button span:first-of-type {
+    position: absolute;
+    clip-path: inset(50%);
+    height: 1px;
+    width: 1px;
+    overflow: hidden;
+  }
+  .att-tools > button svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+  }
+  .att-tools [role="group"] button {
+    font-size: 13px;
+  }
+  .att-tools [role="group"] button svg {
+    display: none;
+  }
+  .att-tools .size-5 {
+    width: 16px;
+    height: 16px;
+  }
+}
+@container attendance (max-width:360px) {
+  .att-tools > button {
+    min-width: 36px;
+    padding-inline: 3px;
+  }
+  .att-overdue[aria-pressed="true"] > svg {
+    display: none;
+  }
+}
+@container attendance (max-width:310px) {
+  .att-controls {
+    display: flex;
+  }
+  .att-tools {
+    justify-content: space-between;
+  }
+  .att-tracks button > svg {
+    display: none;
+  }
+}
+.att-progress {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr));
+  gap: 6px;
+}
+.att-progress > button:first-child:last-child {
+  grid-column: 1/-1;
+}
+.att-detail [data-attendance-title] {
+  line-height: 1.3;
+}
+.att-filters :is(input, button, select),
+.att-form-section button {
+  scroll-margin-block: 16px;
+}
+.att-form-section button[aria-pressed] {
+  border-color: var(--op-border);
+  border-radius: 10px;
+  color: var(--op-ink);
+}
+.att-form-section button[aria-pressed="true"] {
+  background: var(--op-hover);
+  color: var(--op-action);
+  border-color: var(--op-action);
+}
+@media (max-width: 1023px) {
+  .op-shell,
+  .op-shell main {
+    overflow-x: clip;
+  }
+  .att-board[data-desktop="false"] {
+    display: block;
+    overflow: visible;
+  }
+  .att-board[data-desktop="false"] .att-column {
+    height: auto;
+    min-height: 280px;
+    overflow: visible;
+  }
+  .att-board[data-desktop="false"] .att-stack {
+    overflow: visible;
+  }
+  .att-board[data-desktop="false"] .att-heading {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    border-radius: 15px 15px 0 0;
+  }
+  .att-board[data-desktop="false"] .att-record {
+    scroll-margin-block: 90px;
+  }
+  .att-page :is(button, a, input, textarea, select) {
+    scroll-margin-block: 86px;
+  }
+  .att-tools button {
+    justify-content: center;
+  }
+  .att-delay-short {
+    font-size: 13px;
+  }
+  .att-overdue[aria-pressed="true"] .att-clear > svg {
+    display: block;
+  }
+  .att-expanded-filters button {
+    font-size: 13px;
+    padding-inline: 8px;
+    gap: 2px;
+  }
+  .att-expanded-filters button > div > svg {
+    display: none;
+  }
+  .att-expanded > header .att-symbol {
+    margin-top: 4px;
+  }
+  .att-expanded > header button {
+    min-height: 44px;
+  }
+  .att-form .att-form-nav button {
+    padding-inline: 8px;
+    min-height: 40px;
+  }
+}
+.att-heading p.att-destination {
+  font-weight: 650;
+  color: var(--op-ink);
+}
+.att-stack .att-drop {
+  margin: 0 0 8px;
+  min-height: 90px;
+  display: grid;
+  place-items: center;
+}
+.att-board:has(.att-drop) {
+  scroll-snap-type: none;
+}
+.att-stack:has(.att-drop) {
+  overflow-anchor: none;
+}
+.att-stack .att-drop:not(:first-child) {
+  margin-top: 8px;
+}

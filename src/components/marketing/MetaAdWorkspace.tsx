@@ -1,3 +1,4 @@
+import { useStudioFocus } from "./useStudioFocus";
 import {
   Building2,
   CalendarDays,
@@ -62,10 +63,22 @@ import {
   availableMetaPlacements,
   metaDestinations,
   metaPlacementLabels,
-  metaAdDraftPayloadSchema,
   type MetaAdDraft,
   type MetaAdDraftInput,
 } from "@/lib/ads/drafts.model";
+import {
+  metaIssues,
+  resetMetaIdentity,
+  usableZone,
+  metaStep,
+  placementsFor,
+} from "@/lib/marketing/studio-model";
+import { isAdminUser } from "@/lib/access-control";
+import { validateMetaImage } from "@/lib/ads/drafts.media";
+import type { MetaPublication } from "@/lib/ads/publishing-assets.server";
+import { AssetGallery, DraftButton, PreviewSwitch, StudioIssues } from "./StudioPreview";
+import { MetaStudioPreview } from "./MetaStudioPreview";
+import { MetaConnectionNotice, MetaIdentity } from "./MetaConnection";
 import { accountDateTime, accountDateTimeInput, brlAmountMinor } from "@/lib/marketing/draft-input";
 
 const steps = [
@@ -85,6 +98,15 @@ const statusLabels: Record<string, string> = {
   falhou: "Falha",
 };
 const fieldClass = studioField + " mt-1.5 text-sm font-normal";
+function connectionLabel(connection: AdConnectionPublic) {
+  const agency = connection.imobiliaria === "morar" ? "Morar" : "Cordial";
+  const label = connection.accountLabel?.trim() || connection.accountId;
+  if (!label) return agency;
+  return label.toLowerCase().split(/\W+/).includes(agency.toLowerCase())
+    ? label
+    : `${agency} · ${label}`;
+}
+
 export function MetaAdWorkspace({
   agency,
   connections,
@@ -123,16 +145,26 @@ export function MetaAdWorkspace({
   const [chosenConnectionId, setConnectionId] = useState<string | null>(null);
   const [step, setStep] = useState(0),
     [dirty, setDirty] = useState(false),
-    [confirmed, setConfirmed] = useState(false);
+    [approved, setApproved] = useState<{ payload: MetaAdDraftInput; connection: string }>();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [budgetText, setBudgetText] = useState("");
   const [dateDrafts, setDateDrafts] = useState<{ startTime?: string; endTime?: string }>({});
   const [working, setWorking] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const [post, setPost] = useState<MetaPublication>();
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState<string>();
+  const [discard, setDiscard] = useState(false);
   const busy = useRef(false);
   const editorRef = useRef<HTMLDivElement>(null);
   const draftTriggerRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     draftTriggerRef.current = null;
+    setPreview(false);
+    setPost(undefined);
+    setSaveFailed(false);
+    setDiscard(false);
     setDraft(null);
     setConnectionId(null);
     setPayload({
@@ -145,25 +177,24 @@ export function MetaAdWorkspace({
     setDateDrafts({});
     setStep(0);
     setDirty(false);
-    setConfirmed(false);
+    setApproved(undefined);
     setErrors({});
   }, [newDraftKey]);
-  const morarConnections = connections.filter(
-    (connection) =>
-      connection.platform === "meta" &&
-      connection.imobiliaria === "morar" &&
-      connection.status === "connected" &&
-      connection.id &&
-      connection.accountId &&
-      connection.pageId,
+  const choices = connections.filter(
+    (c) =>
+      c.platform === "meta" &&
+      c.id &&
+      c.imobiliaria &&
+      (agency === "todas" || c.imobiliaria === agency) &&
+      actions.can("create_draft", c.imobiliaria) &&
+      actions.can("read_ad_budget", c.imobiliaria),
   );
-  const defaultConnectionId =
-    agency === "morar" && morarConnections.length === 1 ? (morarConnections[0].id ?? "") : "";
+  const configured = choices.filter((c) => c.accountId && c.pageId);
+  const defaultConnectionId = configured.length === 1 ? (configured[0].id ?? "") : "";
   const connectionId = chosenConnectionId ?? defaultConnectionId;
-  const selectedConnection = connections.find((connection) => connection.id === connectionId);
-  const missingWriteScope =
-    selectedConnection?.imobiliaria === "morar" &&
-    metaWriteScopeMissing(selectedConnection.capabilities);
+  const selectedConnection = choices.find((c) => c.id === connectionId);
+  const confirmed = approved?.payload === payload && approved.connection === connectionId;
+  const missingWriteScope = metaWriteScopeMissing(selectedConnection?.capabilities);
   const scopedAgency = draft?.imobiliaria ?? selectedConnection?.imobiliaria;
   const assetScope: MetaAssetScope | undefined =
     connectionId && (scopedAgency === "cordial" || scopedAgency === "morar")
@@ -177,11 +208,14 @@ export function MetaAdWorkspace({
   });
   const assets = useQuery({
     queryKey: ["marketing", "ad-assets", session?.id, session?.perfil, scopedAgency, connectionId],
-    queryFn: () =>
-      getAssets({ data: { connectionId, imobiliaria: scopedAgency as "cordial" | "morar" } }),
+    queryFn: ({ signal }) =>
+      getAssets({
+        signal,
+        data: { connectionId, imobiliaria: scopedAgency as "cordial" | "morar" },
+      }),
     enabled:
       open &&
-      Boolean(connectionId && scopedAgency) &&
+      Boolean(selectedConnection?.accountId && selectedConnection.pageId && scopedAgency) &&
       actions.can("create_draft", scopedAgency) &&
       actions.can("read_ad_budget", scopedAgency),
     staleTime: 60_000,
@@ -194,7 +228,15 @@ export function MetaAdWorkspace({
     refetchInterval: (query) => (query.state.data?.status === "enviando" ? 3000 : false),
   });
   const currentDraft =
-    live.data && live.data.revision >= (draft?.revision ?? 0) ? live.data : draft;
+    live.data &&
+    draft &&
+    live.data.id === draft.id &&
+    live.data.revision >= draft.revision &&
+    (draft.status === "rascunho" ||
+      live.data.status !== "rascunho" ||
+      live.data.revision > draft.revision)
+      ? live.data
+      : draft;
   useEffect(() => {
     if (
       live.data &&
@@ -205,12 +247,134 @@ export function MetaAdWorkspace({
     )
       setPayload(live.data.payload);
   }, [live.data, dirty, draft?.id, draft?.revision]);
-  const locked = currentDraft && !["rascunho", "falhou"].includes(currentDraft.status);
-  const timeZone = assets.data?.timezone || "America/Sao_Paulo";
+  const uncertain = Boolean(
+    unconfirmed && unconfirmed === draft?.id && currentDraft?.status === "rascunho",
+  );
+  const changedRevision = !!draft && !!live.data && live.data.revision > draft.revision;
+  const locked =
+    uncertain ||
+    (currentDraft &&
+      (!["rascunho", "falhou"].includes(currentDraft.status) ||
+        currentDraft.commands?.some(
+          (command) =>
+            command.kind === "create_paused" &&
+            Object.values(command.steps).some(
+              (result) =>
+                result?.id || ["done", "sending", "uncertain"].includes(result?.state ?? ""),
+            ),
+        )));
+  const identityChanged = Boolean(
+    draft &&
+    selectedConnection &&
+    (draft.account_id !== selectedConnection.accountId?.replace(/^act_/, "") ||
+      draft.imobiliaria !== selectedConnection.imobiliaria ||
+      draft.page_id !== selectedConnection.pageId),
+  );
+  const canSave = Boolean(
+    !actions.isError &&
+    selectedConnection?.accountId &&
+    selectedConnection.pageId &&
+    scopedAgency &&
+    !identityChanged &&
+    !changedRevision,
+  );
+  const library =
+    assets.isError || identityChanged || !selectedConnection ? undefined : assets.data;
+  const verifiedZone = usableZone(library?.timezone);
+  const timeZone = verifiedZone ? library!.timezone : "America/Sao_Paulo";
+  const activePayload = {
+    ...payload,
+    pageId: payload.pageId ?? selectedConnection?.pageId ?? undefined,
+  };
+  const issues = metaIssues(activePayload, Date.now());
+  const pending: string[] = [];
+  if (!selectedConnection)
+    pending.push(
+      choices.length
+        ? "Selecione uma conexão para salvar."
+        : "Nenhuma conexão autorizada para rascunhos.",
+    );
+  else if (!canSave)
+    pending.push(
+      changedRevision
+        ? "Outra revisão já foi salva. Reabra o rascunho para conferir."
+        : identityChanged
+          ? "A conta ou Página deste rascunho mudou. Confira a conexão original."
+          : "Confira a permissão, a conta e a Página para salvar.",
+    );
+  if (selectedConnection) {
+    if (
+      selectedConnection.status !== "connected" ||
+      selectedConnection.capabilities?.token_valid === false
+    )
+      pending.push("A conexão precisa ser autorizada novamente.");
+    if (assets.isError)
+      pending.push("Não foi possível consultar a conta ou a Página. Confira o acesso aos ativos.");
+    if (missingWriteScope)
+      pending.push(
+        "A conexão não tem a permissão ads_management. Habilite-a e execute o diagnóstico em Integrações.",
+      );
+    if (!actions.can("send_paused", scopedAgency))
+      pending.push(
+        "O seu perfil permite preparar o rascunho. O envio exige autorização operacional.",
+      );
+  }
+  if (library) {
+    if (!verifiedZone) pending.push("O fuso da conta ainda não foi confirmado.");
+    if (library.currency !== "BRL") pending.push("A criação requer uma conta em reais.");
+    if (
+      activePayload.pageId !== library.page.id ||
+      library.accountId !== selectedConnection?.accountId?.replace(/^act_/, "")
+    )
+      pending.push("Os ativos disponíveis não correspondem à identidade escolhida.");
+    const assetIssue = (path: string, message: string) =>
+      issues.push({ path, step: metaStep(path), message });
+    if (!library.instagram && placementsFor(payload).some((v) => v.startsWith("instagram_")))
+      assetIssue(
+        "destination",
+        "Escolha um destino compatível com os posicionamentos disponíveis.",
+      );
+    if (payload.destination === "whatsapp" && !library.whatsappAvailable)
+      assetIssue("destination", "Escolha um destino disponível ou vincule o WhatsApp.");
+    if (
+      payload.destination === "lead_form" &&
+      payload.formId &&
+      !library.forms.some((f) => f.id === payload.formId)
+    )
+      assetIssue("formId", "Troque o formulário indisponível.");
+  }
+  const canSend = Boolean(
+    canSave && !locked && library && !pending.length && !assets.isFetching && !live.isError,
+  );
+  const dirtyBudget = Boolean(budgetText && !brlAmountMinor(budgetText));
+  const needsCheck =
+    dirtyBudget ||
+    Boolean(dateDrafts.startTime && !accountDateTime(dateDrafts.startTime, timeZone)) ||
+    Boolean(dateDrafts.endTime && !accountDateTime(dateDrafts.endTime, timeZone));
+  const frameRef = useRef<HTMLDivElement>(null);
+  const focusStep = useStudioFocus(frameRef, working);
+  function selectStep(next: number, path?: string) {
+    setStep(next);
+    setPreview(false);
+    focusStep(path);
+  }
+  function showIssue(path: string, message: string) {
+    setErrors({ [path]: message });
+    selectStep(metaStep(path), path);
+  }
+  function updatePreview(next: boolean) {
+    setPreview(next);
+    requestAnimationFrame(() => {
+      const root = editorRef.current?.querySelector(".studio-frame");
+      if (root) root.scrollTop = 0;
+    });
+  }
   function update(patch: Partial<MetaAdDraftInput>) {
+    if (chosenConnectionId === null && connectionId) setConnectionId(connectionId);
     setPayload((old) => ({ ...old, ...patch }));
+    setSaveFailed(false);
     setDirty(true);
-    setConfirmed(false);
+    setApproved(undefined);
     setErrors({});
   }
   function refresh() {
@@ -228,25 +392,31 @@ export function MetaAdWorkspace({
       ([, raw]) => raw && !accountDateTime(raw, timeZone),
     );
     if (invalid) {
-      setErrors({ [`budget.${invalid[0]}`]: "Informe uma data e hora válidas no fuso da conta." });
-      setStep(2);
+      showIssue(`budget.${invalid[0]}`, "Informe uma data e hora válidas no fuso da conta.");
       return null;
     }
 
-    if (!connectionId || !scopedAgency) {
-      setErrors({ connectionId: "Selecione uma conexão com imobiliária vinculada." });
-      setStep(0);
+    if (dirtyBudget) {
+      showIssue("budget.amountMinor", "Informe um valor positivo com até duas casas decimais.");
       return null;
     }
+    if (!canSave || !connectionId || !scopedAgency || locked) {
+      setSaveFailed(true);
+      selectStep(0, "connectionId");
+      return null;
+    }
+    if (!dirty) return draft;
+    setSaveFailed(false);
     const saved = await save({
       data: {
         ...(draft ? { id: draft.id, expectedRevision: draft.revision } : {}),
         connectionId,
         imobiliaria: scopedAgency as "cordial" | "morar",
-        payload: { ...payload, pageId: assets.data?.page.id ?? payload.pageId },
+        payload: activePayload,
       },
     });
     setDraft(saved);
+    setConnectionId(saved.connection_id);
     setDateDrafts({});
     setPayload(saved.payload);
     setDirty(false);
@@ -254,57 +424,40 @@ export function MetaAdWorkspace({
     return saved;
   }
   async function saveAnd(next?: number) {
-    if (busy.current) return;
+    if (busy.current || imageUpload.isPending) return;
+    if (next !== undefined && (!dirty || !canSave || locked)) {
+      selectStep(next);
+      return;
+    }
     busy.current = true;
     setWorking(true);
     try {
       const saved = await persist();
-      if (saved && next !== undefined) setStep(next);
+      if (saved && next !== undefined) selectStep(next);
     } catch {
-      toast.error(
-        "O rascunho não foi salvo. Suas alterações continuam nesta tela; confira a conexão e tente novamente.",
-      );
+      setSaveFailed(true);
+      toast.error("O rascunho não foi salvo. Confira a conexão e tente novamente.");
     } finally {
       busy.current = false;
       setWorking(false);
     }
   }
   async function sendPaused() {
-    const parsed = metaAdDraftPayloadSchema.safeParse({
-      ...payload,
-      pageId: assets.data?.page.id ?? payload.pageId,
-    });
-    if (!parsed.success) {
-      const issues = Object.fromEntries(
-        parsed.error.issues.map((issue) => [issue.path.join("."), issue.message]),
-      );
-      setErrors(issues);
-      const firstPath = parsed.error.issues[0]?.path.join(".") ?? "name";
-      setStep(
-        firstPath.startsWith("creative") || firstPath.startsWith("publication")
-          ? 3
-          : firstPath.startsWith("budget")
-            ? 2
-            : ["websiteUrl", "formId", "housingConfirmed", "placements", "regions"].includes(
-                  firstPath,
-                )
-              ? 1
-              : 0,
-      );
-      requestAnimationFrame(() =>
-        (
-          editorRef.current?.querySelector<HTMLElement>(`[name="${firstPath}"]`) ??
-          editorRef.current?.querySelector<HTMLElement>("[data-validation-errors]")
-        )?.focus(),
-      );
+    if (!confirmed || busy.current || !canSend || imageUpload.isPending) return;
+    const issue = metaIssues(activePayload, Date.now())[0] ?? issues[0];
+    if (issue) {
+      showIssue(issue.path, issue.message);
       return;
     }
-    if (!confirmed || busy.current) return;
     busy.current = true;
     setWorking(true);
+    setSending(true);
+    setApproved(undefined);
+    let sent: string | undefined;
     try {
       const saved = dirty || !draft ? await persist() : draft;
       if (!saved) return;
+      sent = saved.id;
       const result = await submit({
         data: { id: saved.id, expectedRevision: saved.revision, confirmation: "CREATE_PAUSED" },
       });
@@ -328,11 +481,20 @@ export function MetaAdWorkspace({
           : "Comando registrado. Confira o estado e os IDs antes de tentar novamente.",
       );
     } catch {
-      toast.error("Envio não confirmado. Consulte o comando persistido antes de tentar novamente.");
+      if (sent) {
+        setUnconfirmed(sent);
+        toast.error(
+          "Envio não confirmado. Consulte o comando persistido antes de tentar novamente.",
+        );
+      } else {
+        setSaveFailed(true);
+        toast.error("Não foi possível salvar esta revisão. O envio não foi iniciado.");
+      }
       refresh();
     } finally {
       busy.current = false;
       setWorking(false);
+      setSending(false);
     }
   }
   const resume = useMutation({
@@ -362,6 +524,9 @@ export function MetaAdWorkspace({
     mutationFn: async (file: File) => {
       if (!["image/png", "image/jpeg"].includes(file.type) || file.size > 5 * 1024 * 1024)
         throw new Error("Formato inválido");
+      validateMetaImage(new Uint8Array(await file.arrayBuffer()));
+      const decoded = await createImageBitmap(file);
+      decoded.close();
       const base64 = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result).split(",")[1]);
@@ -380,12 +545,7 @@ export function MetaAdWorkspace({
     onSuccess: (image) => {
       update({ creative: { ...payload.creative, imageHash: image.hash } });
       void assets.refetch();
-      toast.success("Imagem enviada e selecionada.");
     },
-    onError: () =>
-      toast.error(
-        "Não foi possível enviar. Use JPEG ou PNG de até 5 MB e confira a autorização da conta.",
-      ),
   });
   function openDraft(item: MetaAdDraft, trigger: HTMLElement) {
     draftTriggerRef.current = trigger;
@@ -398,9 +558,14 @@ export function MetaAdWorkspace({
         ? (Number(item.payload.budget.amountMinor) / 100).toFixed(2).replace(".", ",")
         : "",
     );
-    setStep(item.status === "rascunho" ? 0 : 4);
+    setStep(item.status === "rascunho" ? (metaIssues(item.payload, Date.now())[0]?.step ?? 4) : 4);
+    setPreview(false);
+    setPost(undefined);
+    setSaveFailed(false);
+    setDiscard(false);
+    imageUpload.reset();
     setDirty(false);
-    setConfirmed(false);
+    setApproved(undefined);
     setErrors({});
     onOpenChange(true);
   }
@@ -409,9 +574,21 @@ export function MetaAdWorkspace({
       actions.can("read_ad_budget", item.imobiliaria) &&
       actions.can("create_draft", item.imobiliaria),
   );
-  const selectedImage = assets.data?.images.find(
-    (image) => image.hash === payload.creative?.imageHash,
-  );
+  const selectedImage = library?.images.find((image) => image.hash === payload.creative?.imageHash);
+  const canUpload = canSend && !working && !imageUpload.isPending;
+  const submitting = working || imageUpload.isPending;
+  const notice = sending
+    ? "Aguardando confirmação da Meta…"
+    : working
+      ? "Salvando…"
+      : saveFailed
+        ? "Falha ao salvar · edição local"
+        : dirty
+          ? "Alterações locais"
+          : draft
+            ? `Revisão ${draft.revision} · ${currentDraft?.status === "rascunho" ? "Salvo no servidor" : statusLabels[currentDraft?.status ?? draft.status]}`
+            : "Novo rascunho · ainda não salvo";
+  const review = issues.filter((i) => i.path !== "pageId" || !pending.length);
   return (
     <>
       {drafts.isError ? (
@@ -423,25 +600,27 @@ export function MetaAdWorkspace({
         </p>
       ) : (
         Boolean(permittedDrafts?.length) && (
-          <section className="border-y py-3">
-            <h2 className="text-sm font-semibold">Rascunhos e envios à Meta</h2>
-            <ul className="mt-2 divide-y">
+          <section className="studio-drafts">
+            <h2>
+              {permittedDrafts?.some((item) => item.status === "rascunho")
+                ? "Continuar edição"
+                : "Envios à Meta"}
+            </h2>
+            <ul>
               {permittedDrafts?.map((item) => (
                 <li key={item.id}>
-                  <button
-                    className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                    onClick={(event) => openDraft(item, event.currentTarget)}
-                  >
-                    <span className="min-w-0 break-words text-sm font-semibold">
-                      {item.payload.name || "Rascunho sem título"}
-                      <span className="ml-2 text-xs font-normal capitalize text-foreground/70">
-                        {item.imobiliaria}
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-xs text-foreground/70">
-                      {statusLabels[item.status] ?? item.status}
-                    </span>
-                  </button>
+                  <DraftButton
+                    name={item.payload.name}
+                    date={item.updated_at}
+                    status={statusLabels[item.status] ?? item.status}
+                    agency={item.imobiliaria === "morar" ? "Morar" : "Cordial"}
+                    step={
+                      item.status === "rascunho"
+                        ? steps[metaIssues(item.payload, Date.now())[0]?.step ?? 4].label
+                        : undefined
+                    }
+                    onOpen={(el) => openDraft(item, el)}
+                  />
                 </li>
               ))}
             </ul>
@@ -451,7 +630,13 @@ export function MetaAdWorkspace({
       <Sheet
         open={open && (!scopedAgency || actions.can("read_ad_budget", scopedAgency))}
         onOpenChange={(next) => {
-          if (!next && (working || busy.current)) return;
+          if (!next && (submitting || busy.current)) return;
+          if (!next && dirty && (!canSave || saveFailed || needsCheck || locked)) {
+            setDiscard(true);
+            setPreview(false);
+            editorRef.current?.querySelector(".studio-frame")?.scrollTo({ top: 0 });
+            return;
+          }
           if (!next && dirty) {
             busy.current = true;
             void (async () => {
@@ -460,6 +645,7 @@ export function MetaAdWorkspace({
                 const saved = await persist();
                 if (saved) onOpenChange(false);
               } catch {
+                setSaveFailed(true);
                 toast.error(
                   "Não foi possível salvar. O rascunho continua aberto para preservar suas alterações.",
                 );
@@ -476,7 +662,8 @@ export function MetaAdWorkspace({
         <SheetContent
           side="right"
           data-provider="meta"
-          className="campaign-studio flex h-full w-full max-w-full flex-col overflow-hidden p-0 sm:max-w-[min(1050px,96vw)]"
+          className="campaign-studio op-studio op-surface flex h-full w-full max-w-full flex-col overflow-hidden p-0 sm:max-w-[min(1160px,97vw)]"
+          data-preview={preview}
           closeLabel="Fechar assistente"
           onCloseAutoFocus={(event) => {
             event.preventDefault();
@@ -486,49 +673,73 @@ export function MetaAdWorkspace({
             else onRestoreFocus?.();
           }}
         >
-          <div
-            ref={editorRef}
-            className="flex h-full min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
-          >
+          <div ref={editorRef} className="studio-viewport flex min-h-0 flex-1 flex-col">
             <SheetHeader className="studio-header text-left">
               <SheetTitle className="font-display text-2xl">
                 {agency === "morar" ? "Criar campanha na Meta" : "Criar anúncio na Meta"}
               </SheetTitle>
-              <SheetDescription>
-                {currentDraft
-                  ? `Revisão ${currentDraft.revision} · ${statusLabels[currentDraft.status]}`
-                  : "Novo rascunho"}{" "}
-                ·{" "}
-                {dirty
-                  ? "Alterações locais ainda não salvas"
-                  : draft
-                    ? "Salvo no servidor"
-                    : "Ainda não salvo"}
+              <SheetDescription role="status" data-failed={saveFailed}>
+                {notice}
               </SheetDescription>
+              <PreviewSwitch preview={preview} onChange={updatePreview} />
             </SheetHeader>
-            {missingWriteScope && (
-              <p role="status" className="mx-5 mt-3 text-sm text-foreground/75">
-                Para enviar campanhas, habilite a permissão ads_management na conexão Meta Ads da
-                Morar e execute o diagnóstico em Integrações. Você já pode salvar rascunhos.
-              </p>
-            )}
-            <div className="studio-frame">
-              <StudioSteps steps={steps} active={step} onSelect={setStep} />
-              <div className="studio-body">
-                {Object.keys(errors).length > 0 && (
-                  <div
-                    tabIndex={-1}
-                    data-validation-errors
-                    role="alert"
-                    className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900"
-                  >
-                    <p className="font-semibold">Revise antes de continuar</p>
-                    <ul className="mt-2 list-inside list-disc">
-                      {Object.entries(errors).map(([key, message]) => (
-                        <li key={key}>{message}</li>
-                      ))}
-                    </ul>
-                  </div>
+            <StudioSteps
+              steps={steps}
+              active={step}
+              onSelect={(next) => {
+                if (!submitting) selectStep(next);
+              }}
+            />
+            <div className="studio-frame" ref={frameRef}>
+              <div className="studio-body" tabIndex={-1}>
+                {discard && (
+                  <section role="alert" className="studio-issues">
+                    <h3>Sair sem salvar as alterações locais?</h3>
+                    <div className="studio-inline-actions">
+                      <Button onClick={() => setDiscard(false)}>Continuar editando</Button>
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          setDirty(false);
+                          setDiscard(false);
+                          onOpenChange(false);
+                        }}
+                      >
+                        Descartar alterações
+                      </Button>
+                    </div>
+                  </section>
+                )}
+                {uncertain && (
+                  <p className="studio-issues" role="alert">
+                    Envio sem confirmação. Não repita a criação.{" "}
+                    <button onClick={() => void live.refetch()}>Conferir resultado</button>
+                  </p>
+                )}
+                {live.isError && (
+                  <p role="alert" className="studio-issues">
+                    Não foi possível conferir a última revisão.{" "}
+                    <button onClick={() => void live.refetch()}>Consultar novamente</button>
+                  </p>
+                )}
+                {!locked && (
+                  <MetaConnectionNotice
+                    pending={pending}
+                    canSave={canSave}
+                    admin={isAdminUser(session)}
+                    checking={assets.isFetching}
+                    retry={() => {
+                      void qc.invalidateQueries({ queryKey: ["marketing", "ad-connections"] });
+                      void actions.refetch();
+                      if (selectedConnection) void assets.refetch();
+                    }}
+                  />
+                )}
+                {step === 4 && !locked && (
+                  <StudioIssues
+                    issues={review}
+                    onSelect={(i) => showIssue(review[i].path, review[i].message)}
+                  />
                 )}
                 <fieldset
                   disabled={
@@ -541,40 +752,29 @@ export function MetaAdWorkspace({
                 >
                   {step === 0 && (
                     <StudioCard title="Conta e identidade" icon={Building2}>
-                      <Field label="Conexão e conta autorizada">
+                      <Field label="Conexão da Meta">
                         <select
                           className={fieldClass}
                           value={connectionId}
+                          name="connectionId"
                           disabled={Boolean(draft)}
                           onChange={(event) => {
                             setConnectionId(event.target.value);
-                            update({
-                              pageId: undefined,
-                              formId: undefined,
-                              publication: undefined,
-                              regions: undefined,
-                              placements: undefined,
-                              creative: { callToAction: "LEARN_MORE" },
-                            });
+                            setPayload(resetMetaIdentity(payload));
+                            setPost(undefined);
+                            setApproved(undefined);
+                            setDateDrafts({});
+                            setErrors({});
+                            setSaveFailed(false);
+                            imageUpload.reset();
                           }}
                         >
                           <option value="">Selecionar conexão Meta</option>
-                          {connections
-                            .filter(
-                              (connection) =>
-                                connection.platform === "meta" &&
-                                actions.can("create_draft", connection.imobiliaria) &&
-                                actions.can("read_ad_budget", connection.imobiliaria) &&
-                                connection.id &&
-                                connection.imobiliaria &&
-                                (agency === "todas" || connection.imobiliaria === agency),
-                            )
-                            .map((connection) => (
-                              <option key={connection.id} value={connection.id!}>
-                                {connection.imobiliaria} ·{" "}
-                                {connection.accountLabel || connection.accountId}
-                              </option>
-                            ))}
+                          {choices.map((connection) => (
+                            <option key={connection.id} value={connection.id!}>
+                              {connectionLabel(connection)}
+                            </option>
+                          ))}
                         </select>
                       </Field>
                       <Field label="Nome da campanha" error={errors["name"]}>
@@ -587,39 +787,29 @@ export function MetaAdWorkspace({
                           onChange={(event) => update({ name: event.target.value })}
                         />
                       </Field>
-                      {assets.isFetching ? (
-                        <p role="status" className="text-sm">
-                          Conferindo conta e identidade…
-                        </p>
-                      ) : assets.isError ? (
-                        <p role="alert" className="text-sm text-red-800">
-                          A conta ou Página não está acessível. Revise a conexão em Integrações.
-                        </p>
-                      ) : (
-                        assets.data && (
-                          <p className="text-sm text-foreground/75">
-                            Página: <strong>{assets.data.page.name}</strong> · Conta{" "}
-                            {assets.data.accountId} · {assets.data.currency} ·{" "}
-                            {assets.data.timezone}
-                          </p>
-                        )
-                      )}
+                      <MetaIdentity
+                        connection={selectedConnection}
+                        assets={library}
+                        loading={assets.isFetching}
+                        canSave={canSave}
+                        canSend={canSend}
+                      />
                     </StudioCard>
                   )}
                   {step === 1 && (
                     <>
-                      <StudioCard title="Destino e objetivo" icon={Target}>
+                      <StudioCard field="destination" title="Destino e objetivo" icon={Target}>
                         <div className="studio-field-grid">
                           {(
                             Object.keys(metaDestinations) as Array<keyof typeof metaDestinations>
                           ).map((key) => {
                             const item = metaDestinations[key];
                             const unavailable =
-                              key === "lead_form" && !assets.data?.forms.length
+                              key === "lead_form" && !library?.forms.length
                                 ? "Requer formulário mapeado"
-                                : key === "instagram_profile" && !assets.data?.instagram
+                                : key === "instagram_profile" && !library?.instagram
                                   ? "Requer Instagram vinculado"
-                                  : key === "whatsapp" && !assets.data?.whatsappAvailable
+                                  : key === "whatsapp" && !library?.whatsappAvailable
                                     ? "Requer WhatsApp Business vinculado"
                                     : undefined;
                             const Icon = {
@@ -640,6 +830,10 @@ export function MetaAdWorkspace({
                                 onClick={() =>
                                   update({
                                     destination: key,
+                                    websiteUrl: ["website", "lead_form"].includes(key)
+                                      ? payload.websiteUrl
+                                      : undefined,
+                                    formId: key === "lead_form" ? payload.formId : undefined,
                                     placements: undefined,
                                     publication:
                                       key === "post_engagement" ? payload.publication : undefined,
@@ -649,8 +843,8 @@ export function MetaAdWorkspace({
                             );
                           })}
                         </div>
-                        {payload.destination === "instagram_profile" && assets.data?.instagram && (
-                          <p className="text-sm">@{assets.data.instagram.username}</p>
+                        {payload.destination === "instagram_profile" && library?.instagram && (
+                          <p className="text-sm">@{library.instagram.username}</p>
                         )}
                       </StudioCard>
                       {(!payload.destination ||
@@ -662,6 +856,7 @@ export function MetaAdWorkspace({
                             name="websiteUrl"
                             aria-invalid={Boolean(errors["websiteUrl"])}
                             value={payload.websiteUrl ?? ""}
+                            maxLength={2000}
                             placeholder="https://"
                             onChange={(event) => update({ websiteUrl: event.target.value })}
                           />
@@ -674,10 +869,12 @@ export function MetaAdWorkspace({
                             name="formId"
                             aria-invalid={Boolean(errors["formId"])}
                             value={payload.formId ?? ""}
-                            onChange={(event) => update({ formId: event.target.value })}
+                            onChange={(event) =>
+                              update({ formId: event.target.value || undefined })
+                            }
                           >
                             <option value="">Selecionar formulário</option>
-                            {assets.data?.forms.map((form) => (
+                            {library?.forms.map((form) => (
                               <option key={form.id} value={form.id}>
                                 {form.name || form.id}
                               </option>
@@ -689,7 +886,7 @@ export function MetaAdWorkspace({
                         key={connectionId}
                         scope={assetScope}
                         payload={payload}
-                        canInstagram={Boolean(assets.data?.instagram)}
+                        canInstagram={Boolean(library?.instagram)}
                         onChange={update}
                       />
                       <label className="flex min-h-11 items-start gap-3 text-sm">
@@ -710,6 +907,11 @@ export function MetaAdWorkspace({
                   )}
                   {step === 2 && (
                     <StudioCard title="Orçamento e calendário" icon={Wallet}>
+                      <p className="text-sm text-muted-foreground">
+                        {verifiedZone
+                          ? "Fuso da conta · " + timeZone
+                          : "Horário de Brasília para o rascunho. Confira o fuso da conta antes de enviar."}
+                      </p>
                       <div className="grid gap-4 sm:grid-cols-2">
                         <Field label="Tipo de orçamento">
                           <select
@@ -737,6 +939,11 @@ export function MetaAdWorkspace({
                             name="budget.amountMinor"
                             aria-invalid={Boolean(errors["budget.amountMinor"])}
                             value={budgetText}
+                            onBlur={() => {
+                              const cents = brlAmountMinor(budgetText);
+                              if (cents)
+                                setBudgetText((Number(cents) / 100).toFixed(2).replace(".", ","));
+                            }}
                             onChange={(event) => {
                               setBudgetText(event.target.value);
                               update({
@@ -764,6 +971,7 @@ export function MetaAdWorkspace({
                           />
                         </Field>
                         <Field
+                          error={errors["budget.endTime"]}
                           label={
                             payload.budget?.kind === "lifetime"
                               ? "Término obrigatório"
@@ -773,6 +981,8 @@ export function MetaAdWorkspace({
                           <input
                             type="datetime-local"
                             className={fieldClass}
+                            name="budget.endTime"
+                            aria-invalid={Boolean(errors["budget.endTime"])}
                             value={
                               dateDrafts.endTime ??
                               accountDateTimeInput(payload.budget?.endTime, timeZone)
@@ -792,7 +1002,12 @@ export function MetaAdWorkspace({
                           value={payload.destination === "post_engagement" ? "post" : "new"}
                           onChange={(event) => {
                             if (event.target.value === "post")
-                              update({ destination: "post_engagement", placements: undefined });
+                              update({
+                                destination: "post_engagement",
+                                placements: undefined,
+                                websiteUrl: undefined,
+                                formId: undefined,
+                              });
                             else if (payload.destination === "post_engagement")
                               update({
                                 destination: "website",
@@ -815,8 +1030,9 @@ export function MetaAdWorkspace({
                           <MetaPublicationPicker
                             key={connectionId}
                             scope={assetScope}
-                            canInstagram={Boolean(assets.data?.instagram)}
+                            canInstagram={Boolean(library?.instagram)}
                             selected={payload.publication}
+                            onPreview={setPost}
                             onSelect={(publication) =>
                               update({ publication, placements: undefined })
                             }
@@ -825,40 +1041,31 @@ export function MetaAdWorkspace({
                       ) : (
                         <>
                           <StudioCard title="Mídia" icon={ImageIcon}>
-                            <Field
-                              label="Imagem da biblioteca"
+                            <AssetGallery
+                              assets={(library?.images ?? []).map((i) => ({
+                                id: i.hash,
+                                name: i.name || i.hash,
+                                url: i.url,
+                              }))}
+                              selected={payload.creative?.imageHash}
                               error={errors["creative.imageHash"]}
-                            >
-                              <select
-                                className={fieldClass}
-                                name="creative.imageHash"
-                                aria-invalid={Boolean(errors["creative.imageHash"])}
-                                value={payload.creative?.imageHash ?? ""}
-                                onChange={(event) =>
-                                  update({
-                                    creative: {
-                                      ...payload.creative,
-                                      imageHash: event.target.value,
-                                    },
-                                  })
-                                }
-                              >
-                                <option value="">Escolher uma imagem</option>
-                                {assets.data?.images.map((image) => (
-                                  <option key={image.hash} value={image.hash}>
-                                    {image.name || image.hash}
-                                  </option>
-                                ))}
-                              </select>
-                            </Field>
+                              loading={assets.isLoading}
+                              unavailable={
+                                !library
+                                  ? "A biblioteca estará disponível quando a conta for verificada."
+                                  : undefined
+                              }
+                              onPick={(id) =>
+                                update({ creative: { ...payload.creative, imageHash: id } })
+                              }
+                            />
                             <label
                               className="studio-dropzone cursor-pointer text-sm font-semibold text-primary focus-within:ring-2 focus-within:ring-primary"
-                              onDragOver={(event) => {
-                                if (connectionId) event.preventDefault();
-                              }}
+                              aria-disabled={!canUpload}
+                              onDragOver={(e) => e.preventDefault()}
                               onDrop={(event) => {
-                                if (connectionId && !imageUpload.isPending) {
-                                  event.preventDefault();
+                                event.preventDefault();
+                                if (canUpload) {
                                   const file = event.dataTransfer.files[0];
                                   if (file) imageUpload.mutate(file);
                                 }
@@ -867,12 +1074,15 @@ export function MetaAdWorkspace({
                               <Upload className="size-4" />
                               {imageUpload.isPending
                                 ? "Enviando imagem…"
-                                : "Enviar imagem aprovada · JPEG/PNG até 5 MB"}
+                                : !canUpload
+                                  ? "Upload indisponível para esta conexão"
+                                  : (selectedImage ? "Substituir imagem" : "Enviar imagem") +
+                                    " · JPEG ou PNG até 5 MB"}
                               <input
                                 type="file"
                                 accept="image/jpeg,image/png"
                                 className="sr-only"
-                                disabled={!connectionId || imageUpload.isPending}
+                                disabled={!canUpload}
                                 onChange={(event) => {
                                   const file = event.target.files?.[0];
                                   if (file) imageUpload.mutate(file);
@@ -880,16 +1090,14 @@ export function MetaAdWorkspace({
                                 }}
                               />
                             </label>
-                            {selectedImage?.url && (
-                              <img
-                                src={selectedImage.url}
-                                alt="Imagem selecionada para o anúncio"
-                                className="max-h-48 w-full rounded-xl object-contain"
-                              />
-                            )}
+                            {imageUpload.isSuccess &&
+                              imageUpload.data.hash === payload.creative?.imageHash && (
+                                <p role="status">Imagem enviada e selecionada.</p>
+                              )}
                             {imageUpload.isError && (
                               <p role="alert" className="text-sm text-destructive">
-                                A imagem não foi enviada. Confira o arquivo e a conexão.
+                                Envio não confirmado. Confira a biblioteca antes de repetir. Use
+                                JPEG ou PNG de 600 × 600 px ou mais, até 20 MP, de 4:5 a 1,91:1.
                               </p>
                             )}
                           </StudioCard>
@@ -952,23 +1160,6 @@ export function MetaAdWorkspace({
                               </Field>
                             )}
                           </StudioCard>
-                          {(payload.creative?.title ||
-                            payload.creative?.message ||
-                            selectedImage?.url) && (
-                            <StudioCard title="Prévia do criativo" className="studio-preview">
-                              {selectedImage?.url && (
-                                <img
-                                  referrerPolicy="no-referrer"
-                                  src={selectedImage.url}
-                                  alt="Prévia do anúncio"
-                                />
-                              )}
-                              <strong>{payload.creative?.title}</strong>
-                              <p className="whitespace-pre-wrap text-sm">
-                                {payload.creative?.message}
-                              </p>
-                            </StudioCard>
-                          )}
                         </>
                       )}
                     </>
@@ -978,19 +1169,19 @@ export function MetaAdWorkspace({
                       <StudioReviewCard
                         title="Conta e identidade"
                         icon={Building2}
-                        onEdit={() => setStep(0)}
+                        onEdit={() => selectStep(0)}
                       >
                         <Review label="Campanha" value={payload.name} />
                         <Review
                           label="Imobiliária e conta"
-                          value={`${scopedAgency ?? "Selecione a imobiliária"} · ${assets.data?.accountId ?? draft?.account_id ?? "—"}`}
+                          value={`${scopedAgency === "morar" ? "Morar" : scopedAgency === "cordial" ? "Cordial" : "Selecione a imobiliária"} · ${library?.accountId ?? draft?.account_id ?? selectedConnection?.accountId ?? "a definir"}`}
                         />
-                        <Review label="Página" value={assets.data?.page.name ?? payload.pageId} />
+                        <Review label="Página" value={library?.page.name ?? activePayload.pageId} />
                       </StudioReviewCard>
                       <StudioReviewCard
                         title="Público e destino"
                         icon={MapPin}
-                        onEdit={() => setStep(1)}
+                        onEdit={() => selectStep(1)}
                       >
                         <Review
                           label="Destino"
@@ -1020,7 +1211,7 @@ export function MetaAdWorkspace({
                       <StudioReviewCard
                         title="Orçamento e calendário"
                         icon={Wallet}
-                        onEdit={() => setStep(2)}
+                        onEdit={() => selectStep(2)}
                       >
                         <Review
                           label="Orçamento"
@@ -1041,14 +1232,15 @@ export function MetaAdWorkspace({
                           value={
                             formatStudioDate(
                               accountDateTimeInput(payload.budget?.endTime, timeZone),
-                            ) || "Sem término"
+                            ) ||
+                            (payload.budget?.kind === "lifetime" ? "Obrigatório" : "Sem término")
                           }
                         />
                       </StudioReviewCard>
                       <StudioReviewCard
                         title="Criativo e conteúdo"
                         icon={ImageIcon}
-                        onEdit={() => setStep(3)}
+                        onEdit={() => selectStep(3)}
                       >
                         {payload.publication ? (
                           <Review
@@ -1062,26 +1254,20 @@ export function MetaAdWorkspace({
                           </>
                         )}
                       </StudioReviewCard>
-                      {!payload.publication && selectedImage?.url && (
-                        <StudioCard
-                          title="Imagem selecionada"
-                          icon={ImageIcon}
-                          className="studio-preview"
-                        >
-                          <img
-                            src={selectedImage.url}
-                            alt="Prévia do criativo escolhido"
-                            referrerPolicy="no-referrer"
-                          />
-                        </StudioCard>
-                      )}
                       {!locked && (
                         <label className="flex min-h-11 items-start gap-3 text-sm">
                           <input
                             className="mt-1 size-5 shrink-0"
                             type="checkbox"
-                            checked={confirmed}
-                            onChange={(event) => setConfirmed(event.target.checked)}
+                            disabled={!canSend || issues.length > 0}
+                            checked={confirmed && canSend && !issues.length}
+                            onChange={(event) =>
+                              setApproved(
+                                event.target.checked
+                                  ? { payload, connection: connectionId }
+                                  : undefined,
+                              )
+                            }
                           />
                           Revisei identidade, destino, orçamento e calendário. Autorizo criar esta
                           revisão pausada na Meta.
@@ -1156,38 +1342,53 @@ export function MetaAdWorkspace({
                         setPayload({ ...payload, name: `${payload.name ?? "Anúncio"} · cópia` });
                         setDirty(true);
                         setStep(0);
-                        setConfirmed(false);
+                        setApproved(undefined);
                       }}
                     />
                   )}
               </div>
+              <MetaStudioPreview
+                payload={payload}
+                assets={library}
+                url={selectedImage?.url}
+                zone={timeZone}
+                brand={scopedAgency}
+                step={step}
+                post={post?.id === payload.publication?.id ? post : undefined}
+              />
             </div>
-            <footer className="studio-footer mt-auto">
+            <footer className="studio-footer">
               <Button
                 variant="ghost"
-                className="min-h-11"
-                disabled={step === 0 || working}
-                onClick={() => setStep(step - 1)}
+                disabled={step === 0 || submitting}
+                onClick={() => selectStep(step - 1)}
+                aria-label="Voltar"
               >
                 <ArrowLeft className="size-4" />
-                Voltar
+                <span>Voltar</span>
               </Button>
               {!locked && (
                 <Button
                   variant="outline"
-                  className="min-h-11"
-                  disabled={working || !connectionId || !actions.can("create_draft", scopedAgency)}
+                  disabled={submitting || !canSave || !dirty}
                   onClick={() => void saveAnd()}
+                  aria-label="Salvar rascunho"
                 >
                   <Save className="size-4" />
-                  {working ? "Salvando…" : "Salvar rascunho"}
+                  {working && !sending ? (
+                    "Salvando…"
+                  ) : (
+                    <>
+                      Salvar<span> rascunho</span>
+                    </>
+                  )}
                 </Button>
               )}
               {step < 4 ? (
                 <Button
-                  className="min-h-11 sm:ml-auto"
-                  disabled={working || !connectionId || !actions.can("create_draft", scopedAgency)}
-                  onClick={() => (locked ? setStep(step + 1) : void saveAnd(step + 1))}
+                  className="ml-auto"
+                  disabled={submitting}
+                  onClick={() => void saveAnd(step + 1)}
                 >
                   Continuar
                   <ArrowRight className="size-4" />
@@ -1195,33 +1396,16 @@ export function MetaAdWorkspace({
               ) : (
                 !locked && (
                   <Button
-                    className="min-h-11 sm:ml-auto"
-                    disabled={
-                      !confirmed ||
-                      working ||
-                      !assets.data ||
-                      missingWriteScope ||
-                      !actions.can("send_paused", scopedAgency)
-                    }
+                    className="ml-auto"
+                    disabled={!confirmed || submitting || !canSend || issues.length > 0}
                     onClick={() => void sendPaused()}
                   >
                     <Send className="size-4" />
-                    {actions.can("send_paused", scopedAgency)
-                      ? "Criar pausado na Meta"
-                      : "Envio exige autorização operacional"}
+                    {sending ? "Enviando…" : "Criar pausado na Meta"}
                   </Button>
                 )
               )}
             </footer>
-            <p role="status" className="px-5 pb-3 text-xs text-foreground/70">
-              {working
-                ? "Aguardando confirmação do servidor…"
-                : dirty
-                  ? "Há alterações locais. Salve o rascunho antes de sair."
-                  : draft
-                    ? `Revisão ${draft.revision} salva.`
-                    : "Selecione uma conexão para salvar este rascunho."}
-            </p>
           </div>
         </SheetContent>
       </Sheet>

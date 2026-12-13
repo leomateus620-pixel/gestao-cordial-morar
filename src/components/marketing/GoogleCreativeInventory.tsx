@@ -29,17 +29,31 @@ export function GoogleCreativeInventory({
   id,
   range,
   currency,
+  showFinancial = false,
 }: {
+  showFinancial?: boolean;
   id: string;
   range: { since: string; until: string };
   currency: string | null;
 }) {
   const session = useSession();
   const load = useServerFn(readGoogleCreativeInventory);
+  const validRange =
+    range.since <= range.until &&
+    Date.parse(range.until) - Date.parse(range.since) <= 366 * 86400000;
   const query = useQuery({
-    queryKey: ["marketing", "google-creatives", session?.id, session?.perfil, id, range],
-    enabled: Boolean(session) && session?.perfil !== "meta_reviewer",
-    queryFn: () => load({ data: { id, ...range } }),
+    queryKey: [
+      "marketing",
+      "google-creatives",
+      session?.id,
+      session?.perfil,
+      id,
+      range,
+      showFinancial,
+    ],
+    meta: { marketingSpend: showFinancial },
+    enabled: validRange && Boolean(session) && session?.perfil !== "meta_reviewer",
+    queryFn: ({ signal }) => load({ signal, data: { id, ...range, omitSpend: !showFinancial } }),
     staleTime: 5 * 60_000,
     retry: false,
   });
@@ -55,6 +69,9 @@ export function GoogleCreativeInventory({
         <ImageIcon size={17} aria-hidden="true" />
         Grupos e criativos
       </h3>
+      {!validRange && (
+        <p className="text-sm">Selecione até 367 dias para consultar os criativos do Google.</p>
+      )}
       {query.isLoading && (
         <p role="status" className="text-sm">
           Consultando os anúncios vinculados…
@@ -89,7 +106,7 @@ export function GoogleCreativeInventory({
               <CreativeMetrics
                 values={group.performance}
                 currency={currency}
-                financial={result.financial}
+                financial={showFinancial && result.financial}
               />
             )}
             {group.assets.map((asset) => (
@@ -141,7 +158,11 @@ export function GoogleCreativeInventory({
                     )}
                   </div>
                 )}
-                <CreativeMetrics values={ad} currency={currency} financial={result.financial} />
+                <CreativeMetrics
+                  values={ad}
+                  currency={currency}
+                  financial={showFinancial && result.financial}
+                />
               </article>
             ))}
           </div>

@@ -1,23 +1,13 @@
 import { useMemo, useState } from "react";
-import {
-  AlertCircle,
-  ArrowUpDown,
-  CalendarClock,
-  CircleDashed,
-  MessageCircle,
-  PhoneOff,
-  UserRound,
-} from "lucide-react";
+import { ArrowUpDown, MessageCircle, PhoneOff, UserRound } from "lucide-react";
 import { AtendimentoCardMenu } from "@/components/atendimentos/AtendimentoCardMenu";
-import { AtendimentoVisitStatus } from "@/components/atendimentos/AtendimentoVisitStatus";
+import { AttendancePriority } from "./AttendancePriority";
+import { AtendimentoCard } from "./AtendimentoCard";
+import { StageIcon } from "./StageHeading";
 import { useAttendanceReadOnly } from "@/components/atendimentos/attendance-read-only";
 import type { AtendimentoCardDensity } from "@/components/atendimentos/AtendimentoCompactCard";
 import { pipelineStageUi } from "@/components/atendimentos/pipeline-ui";
-import {
-  formatAttendanceInterestSummary,
-  formatAttendanceNextCommitment,
-  shouldShowVisitStatus,
-} from "@/lib/atendimentos/commitment";
+import { formatAttendanceInterestSummary } from "@/lib/atendimentos/commitment";
 import {
   selectStageAttendances,
   type StageAttendanceSort,
@@ -174,12 +164,12 @@ export function AtendimentoListView({
               {visibleRows.map((atendimento) => {
                 const name = atendimento.clienteNome?.trim() || "Contato sem nome";
                 const interest = formatAttendanceInterestSummary(atendimento);
-                const commitment = formatAttendanceNextCommitment(atendimento);
+
                 const whatsapp = whatsappHref(atendimento.telefone);
                 const stageUi = pipelineStageUi[atendimento.pipelineStage];
                 const isOrigin = activeDetailId === atendimento.id;
                 const isBeam = confirmedBeamId === atendimento.id;
-                const showVisit = shouldShowVisitStatus(atendimento);
+
                 const padY = density === "compacta" ? "py-2.5" : "py-3.5";
 
                 return (
@@ -215,7 +205,7 @@ export function AtendimentoListView({
                         <p className="mt-1 truncate text-xs text-[var(--att-ink-secondary)]">
                           Motivo: {atendimento.motivoPerda}
                         </p>
-                      ) : atendimento.ultimaAcao ? (
+                      ) : atendimento.ultimaAcao?.tipo === "note" ? (
                         <p className="mt-0.5 truncate text-xs text-[var(--att-ink-secondary)]">
                           {attendanceEventLabel(atendimento.ultimaAcao.tipo)}
                           {atendimento.ultimaAcao.descricao?.trim() &&
@@ -241,91 +231,17 @@ export function AtendimentoListView({
                           stageUi.badge,
                         )}
                       >
-                        <span
-                          aria-hidden="true"
-                          className={cn("size-1.5 shrink-0 rounded-full", stageUi.dot)}
-                        />
+                        <StageIcon stage={atendimento.pipelineStage} size={15} />
                         {pipelineStageLabel(atendimento.pipelineStage)}
                       </span>
-                      {showVisit ? (
-                        <div className="mt-1.5">
-                          <AtendimentoVisitStatus
-                            atendimento={atendimento}
-                            compact
-                            onSchedule={() => void onStageChange(atendimento.id, "visita")}
-                          />
-                        </div>
-                      ) : null}
                     </td>
-
                     <td className={cn("px-2.5 align-top", padY)}>
-                      <div
-                        className={cn(
-                          "rounded-lg border px-2 py-1 text-[12.5px] leading-4 tabular-nums",
-                          commitment.urgency === "overdue"
-                            ? "border-[var(--att-danger-border)] bg-[var(--att-danger-bg)] text-[var(--att-danger)]"
-                            : commitment.urgency === "today"
-                              ? "border-[var(--att-primary)]/25 bg-[var(--att-primary-soft)] text-[var(--att-primary)]"
-                              : "border-[var(--att-border)] bg-[var(--att-surface)] text-[var(--att-ink)]",
-                        )}
-                      >
-                        {commitment.urgency === "overdue" ? (
-                          <div className="space-y-0.5">
-                            <div className="flex items-center justify-between gap-1.5">
-                              <span className="inline-flex items-center gap-1 text-[11.5px] font-bold">
-                                <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                                Atrasado
-                              </span>
-                              {commitment.deadlineLabel ? (
-                                <span className="shrink-0 text-[11.5px] font-semibold">
-                                  {commitment.deadlineLabel}
-                                </span>
-                              ) : null}
-                            </div>
-                            <p
-                              title={commitment.stepLabel ?? "Retorno pendente"}
-                              className="truncate font-semibold"
-                            >
-                              {commitment.stepLabel ?? "Retorno pendente"}
-                            </p>
-                          </div>
-                        ) : commitment.urgency === "missing" ? (
-                          <div className="flex items-center gap-1.5 font-medium text-[var(--att-ink-secondary)]">
-                            <CircleDashed className="size-3.5 shrink-0" aria-hidden="true" />
-                            <span className="truncate">{commitment.primaryText}</span>
-                          </div>
-                        ) : (
-                          <div className="flex items-baseline justify-between gap-1.5">
-                            <span
-                              title={commitment.primaryText}
-                              className="flex min-w-0 items-center gap-1.5 font-semibold"
-                            >
-                              <CalendarClock
-                                className="size-3.5 shrink-0 self-center opacity-75"
-                                aria-hidden="true"
-                              />
-                              <span className="truncate">
-                                {commitment.stepLabel ??
-                                  `Retorno ${commitment.deadlineLabel ?? ""}`}
-                              </span>
-                            </span>
-                            {commitment.stepLabel && commitment.deadlineLabel ? (
-                              <span className="shrink-0 text-[11.5px] font-semibold text-[var(--att-ink-secondary)]">
-                                {commitment.deadlineLabel}
-                              </span>
-                            ) : null}
-                          </div>
-                        )}
-                      </div>
-                      {commitment.needsAction && !readOnly && onQuickScheduleReturn ? (
-                        <button
-                          type="button"
-                          onClick={() => onQuickScheduleReturn(atendimento)}
-                          className="mt-1 block text-xs font-semibold text-[var(--att-primary)] underline underline-offset-2 hover:text-[var(--att-primary-hover)]"
-                        >
-                          Definir próximo passo
-                        </button>
-                      ) : null}
+                      <AttendancePriority
+                        item={atendimento}
+                        onStageChange={onStageChange}
+                        onReturn={onQuickScheduleReturn}
+                        onOpen={onOpenDetail}
+                      />
                     </td>
 
                     <td className={cn("px-2.5 align-top text-[13px]", padY)}>
@@ -382,143 +298,21 @@ export function AtendimentoListView({
         </div>
       ) : (
         <ul role="list" className="space-y-2.5">
-          {visibleRows.map((atendimento) => {
-            const name = atendimento.clienteNome?.trim() || "Contato sem nome";
-            const interest = formatAttendanceInterestSummary(atendimento);
-            const commitment = formatAttendanceNextCommitment(atendimento);
-            const whatsapp = whatsappHref(atendimento.telefone);
-            const stageUi = pipelineStageUi[atendimento.pipelineStage];
-            const isOrigin = activeDetailId === atendimento.id;
-            const isBeam = confirmedBeamId === atendimento.id;
-            const showVisit = shouldShowVisitStatus(atendimento);
-
-            return (
-              <li
-                key={atendimento.id}
-                data-attendance-row={atendimento.id}
-                data-origin-active={isOrigin ? "true" : undefined}
-                className={cn(
-                  "relative overflow-hidden rounded-xl border border-l-[3px] bg-[var(--att-surface-elevated)] p-3",
-                  isOrigin
-                    ? "border-[var(--att-primary)] bg-[var(--att-primary-soft)]/50"
-                    : "border-[var(--att-border)]",
-                  stageUi.accent,
-                )}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <button
-                      id={`atendimento-open-${atendimento.id}`}
-                      type="button"
-                      onClick={() => onOpenDetail(atendimento)}
-                      aria-label={`Abrir atendimento de ${name}`}
-                      className="block w-full rounded text-left text-[15px] font-semibold leading-5 text-[var(--att-ink)] [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--att-primary)]"
-                    >
-                      {name}
-                    </button>
-                    <p className="mt-0.5 text-[13px] text-[var(--att-ink-secondary)] [overflow-wrap:anywhere]">
-                      {interest}
-                    </p>
-                  </div>
-                  <AtendimentoCardMenu
-                    atendimento={atendimento}
-                    onOpen={onOpenDetail}
-                    onStageChange={onStageChange}
-                    onQuickScheduleReturn={onQuickScheduleReturn}
-                  />
-                </div>
-
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  <span
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold",
-                      stageUi.badge,
-                    )}
-                  >
-                    <span aria-hidden="true" className={cn("size-1.5 rounded-full", stageUi.dot)} />
-                    {pipelineStageLabel(atendimento.pipelineStage)}
-                  </span>
-                </div>
-
-                <div
-                  className={cn(
-                    "mt-2 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[13px] tabular-nums",
-                    commitment.urgency === "overdue"
-                      ? "border-[var(--att-danger-border)] bg-[var(--att-danger-bg)] font-semibold text-[var(--att-danger)]"
-                      : commitment.urgency === "today"
-                        ? "border-[var(--att-primary)]/25 bg-[var(--att-primary-soft)] font-semibold text-[var(--att-primary)]"
-                        : "border-[var(--att-border)] bg-[var(--att-surface)] text-[var(--att-ink)]",
-                  )}
-                >
-                  <span className="inline-flex min-w-0 items-center gap-1.5">
-                    {commitment.urgency === "overdue" ? (
-                      <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <CalendarClock className="size-3.5 shrink-0 opacity-75" aria-hidden="true" />
-                    )}
-                    <span className="truncate">
-                      {commitment.urgency === "overdue" && commitment.stepLabel
-                        ? `Atrasado · ${commitment.primaryText}`
-                        : commitment.primaryText}
-                    </span>
-                  </span>
-                  {commitment.needsAction && !readOnly && onQuickScheduleReturn ? (
-                    <button
-                      type="button"
-                      onClick={() => onQuickScheduleReturn(atendimento)}
-                      className="shrink-0 text-xs font-semibold text-[var(--att-primary)] underline"
-                    >
-                      Definir
-                    </button>
-                  ) : null}
-                </div>
-
-                {showVisit ? (
-                  <div className="mt-2">
-                    <AtendimentoVisitStatus
-                      atendimento={atendimento}
-                      compact
-                      onSchedule={() => void onStageChange(atendimento.id, "visita")}
-                    />
-                  </div>
-                ) : null}
-
-                <div className="mt-2 flex items-center justify-between gap-2 text-xs">
-                  <span className="inline-flex min-w-0 items-center gap-1.5 text-[var(--att-ink-secondary)]">
-                    <UserRound className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span className="truncate font-medium text-[var(--att-ink)]">
-                      {atendimento.corretorNome?.trim() || "Sem corretor"}
-                    </span>
-                  </span>
-                  {whatsapp ? (
-                    <a
-                      href={whatsapp}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`Falar com ${name} no WhatsApp`}
-                      className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[#267d53]/30 bg-[#eaf6ef] px-2.5 text-xs font-semibold text-[#175538]"
-                    >
-                      <MessageCircle className="size-3.5" aria-hidden="true" />
-                      WhatsApp
-                    </a>
-                  ) : (
-                    <span className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--att-border)] bg-[var(--att-surface-subtle)] px-2 text-xs text-[var(--att-ink-secondary)]">
-                      <PhoneOff className="size-3" aria-hidden="true" />
-                      Sem telefone
-                    </span>
-                  )}
-                </div>
-
-                {isBeam ? (
-                  <span
-                    className="attendance-confirm-beam"
-                    aria-hidden="true"
-                    onAnimationEnd={onConfirmedBeamEnd}
-                  />
-                ) : null}
-              </li>
-            );
-          })}
+          {visibleRows.map((item) => (
+            <li key={item.id} data-attendance-row={item.id}>
+              <AtendimentoCard
+                atendimento={item}
+                showStageBadge
+                compact={density === "compacta"}
+                onOpen={onOpenDetail}
+                onStageChange={onStageChange}
+                onQuickScheduleReturn={onQuickScheduleReturn}
+                isOriginActive={activeDetailId === item.id}
+                showConfirmBeam={confirmedBeamId === item.id}
+                onConfirmBeamEnd={onConfirmedBeamEnd}
+              />
+            </li>
+          ))}
         </ul>
       )}
 

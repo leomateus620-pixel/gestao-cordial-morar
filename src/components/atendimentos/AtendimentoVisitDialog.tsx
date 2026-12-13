@@ -19,11 +19,7 @@ import {
   scheduleAttendanceVisit,
   type AttendanceVisitSelection,
 } from "@/lib/attendances/attendances.functions";
-import {
-  ATTENDANCES_QUERY_KEY,
-  attendanceHistoryQueryKey,
-  attendanceListQueryKey,
-} from "@/lib/atendimentos/query-cache";
+import { attendanceHistoryQueryKey, attendanceListQueryKey } from "@/lib/atendimentos/query-cache";
 import { AGENDA_QUERY_KEY } from "@/hooks/useAgenda";
 import { formatExactDateTime } from "@/services/atendimentos";
 import type { Atendimento } from "@/types/atendimento";
@@ -87,7 +83,7 @@ export function AtendimentoVisitDialog({
       );
       onSaved?.({ ...atendimento, ...patch });
       void Promise.all([
-        qc.invalidateQueries({ queryKey: ATTENDANCES_QUERY_KEY }),
+        qc.invalidateQueries({ queryKey: listKey, exact: true, refetchType: "none" }),
         qc.invalidateQueries({ queryKey: attendanceHistoryQueryKey(id) }),
         qc.invalidateQueries({ queryKey: AGENDA_QUERY_KEY }),
         qc.invalidateQueries({ queryKey: ["equipe-performance"] }),
@@ -116,7 +112,7 @@ export function AtendimentoVisitDialog({
       }}
     >
       <DialogContent
-        className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-3xl"
+        className="attendance-workspace att-dialog max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-3xl"
         onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader>

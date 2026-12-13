@@ -1,3 +1,8 @@
+import { validateMarketingPeriod } from "./period-control";
+import { readDashboard } from "./campaign-page";
+import { readGoogleInventory, googleCampaign } from "./google-analysis";
+import { googleOverviewQuerySchema, readGooglePage } from "./google-overview.functions";
+import type { MarketingAnalytics, CampaignSort } from "./analytics";
 import { canReadMarketingSpend } from "@/lib/ads/authorization.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -40,6 +45,11 @@ export type DailyMetricInput = {
   investimento?: number;
 };
 export type MarketingQuery = {
+  analysis?: boolean;
+  history?: "all";
+  observed?: "yes";
+  sort?: CampaignSort;
+
   imobiliaria?: MarketingAgencyId | null;
   since?: string;
   until?: string;
@@ -63,6 +73,8 @@ export type MarketingPeriodSummary = {
   has_data: boolean;
 };
 export type CampaignPage = {
+  analytics?: MarketingAnalytics;
+  order?: CampaignSort;
   summary?: { current: MarketingPeriodSummary; previous: MarketingPeriodSummary };
   items: MarketingCampaign[];
   total: number;
@@ -70,9 +82,13 @@ export type CampaignPage = {
   page: number;
   pageSize: number;
 };
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const date = z.iso.date();
 const querySchema = z
   .object({
+    analysis: z.boolean().optional(),
+    history: z.literal("all").optional(),
+    observed: z.literal("yes").optional(),
+    sort: z.enum(["name", "leads", "updated", "spend", "clicks"]).optional(),
     imobiliaria: z.enum(["cordial", "morar"]).nullish(),
     since: date.optional(),
     until: date.optional(),
@@ -89,7 +105,15 @@ const querySchema = z
     currentSince: date.optional(),
     previousUntil: date.optional(),
   })
-  .strict();
+  .strict()
+  .refine((q) => {
+    if (q.history) return q.analysis === true;
+    if (q.previousUntil && (!q.since || validateMarketingPeriod(q.since, q.previousUntil)))
+      return false;
+    const first = q.analysis ? (q.currentSince ?? q.since) : q.since;
+    if (!first || !q.until) return !q.analysis;
+    return !validateMarketingPeriod(first, q.until);
+  }, "Informe um período de até 367 dias ou escolha todo o histórico.");
 const inputSchema = z
   .object({
     imobiliaria: z.enum(["cordial", "morar"]),
@@ -140,6 +164,38 @@ async function agencyAccess(ctx: Ctx, agency: string) {
 
 async function readPage(ctx: Ctx, raw: MarketingQuery = {}): Promise<CampaignPage> {
   const access = await marketingAccess(ctx);
+  const allowed = await canReadMarketingSpend(ctx, access, raw.imobiliaria);
+  const page = (scope: MarketingQuery) => readSafePage(ctx, scope, allowed);
+  if (!raw.analysis) return page(raw);
+  if (access.isReviewer && raw.platform === "google")
+    throw new Error("Sem permissão para consultar Google Ads.");
+  return readDashboard(raw, page, googleCoverageReader(ctx.supabase, access.isReviewer));
+}
+export function googleCoverageReader(
+  client: unknown,
+  reviewer: boolean,
+): import("./campaign-page").GoogleCoverageReader {
+  return async (scope, range, financial) => {
+    if (reviewer) throw new Error("Sem permissão.");
+    const inventory = await readGoogleInventory(
+      {
+        agency: scope.imobiliaria,
+        accountId: scope.accountId,
+        search: scope.search,
+        status: scope.status || null,
+        ...range,
+        sort: "name_asc",
+      },
+      (query) => readGooglePage(client, googleOverviewQuerySchema.parse(query), financial),
+    );
+    return inventory.items.map((c) => googleCampaign(c, range, financial));
+  };
+}
+async function readSafePage(
+  ctx: Ctx,
+  raw: MarketingQuery,
+  allowed: boolean,
+): Promise<CampaignPage> {
   const q = querySchema.parse(raw);
   const { data, error } = await ctx.supabase.rpc("marketing_campaigns_safe", {
     p_imobiliaria: q.imobiliaria ?? undefined,
@@ -165,8 +221,15 @@ async function readPage(ctx: Ctx, raw: MarketingQuery = {}): Promise<CampaignPag
     financial_visible: boolean;
     summary?: CampaignPage["summary"];
   };
-  const financial =
-    result.financial_visible === true && (await canReadMarketingSpend(ctx, access, q.imobiliaria));
+  if (
+    !result ||
+    !Array.isArray(result.items) ||
+    !Number.isSafeInteger(result.total) ||
+    result.total < 0 ||
+    typeof result.financial_visible !== "boolean"
+  )
+    throw new Error("Leitura incompleta das campanhas.");
+  const financial = result.financial_visible === true && allowed;
   return {
     summary: result?.summary
       ? {

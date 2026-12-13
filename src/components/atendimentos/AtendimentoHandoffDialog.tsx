@@ -26,7 +26,6 @@ export function AtendimentoHandoffDialog({
 
   const message = atendimento ? buildHandoffMessage(atendimento, autorNome) : "";
 
-
   const copy = useCallback(async () => {
     try {
       await navigator.clipboard.writeText(message);
@@ -38,7 +37,7 @@ export function AtendimentoHandoffDialog({
       document.body.appendChild(area);
       area.select();
       try {
-        document.execCommand("copy");
+        if (!document.execCommand("copy")) throw new Error("Não foi possível copiar.");
       } catch {
         toast.error("Não foi possível copiar. Selecione o texto manualmente.");
         document.body.removeChild(area);
@@ -61,12 +60,10 @@ export function AtendimentoHandoffDialog({
         }
       }}
     >
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="attendance-workspace att-dialog sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Mensagem para o corretor</DialogTitle>
-          <DialogDescription>
-            Copie e envie para o corretor responsável.
-          </DialogDescription>
+          <DialogDescription>Copie e envie para o corretor responsável.</DialogDescription>
         </DialogHeader>
         <div className="max-h-80 space-y-3 overflow-auto rounded-lg border bg-muted/30 p-4 text-sm leading-relaxed whitespace-pre-wrap text-foreground">
           {message}
@@ -80,7 +77,6 @@ export function AtendimentoHandoffDialog({
             {copied ? "Copiado" : "Copiar mensagem"}
           </Button>
         </DialogFooter>
-
       </DialogContent>
     </Dialog>
   );

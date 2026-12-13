@@ -104,7 +104,7 @@ describe("Marketing navigation context", () => {
 });
 describe("Custom calendar ranges", () => {
   it("keeps the selected calendar cut explicit around account midnight", () => {
-    const query = marketingSearchSchema.parse({ competence: "2026-10" });
+    const query = marketingSearchSchema.parse({ competence: "2026-10", comparison: "month" });
     const instant = new Date("2026-10-29T03:30:00Z");
     const selectedRange = marketingQueryRanges(query, instant);
     expect(selectedRange.current.until).toBe("2026-10-29");

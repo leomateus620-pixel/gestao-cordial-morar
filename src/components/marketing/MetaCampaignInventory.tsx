@@ -60,7 +60,9 @@ function result(row: EntityInsightRow | undefined, kind: "leads" | "conversation
 export function MetaCampaignInventory({
   campaign,
   range,
+  showFinancial = false,
 }: {
+  showFinancial?: boolean;
   campaign: MarketingCampaign;
   range: { since: string; until: string };
 }) {
@@ -96,16 +98,24 @@ export function MetaCampaignInventory({
     range.since <= range.until &&
     Date.parse(range.until) - Date.parse(range.since) <= 93 * 86400000;
   const analytics = useQuery({
-    queryKey: [...queryKey, "performance", range.since, range.until],
+    queryKey: [...queryKey, "performance", range.since, range.until, showFinancial],
+    meta: { marketingSpend: showFinancial },
     enabled: Boolean(inventory.data) && validRange,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const load = async (level: "ad" | "adset") => {
-        let snapshot = await read({ data: { ...scope, level, page: 1, pageSize: 100 } });
+        const snapshot = await read({
+          signal,
+          data: { ...scope, omitSpend: !showFinancial, level, page: 1, pageSize: 100 },
+        });
         const rows = [...snapshot.rows];
         for (let page = 2; rows.length < snapshot.total && page <= 100; page++) {
-          const next = await read({ data: { ...scope, level, page, pageSize: 100 } });
+          const next = await read({
+            signal,
+            data: { ...scope, omitSpend: !showFinancial, level, page, pageSize: 100 },
+          });
           if (
             next.snapshotJobId !== snapshot.snapshotJobId ||
+            next.financialVisible !== snapshot.financialVisible ||
             next.total !== snapshot.total ||
             !next.rows.length
           )
@@ -120,6 +130,8 @@ export function MetaCampaignInventory({
         return { ...snapshot, rows };
       };
       const [ad, adset] = await Promise.all([load("ad"), load("adset")]);
+      if (ad.financialVisible !== adset.financialVisible)
+        throw new Error("A permissão mudou durante a consulta.");
       return { ad, adset };
     },
     refetchInterval: (query) =>
@@ -144,7 +156,7 @@ export function MetaCampaignInventory({
   const canPause =
     permissions.can("set_delivery", campaign.imobiliaria) && inventory.data?.hasWriteScope;
   const refresh = () => void qc.invalidateQueries({ queryKey });
-  const collect = useMutation({
+  const { mutate: collect, isPending: collecting } = useMutation({
     mutationFn: async (levels: Array<"ad" | "adset">) => {
       const states = await Promise.allSettled(
         levels.map((level) => enqueue({ data: { ...scope, level } })),
@@ -170,16 +182,8 @@ export function MetaCampaignInventory({
     });
     if (!levels.length || attempted.current.has(key)) return;
     attempted.current.add(key);
-    collect.mutate(levels);
-  }, [
-    analytics.data,
-    canCollect,
-    campaign.id,
-    range.since,
-    range.until,
-    validRange,
-    collect.mutate,
-  ]);
+    collect(levels);
+  }, [analytics.data, canCollect, campaign.id, range.since, range.until, validRange, collect]);
   const control = useMutation({
     mutationFn: ({ ad, reconcile }: { ad: AdRow; reconcile: boolean }) =>
       pause({
@@ -206,7 +210,7 @@ export function MetaCampaignInventory({
   const rows = new Map(analytics.data?.ad.rows.map((row) => [row.entityId, row]));
   const setRows = new Map(analytics.data?.adset.rows.map((row) => [row.entityId, row]));
   const currency = analytics.data?.ad.currency ?? analytics.data?.adset.currency;
-  const financial = analytics.data?.ad.financialVisible === true;
+  const financial = showFinancial && analytics.data?.ad.financialVisible === true;
   const ads = (inventory.data?.ads ?? []).filter((ad) => !adset || ad.adsetId === adset);
   const score = (ad: AdRow) => {
     const row = rows.get(ad.id);
@@ -236,7 +240,14 @@ export function MetaCampaignInventory({
           : "Consulta concluída sem entrega"
         : "Aguardando coleta do período";
   if (session?.perfil === "meta_reviewer")
-    return <CampaignHierarchyInsights campaignId={campaign.id} range={range} />;
+    return (
+      <CampaignHierarchyInsights
+        key={String(showFinancial)}
+        showFinancial={showFinancial}
+        campaignId={campaign.id}
+        range={range}
+      />
+    );
   return (
     <section
       className="space-y-4 rounded-2xl border bg-card p-4 sm:p-5"
@@ -254,10 +265,10 @@ export function MetaCampaignInventory({
             size="sm"
             variant="outline"
             disabled={
-              collect.isPending ||
+              collecting ||
               Boolean(job && ["queued", "submitting", "polling", "collecting"].includes(job.status))
             }
-            onClick={() => collect.mutate(["ad", "adset"])}
+            onClick={() => collect(["ad", "adset"])}
           >
             <RefreshCw size={15} /> Solicitar coleta
           </Button>
@@ -498,7 +509,14 @@ export function MetaCampaignInventory({
       <Button variant="ghost" onClick={() => setReports(!reports)} aria-expanded={reports}>
         Relatórios por nível
       </Button>
-      {reports && <CampaignHierarchyInsights campaignId={campaign.id} range={range} />}
+      {reports && (
+        <CampaignHierarchyInsights
+          key={String(showFinancial)}
+          showFinancial={showFinancial}
+          campaignId={campaign.id}
+          range={range}
+        />
+      )}
       <AlertDialog
         open={Boolean(target)}
         onOpenChange={(open) => {

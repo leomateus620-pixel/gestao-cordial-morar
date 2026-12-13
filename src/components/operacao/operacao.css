@@ -1,0 +1,286 @@
+/* Scope the mineral palette to the operational routes and their portalled surfaces. */
+.op-shell,
+.attendance-workspace,
+.marketing-workspace,
+.op-surface {
+  --op-bg: #f1f5f5;
+  --op-ink: #152f36;
+  --op-muted: #49616a;
+  --op-action: #105d69;
+  --op-border: #d6e1e2;
+  --op-hover: #e4efef;
+  --op-card: #fff;
+  --op-shadow: 0 2px 4px rgb(21 47 54 / 4%);
+  --foreground: var(--op-ink);
+  --muted-foreground: var(--op-muted);
+  --primary: var(--op-action);
+  --primary-foreground: white;
+  --background: var(--op-bg);
+  --border: var(--op-border);
+  --muted: #e8efef;
+  --input: #c6d4d6;
+  --ring: var(--op-action);
+  --card: var(--op-card);
+  --card-foreground: var(--op-ink);
+  --popover: var(--op-card);
+  --popover-foreground: var(--op-ink);
+  --accent: var(--op-hover);
+  --accent-foreground: var(--op-ink);
+  color: var(--op-ink);
+}
+.dark :is(.op-shell, .attendance-workspace, .marketing-workspace, .op-surface) {
+  --op-bg: #112126;
+  --op-ink: #ebf5f6;
+  --op-muted: #b6cbcf;
+  --op-action: #92dce2;
+  --op-border: #3a5256;
+  --op-hover: #294349;
+  --op-card: #192f34;
+  --primary-foreground: #102327;
+  --muted: #293e44;
+  --input: #445e62;
+}
+.op-shell {
+  background: var(--op-bg);
+}
+.op-shell .app-shell-content {
+  container: op-shell / inline-size;
+}
+.op-shell .app-shell-content > header {
+  background: var(--op-bg);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.op-shell .app-shell-content > header :is(.glass-panel, .glass-panel-strong) {
+  background: var(--op-card);
+  border-color: var(--op-border);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.op-shell .op-desktop-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--op-border);
+  border-radius: 16px;
+  background: var(--op-card);
+}
+.op-shell .op-desktop-bar > :nth-child(2) {
+  flex: 1 1 9rem;
+  min-width: 9rem;
+  max-width: 27rem;
+}
+.op-shell .op-desktop-bar > :last-child {
+  flex: none;
+  min-width: max-content;
+}
+.op-shell .op-desktop-bar > :first-child {
+  max-width: 9rem;
+}
+.op-shell .op-agencies {
+  background: var(--op-bg) !important;
+  min-width: max-content;
+  flex: none;
+  width: max-content;
+  max-width: none;
+}
+.op-shell .op-agencies button {
+  flex: none;
+  min-width: max-content;
+  min-height: 40px;
+  text-overflow: clip;
+  font-size: 13px;
+  color: var(--op-muted);
+}
+.op-shell .op-agencies button[aria-pressed="true"] {
+  box-shadow: var(--op-shadow);
+  background: #105d69 !important;
+}
+.op-shell .op-agencies button[data-brand="cordial"][aria-pressed="true"] {
+  background: #176a91 !important;
+}
+.op-shell .op-agencies button[data-brand="morar"][aria-pressed="true"] {
+  background: #aa4a0b !important;
+}
+.op-shell .op-desktop-bar [aria-label="Abrir Cordial Bot"] {
+  min-width: 42px;
+  min-height: 42px;
+  justify-content: center;
+}
+.op-shell .op-desktop-bar :is(.glass-panel:has(input), div:has(> input)) {
+  background: var(--op-bg);
+  border: 1px solid transparent;
+}
+.op-shell .op-desktop-bar input::placeholder {
+  color: var(--op-muted);
+}
+@container op-shell (max-width: 1080px) {
+  .op-shell .op-desktop-bar > :first-child {
+    display: none;
+  }
+  .op-shell .op-desktop-bar kbd {
+    display: none;
+  }
+  .op-shell .op-desktop-bar [aria-label="Abrir Cordial Bot"] > :nth-child(2) {
+    display: none;
+  }
+}
+@container op-shell (max-width: 870px) {
+  .op-shell .op-desktop-bar {
+    gap: 6px;
+  }
+  .op-shell .op-desktop-bar > :nth-child(2):has(input) {
+    min-width: 0;
+    flex: 1 1 85px;
+  }
+  .op-shell .op-desktop-bar [aria-label="Plataforma de anúncios"] button {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 1023px) {
+  .op-shell {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .op-shell .app-shell-content {
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-y: auto;
+    scroll-padding-block: 12px;
+    overscroll-behavior-y: contain;
+  }
+  .op-shell .app-shell-content > main {
+    flex: 1 0 auto;
+    overflow-x: clip;
+    padding-bottom: 16px;
+  }
+  .op-shell .bottom-nav-glass {
+    position: relative;
+    flex: none;
+    left: auto;
+    translate: none;
+    transform: none;
+    width: 100%;
+    max-width: none;
+    padding-block: 4px calc(4px + env(safe-area-inset-bottom));
+    height: auto;
+    margin-inline: auto;
+    border: 0;
+    border-top: 1px solid var(--op-border);
+    border-radius: 0;
+    background: var(--op-card);
+    box-shadow: 0 -2px 10px rgb(21 47 54 / 3%);
+  }
+  .op-shell .bottom-nav-glass a {
+    min-height: 46px;
+    max-width: 130px;
+    color: var(--op-muted);
+  }
+  .op-shell .bottom-nav-glass a[aria-current] {
+    background: var(--op-hover);
+    color: var(--op-action);
+  }
+  .op-shell .bottom-nav-glass a span {
+    font-size: 10px;
+  }
+  .op-shell .bottom-nav-glass a span:empty,
+  html[data-op-keyboard] .op-shell .bottom-nav-glass {
+    display: none;
+  }
+  html[data-op-keyboard] .op-shell {
+    height: var(--op-visible, 100dvh);
+  }
+  .op-shell .app-shell-content > header:first-child {
+    flex: none;
+    position: relative;
+    gap: 8px;
+    padding: 12px 16px;
+  }
+  .op-shell .app-shell-content > header:first-child .op-agencies {
+    width: 100%;
+  }
+  .op-shell .app-shell-content > header:first-child .op-agencies button {
+    flex: 1;
+    min-height: 42px;
+    background-color: var(--op-card);
+  }
+  .op-shell .app-shell-content > header:first-child [aria-label="Plataforma de anúncios"] {
+    width: 100%;
+  }
+}
+.op-segments {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  position: relative;
+  isolation: isolate;
+  padding: 4px;
+  background: var(--op-hover);
+  border-radius: 14px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.op-segments > button {
+  position: relative;
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: nowrap;
+  min-height: 40px;
+  padding: 6px 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--op-muted);
+  transition: color 0.15s;
+}
+.op-segments > button:is([aria-selected="true"], [aria-current="page"], [aria-pressed="true"]) {
+  color: #fff;
+}
+.op-segments
+  > button:hover:not([aria-selected="true"], [aria-current="page"], [aria-pressed="true"]) {
+  color: var(--op-ink);
+  background: color-mix(in srgb, var(--op-card) 66%, transparent);
+}
+.op-indicator {
+  position: absolute;
+  background: var(--op-select, #105d69);
+  border-radius: 10px;
+  pointer-events: none;
+  transform-origin: left center;
+  box-shadow: 0 1px 3px #12394219;
+  transition: background-color 180ms;
+}
+:is(.op-shell .app-shell-content, .op-surface, .attendance-workspace, .marketing-workspace)
+  :is(a, button, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--op-action);
+  outline-offset: 2px;
+}
+:where(.op-skeleton) {
+  height: 1em;
+}
+.result-section .op-skeleton {
+  height: revert-layer;
+  min-height: 1em;
+}
+.op-skeleton {
+  display: inline-block;
+  min-width: 2ch;
+  background: var(--op-border);
+  border-radius: 5px;
+  vertical-align: middle;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.op-shell .app-shell-content, .op-surface, .attendance-workspace, .marketing-workspace) *,
+  .op-indicator {
+    scroll-behavior: auto !important;
+    transition: none !important;
+    animation: none !important;
+  }
+}

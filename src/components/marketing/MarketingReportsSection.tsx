@@ -30,7 +30,9 @@ export function MarketingReportsSection({
   imobiliaria,
   filters,
   toolbarTarget,
+  showFinancial = false,
 }: {
+  showFinancial?: boolean;
   imobiliaria: "cordial" | "morar" | "todas";
   filters: MarketingReportScope["filters"];
   toolbarTarget?: HTMLElement | null;
@@ -48,10 +50,13 @@ export function MarketingReportsSection({
     imobiliaria: imobiliaria === "todas" ? ("cordial" as const) : imobiliaria,
     type,
     filters,
+    omitSpend: !showFinancial,
   };
   const history = useQuery({
-    queryKey: ["marketing", "reports", session?.id, session?.perfil, imobiliaria],
-    queryFn: () => list({ data: { imobiliaria: scope.imobiliaria } }),
+    queryKey: ["marketing", "reports", session?.id, session?.perfil, imobiliaria, showFinancial],
+    meta: { marketingSpend: showFinancial },
+    queryFn: ({ signal }) =>
+      list({ signal, data: { imobiliaria: scope.imobiliaria, omitSpend: !showFinancial } }),
     enabled: allowed && imobiliaria !== "todas",
     staleTime: 30_000,
     refetchInterval: (query) =>
@@ -63,7 +68,8 @@ export function MarketingReportsSection({
   });
   const snapshot = useQuery({
     queryKey: ["marketing", "report-preview", session?.id, session?.perfil, scope],
-    queryFn: () => preview({ data: scope }),
+    meta: { marketingSpend: showFinancial },
+    queryFn: ({ signal }) => preview({ signal, data: scope }),
     enabled: allowed && imobiliaria !== "todas" && previewOpen,
     staleTime: 30_000,
   });
@@ -185,9 +191,14 @@ export function MarketingReportsSection({
                 </p>
                 <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
                   <PreviewValue
-                    label="Leads reportados"
+                    label={
+                      snapshot.data.rollup?.googleOnly ? "Conversões Google" : "Leads reportados"
+                    }
                     value={
-                      snapshot.data.kpis.hasData ? String(snapshot.data.kpis.leads) : "Indisponível"
+                      (snapshot.data.rollup?.googleOnly
+                        ? snapshot.data.rollup.conversions
+                        : snapshot.data.kpis.leads
+                      )?.toLocaleString("pt-BR", { maximumFractionDigits: 2 }) ?? "Indisponível"
                     }
                   />
                   <PreviewValue

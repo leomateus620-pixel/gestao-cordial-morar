@@ -202,3 +202,16 @@ export function googleChartDate(value: string, grain: Bucket, long = false) {
     .replaceAll(".", "");
   return grain === "week" && long ? `Semana de ${formatted}` : formatted;
 }
+
+export function collectionTimestamp(value: string | null, timeZone: string | null): string {
+  if (!value || Number.isNaN(Date.parse(value))) return "Data da última coleta indisponível";
+  let zone = timeZone || "UTC";
+  let formatted: string;
+  try {
+    formatted = new Date(value).toLocaleString("pt-BR", { timeZone: zone });
+  } catch {
+    zone = "UTC";
+    formatted = new Date(value).toLocaleString("pt-BR", { timeZone: zone });
+  }
+  return `Última coleta: ${formatted} (${zone})`;
+}

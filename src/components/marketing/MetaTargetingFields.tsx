@@ -38,7 +38,7 @@ export function MetaTargetingFields({
   const selected = payload.placements ?? [options[0]];
   return (
     <div className="grid gap-3">
-      <StudioCard title="Localização no Brasil" icon={MapPin}>
+      <StudioCard field="regions" title="Localização no Brasil" icon={MapPin}>
         <div className="studio-field-grid">
           <StudioChoice
             label="Brasil inteiro"
@@ -143,7 +143,7 @@ export function MetaTargetingFields({
           </>
         )}
       </StudioCard>
-      <StudioCard title="Posicionamentos" icon={LayoutGrid}>
+      <StudioCard field="placements" title="Posicionamentos" icon={LayoutGrid}>
         {(["facebook", "instagram"] as const).map((platform) => {
           const placements = options.filter((key) => key.startsWith(platform));
           if (!placements.length) return null;

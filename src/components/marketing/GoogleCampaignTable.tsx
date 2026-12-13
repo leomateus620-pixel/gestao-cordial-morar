@@ -1,5 +1,5 @@
 import { useEffect, useState, type RefObject } from "react";
-import { Columns3, Pause, CirclePlay, ChevronLeft, ChevronRight, AlertCircle } from "lucide-react";
+import { ArrowUpRight, Columns3, ChevronLeft, ChevronRight } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type {
   GoogleMarketingOverview,
@@ -16,6 +16,8 @@ import {
   type CampaignColumn,
 } from "./google-campaign-columns";
 import "./google-campaigns.css";
+import { CampaignTile } from "./CampaignTile";
+import { googleTrendBuckets } from "./google-metrics";
 
 const sortOptions: Array<{ value: GoogleMarketingSort; label: string }> = [
   { value: "name_asc", label: "Nome A–Z" },
@@ -26,6 +28,7 @@ const sortOptions: Array<{ value: GoogleMarketingSort; label: string }> = [
 export function GoogleCampaignTable({
   data,
   onSelect,
+  onViewAll,
   onPage,
   onSort,
   canViewFinancialInsights = false,
@@ -34,6 +37,7 @@ export function GoogleCampaignTable({
 }: {
   data: GoogleMarketingOverview;
   onSelect: (id: string) => void;
+  onViewAll?: () => void;
   onPage: (page: number) => void;
   onSort: (sort: GoogleMarketingSort) => void;
   canViewFinancialInsights?: boolean;
@@ -69,7 +73,11 @@ export function GoogleCampaignTable({
   }, [preferenceKey]);
   const currentColumns = columnState.key === preferenceKey ? columnState.columns : null;
   const visibleColumns = currentColumns ?? (compact ? compactColumns : defaultColumns);
-  const columns = campaignColumns.filter((column) => visibleColumns.includes(column.key));
+  const allowedColumns = campaignColumns.filter(
+    (column) =>
+      canViewFinancialInsights || !["cpc", "cost", "costPerConversion"].includes(column.key),
+  );
+  const columns = allowedColumns.filter((column) => visibleColumns.includes(column.key));
   function updateColumns(next: CampaignColumn[] | null) {
     setColumnState({ key: preferenceKey, columns: next });
     if (preferenceKey) {
@@ -95,10 +103,10 @@ export function GoogleCampaignTable({
       : []),
   ];
   return (
-    <section className="gads-surface gads-campaigns" aria-labelledby="google-campaigns-title">
-      <header className="gads-campaign-header">
+    <section className="mkt-google-gallery" aria-labelledby="google-campaigns-title">
+      <header className="mkt-gallery-heading">
         <div className="gads-campaign-heading">
-          <h2 id="google-campaigns-title">Campanhas</h2>
+          <h2 id="google-campaigns-title">{onViewAll ? "Campanhas em destaque" : "Campanhas"}</h2>
           <span
             className="gads-campaign-count"
             aria-label={`${data.total} campanhas no escopo selecionado`}
@@ -106,180 +114,173 @@ export function GoogleCampaignTable({
             {data.total.toLocaleString("pt-BR")}
           </span>
         </div>
-        <div className="gads-campaign-actions">
-          <GoogleSelect
-            label="Ordenar campanhas"
-            value={data.sort}
-            onValueChange={(value) => onSort(value as GoogleMarketingSort)}
-            options={[
-              ...sortOptions,
-              ...(data.scope.agency && data.scope.accountId ? metricSorts : []),
-            ]}
-            className="gads-campaign-sort"
-          />
-          <Popover>
-            <PopoverTrigger asChild>
-              <button type="button" className="gads-control gads-columns-button">
-                <Columns3 size={15} aria-hidden="true" />
-                Colunas
-              </button>
-            </PopoverTrigger>
-            <PopoverContent
-              align="end"
-              sideOffset={8}
-              collisionPadding={12}
-              className="gads-popover gads-columns-panel"
-              aria-label="Personalizar colunas"
-            >
-              <fieldset>
-                <legend>Colunas da tabela</legend>
-                {campaignColumns.map((column) => (
-                  <label key={column.key} className="gads-column-option">
-                    <input
-                      type="checkbox"
-                      checked={visibleColumns.includes(column.key)}
-                      onChange={(event) =>
-                        updateColumns(
-                          toggleGoogleColumn(visibleColumns, column.key, event.target.checked),
-                        )
-                      }
-                    />
-                    <span>{column.label}</span>
-                  </label>
-                ))}
-              </fieldset>
-              <button
-                type="button"
-                className="gads-control gads-columns-reset"
-                onClick={() => updateColumns(null)}
+        {onViewAll ? (
+          <>
+            <p>{[...sortOptions, ...metricSorts].find((o) => o.value === data.sort)?.label}</p>
+            <button className="result-link" onClick={onViewAll}>
+              Ver todas <ArrowUpRight size={16} />
+            </button>
+          </>
+        ) : (
+          <div className="gads-campaign-actions">
+            <GoogleSelect
+              label="Ordenar campanhas"
+              value={data.sort}
+              onValueChange={(value) => onSort(value as GoogleMarketingSort)}
+              options={[
+                ...sortOptions,
+                ...(data.scope.agency && (data.scope.accountId || data.accounts.length === 1)
+                  ? metricSorts
+                  : []),
+              ]}
+              className="gads-campaign-sort"
+            />
+            <Popover>
+              <PopoverTrigger asChild>
+                <button type="button" className="gads-control gads-columns-button">
+                  <Columns3 size={15} aria-hidden="true" />
+                  Métricas
+                </button>
+              </PopoverTrigger>
+              <PopoverContent
+                align="end"
+                sideOffset={8}
+                collisionPadding={12}
+                className="gads-popover gads-columns-panel"
+                aria-label="Personalizar métricas"
               >
-                Restaurar padrão
-              </button>
-            </PopoverContent>
-          </Popover>
-        </div>
+                <fieldset>
+                  <legend>Detalhes de cada campanha</legend>
+                  {allowedColumns.map((column) => (
+                    <label key={column.key} className="gads-column-option">
+                      <input
+                        type="checkbox"
+                        checked={visibleColumns.includes(column.key)}
+                        onChange={(event) =>
+                          updateColumns(
+                            toggleGoogleColumn(visibleColumns, column.key, event.target.checked),
+                          )
+                        }
+                      />
+                      <span>{column.label}</span>
+                    </label>
+                  ))}
+                </fieldset>
+                <button
+                  type="button"
+                  className="gads-control gads-columns-reset"
+                  onClick={() => updateColumns(null)}
+                >
+                  Restaurar padrão
+                </button>
+              </PopoverContent>
+            </Popover>
+          </div>
+        )}
       </header>
       {data.items.length ? (
-        <div
-          className="gads-campaign-scroll"
-          role="region"
-          aria-label="Tabela de campanhas, com rolagem horizontal"
-          tabIndex={0}
-        >
-          <table className="gads-campaign-table">
-            <caption className="sr-only">
-              Campanhas Google Ads no escopo selecionado. Status da conta Google Ads. A ordenação
-              considera todas as campanhas autorizadas, antes da paginação.
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col" className="gads-campaign-name-cell">
-                  Campanha
-                </th>
-                {columns.map((column) => (
-                  <th
-                    scope="col"
-                    key={column.key}
-                    className={
-                      column.key === "status" || column.key === "type"
-                        ? "gads-campaign-text-cell"
-                        : "gads-campaign-number"
-                    }
-                    title={column.key === "status" ? "Status da conta Google Ads" : undefined}
-                  >
-                    {column.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {data.items.map((campaign) => (
-                <tr key={campaign.id}>
-                  <th scope="row" className="gads-campaign-name-cell">
-                    <button
-                      type="button"
-                      title={campaign.name}
-                      className="gads-campaign-name"
-                      ref={(element) => {
-                        if (element) campaignButtons.current.set(campaign.id, element);
-                        else campaignButtons.current.delete(campaign.id);
-                      }}
-                      onClick={() => onSelect(campaign.id)}
-                    >
-                      {campaign.name}
-                    </button>
-                    {campaign.coverage !== data.coverage && campaign.coverage !== "complete" && (
-                      <span
-                        className="gads-campaign-coverage"
-                        title={
-                          campaign.coverage === "unavailable"
-                            ? "Não há coleta comprovada para esta campanha no período selecionado. Valores ausentes não são zero."
-                            : "Os valores desta campanha representam apenas a coleta disponível no período."
-                        }
-                      >
-                        <AlertCircle size={12} aria-hidden="true" />
-                        {
-                          {
-                            partial: "Dados parciais",
-                            empty: "Sem entrega",
-                            pending: "Coleta na fila",
-                            error: "Falha na coleta",
-                            unavailable: "Sem coleta",
-                          }[campaign.coverage]
-                        }
-                      </span>
-                    )}
-                  </th>
-                  {columns.map((column) => (
-                    <td
-                      key={column.key}
-                      className={
-                        column.key === "status" || column.key === "type"
-                          ? "gads-campaign-text-cell"
-                          : "gads-campaign-number"
-                      }
-                    >
-                      {column.key === "status" ? (
-                        <span
-                          className="gads-status-badge"
-                          data-active={campaign.status === "Ativa"}
-                          title="Status da conta Google Ads"
-                        >
-                          {campaign.status === "Pausada" ? (
-                            <Pause size={12} aria-hidden="true" />
-                          ) : campaign.status === "Ativa" ? (
-                            <CirclePlay size={12} aria-hidden="true" />
-                          ) : null}
-                          {campaign.status || "Indisponível"}
-                          {campaign.deliveryStatus === "ELIGIBLE" && " · Qualificada"}
-                          {campaign.deliveryStatus === "LIMITED" && " · Limitada"}
-                          {campaign.deliveryStatus === "NOT_ELIGIBLE" && " · Sem entrega"}
-                        </span>
-                      ) : column.key === "type" ? (
-                        (campaign.channelType ?? (
-                          <span title="Tipo de campanha indisponível">—</span>
-                        ))
-                      ) : (
-                        googleMetricLabel(
-                          column.key,
-                          campaign.metrics,
-                          campaign.currency,
-                          campaign.coverage,
-                        )
-                      )}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="campaign-gallery">
+          {(onViewAll ? data.items.slice(0, 3) : data.items).map((campaign) => {
+            const coverage = {
+              partial: "Dados parciais",
+              empty: "Sem veiculação no período",
+              pending: "Na fila de coleta",
+              error: "Falha na coleta",
+              unavailable: "Sem coleta confirmada",
+              complete: campaign.status === "Pausada" ? "Histórico no período" : "Dados do período",
+            }[campaign.coverage];
+            const status = campaign.status || "Indisponível";
+            const metric = (key: Exclude<CampaignColumn, "status" | "type">) =>
+              googleMetricLabel(key, campaign.metrics, campaign.currency, campaign.coverage);
+            const conversion = Number(campaign.metrics.conversions) > 0;
+            const figures = [
+              conversion
+                ? { label: "Conversões", value: metric("conversions") }
+                : { label: "Cliques", value: metric("clicks") },
+            ];
+            if (canViewFinancialInsights)
+              figures.push(
+                conversion
+                  ? { label: "Por conversão", value: metric("costPerConversion") }
+                  : { label: "CPC", value: metric("cpc") },
+                { label: "Investimento", value: metric("cost") },
+              );
+            const series = googleTrendBuckets(
+              campaign.dailySeries,
+              data.scope.since,
+              data.scope.until,
+              (campaign.dailySeries?.length ?? 0) > 120
+                ? "month"
+                : (campaign.dailySeries?.length ?? 0) > 36
+                  ? "week"
+                  : "day",
+            );
+            const values =
+              series?.map((d) => {
+                const v = conversion ? d.metrics.conversions : d.metrics.clicks;
+                return v == null ? null : Number(v);
+              }) ?? [];
+            return (
+              <CampaignTile
+                key={campaign.id}
+                platform="google"
+                name={campaign.name}
+                agency={campaign.agency}
+                objective={
+                  campaign.channelType === "SEARCH"
+                    ? "Pesquisa"
+                    : campaign.channelType || "Google Ads"
+                }
+                kind={campaign.channelType === "SEARCH" ? "search" : "traffic"}
+                status={status}
+                figures={figures.filter((f) => f.value !== "—")}
+                series={values}
+                coverage={coverage}
+                buttonRef={(element) => {
+                  if (element) campaignButtons.current.set(campaign.id, element);
+                  else campaignButtons.current.delete(campaign.id);
+                }}
+                onOpen={() => onSelect(campaign.id)}
+                extra={
+                  columns.length > 0 && !onViewAll ? (
+                    <details>
+                      <summary>Outras métricas</summary>
+                      <dl>
+                        {columns.map(({ key, label }) => (
+                          <div key={key}>
+                            <dt title={key === "status" ? "Status da conta Google Ads" : undefined}>
+                              {label}
+                            </dt>
+                            <dd>
+                              {key === "status"
+                                ? status +
+                                  (campaign.deliveryStatus === "ELIGIBLE"
+                                    ? " · Qualificada"
+                                    : campaign.deliveryStatus === "LIMITED"
+                                      ? " · Limitada"
+                                      : campaign.deliveryStatus === "NOT_ELIGIBLE"
+                                        ? " · Sem entrega"
+                                        : "")
+                                : key === "type"
+                                  ? (campaign.channelType ?? "—")
+                                  : metric(key)}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </details>
+                  ) : undefined
+                }
+              />
+            );
+          })}
         </div>
       ) : (
         <div className="gads-campaign-empty">
           <p>Nenhuma campanha encontrada neste escopo.</p>
         </div>
       )}
-      {data.total > data.pageSize && (
+      {!onViewAll && data.total > data.pageSize && (
         <nav className="gads-campaign-pagination" aria-label="Paginação das campanhas Google">
           <span>
             Página {data.page} de {Math.ceil(data.total / data.pageSize)}

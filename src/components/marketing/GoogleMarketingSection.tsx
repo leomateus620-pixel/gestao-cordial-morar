@@ -9,18 +9,7 @@ import { GoogleMarketingView } from "./GoogleMarketingView";
 import { googleColumnPreferenceKey } from "./google-campaign-columns";
 import { GoogleMarketingSkeleton } from "./GoogleMarketingSkeleton";
 
-export function collectionTimestamp(value: string | null, timeZone: string | null): string {
-  if (!value || Number.isNaN(Date.parse(value))) return "Data da última coleta indisponível";
-  let zone = timeZone || "UTC";
-  let formatted: string;
-  try {
-    formatted = new Date(value).toLocaleString("pt-BR", { timeZone: zone });
-  } catch {
-    zone = "UTC";
-    formatted = new Date(value).toLocaleString("pt-BR", { timeZone: zone });
-  }
-  return `Última coleta: ${formatted} (${zone})`;
-}
+import { collectionTimestamp } from "./google-metrics";
 
 export function GoogleMarketingSection({
   agency,
@@ -46,7 +35,13 @@ export function GoogleMarketingSection({
     return (
       <GoogleMarketingSkeleton area={filters.area === "campaigns" ? "campaigns" : "overview"} />
     );
-  if (!query.data)
+  const scopeDenied =
+    query.isError &&
+    (query.isPlaceholderData ||
+      /escopo|acesso|permiss|unauthorized|forbidden|autentica|session|sessão|401|403|42501/i.test(
+        String(query.error),
+      ));
+  if (!query.data || scopeDenied)
     return (
       <section role="alert" className="rounded-xl border bg-card p-4">
         <h2 className="font-semibold">Não foi possível carregar o Google Ads</h2>
@@ -85,20 +80,42 @@ export function GoogleMarketingSection({
       )}
       {!sortAllowed && (
         <p role="status" className="mb-3 text-sm text-foreground/70">
-          Ordenação anterior indisponível neste escopo; a lista está ordenada por nome.
+          A ordenação anterior está indisponível neste recorte. A lista segue a ordem alfabética.
         </p>
       )}
       <GoogleMarketingView
         data={query.data}
+        onViewAll={
+          filters.area === "overview" ? () => onChange({ area: "campaigns", page: 1 }) : undefined
+        }
         isRefreshing={query.isFetching && !query.isError}
         area={filters.area === "campaigns" ? "campaigns" : "overview"}
         selectedId={filters.googleCampaignId}
         onSelect={(googleCampaignId) => onChange({ googleCampaignId })}
         onPage={(page) => onChange({ page, googleCampaignId: "" })}
-        onSort={(googleSort) => onChange({ googleSort, page: 1, googleCampaignId: "" })}
+        onSort={(googleSort) => {
+          const single =
+            agency !== "todas" && query.data.accounts.length === 1
+              ? query.data.accounts[0]
+              : undefined;
+          const byMetric = !["name_asc", "name_desc", "status_asc", "updated_desc"].includes(
+            googleSort,
+          );
+          onChange({
+            googleSort,
+            page: 1,
+            googleCampaignId: "",
+            ...(single && byMetric && !filters.accountId ? { accountId: single.id } : {}),
+          });
+        }}
         canViewFinancialInsights={canViewFinancialInsights}
         renderInventory={(id, currency) => (
-          <GoogleCreativeInventory id={id} range={range} currency={currency} />
+          <GoogleCreativeInventory
+            showFinancial={canViewFinancialInsights}
+            id={id}
+            range={query.data?.analytics?.current.range ?? range}
+            currency={currency}
+          />
         )}
         clearFilters={
           filters.search || filters.status ? () => onChange({ search: "", status: "" }) : undefined

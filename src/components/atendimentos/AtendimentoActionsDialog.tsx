@@ -1,3 +1,4 @@
+import { isAtendimentoOverdue } from "@/services/atendimentos";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Dialog,
@@ -52,7 +53,7 @@ const motivosComuns = [
 ];
 
 const inputClass =
-  "w-full rounded-xl border border-foreground/12 bg-white/72 px-3 py-2 text-sm text-foreground placeholder:text-foreground/40 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/15";
+  "min-h-11 min-w-0 w-full rounded-xl border border-input bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20";
 
 export function AtendimentoActionsDialog({
   kind,
@@ -69,15 +70,55 @@ export function AtendimentoActionsDialog({
   onSubmit: (payload: AtendimentoActionPayload) => Promise<void> | void;
   brokerOptions?: ScopedBrokerOption[];
 }) {
+  const busy = useRef(false);
+  const focus = useRef<HTMLElement[]>([]);
   if (!kind) return null;
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100%-2rem)] max-w-md rounded-3xl border-white/70 bg-background/96 shadow-2xl backdrop-blur-xl">
+    <Dialog
+      open={open}
+      onOpenChange={(value) => {
+        if (!busy.current) onOpenChange(value);
+      }}
+    >
+      <DialogContent
+        className="attendance-workspace att-dialog w-[calc(100%-2rem)] max-w-md shadow-xl"
+        onOpenAutoFocus={() => {
+          const origin = document.activeElement;
+          const record = document.getElementById("atendimento-open-" + atendimento.id);
+          const column = record?.closest(".att-stack, tbody, .att-expanded") ?? document;
+          const options = Array.from(
+            column.querySelectorAll<HTMLElement>('[id^="atendimento-open-"]'),
+          ).filter((e) => e.offsetWidth);
+          const index = record ? options.indexOf(record) : -1;
+          focus.current = [
+            ...(origin instanceof HTMLElement && origin !== document.body ? [origin] : []),
+            ...options.slice(Math.max(0, index)),
+            ...options.slice(0, Math.max(0, index)).reverse(),
+          ];
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          // The edited card can legitimately leave the overdue filter.
+          const next =
+            focus.current.find(
+              (el) => el.isConnected && el.offsetWidth && !el.matches(":disabled"),
+            ) ??
+            document.getElementById("atendimento-stage-title") ??
+            document.querySelector<HTMLElement>(".att-overdue") ??
+            document.getElementById("attendance-page-title");
+          next?.focus({ preventScroll: true });
+          if (next && !next.closest("[role=dialog]")) {
+            const box = next.getBoundingClientRect();
+            if (box.top < 0 || box.bottom > innerHeight - 64)
+              next.scrollIntoView({ block: "nearest" });
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle className="text-base font-semibold tracking-tight">
             {titleFor(kind)}
           </DialogTitle>
-          <DialogDescription className="text-xs text-foreground/60">
+          <DialogDescription className="text-sm text-muted-foreground">
             {descriptionFor(kind, atendimento.clienteNome)}
           </DialogDescription>
         </DialogHeader>
@@ -86,8 +127,13 @@ export function AtendimentoActionsDialog({
           atendimento={atendimento}
           brokerOptions={brokerOptions}
           onSubmit={async (payload) => {
-            await onSubmit(payload);
-            onOpenChange(false);
+            busy.current = true;
+            try {
+              await onSubmit(payload);
+              onOpenChange(false);
+            } finally {
+              busy.current = false;
+            }
           }}
           onCancel={() => onOpenChange(false)}
         />
@@ -118,7 +164,7 @@ function descriptionFor(kind: AtendimentoActionKind, nome: string) {
     case "criar-visita":
       return `Cria um compromisso na agenda vinculado a este atendimento.`;
     case "criar-retorno":
-      return `Programa o próximo contato. O status vai para Aguardando retorno.`;
+      return `${nome} · O atendimento ficará em Aguardando retorno.`;
     case "registrar-historico":
       return `A anotação fica no histórico do atendimento de ${nome}.`;
     case "motivo-perda":
@@ -146,8 +192,13 @@ export function AtendimentoActionForm({
   const [corretorId, setCorretorId] = useState(
     atendimento.corretorId && atendimento.corretorId !== "a_definir" ? atendimento.corretorId : "",
   );
-  const [data, setData] = useState(toDateInput(atendimento.proximoRetorno) || todayInput());
-  const [hora, setHora] = useState(toTimeInput(atendimento.proximoRetorno) || "09:00");
+  const renew = kind === "criar-retorno" && isAtendimentoOverdue(atendimento);
+  const [data, setData] = useState(
+    renew ? "" : toDateInput(atendimento.proximoRetorno) || todayInput(),
+  );
+  const [hora, setHora] = useState(
+    renew ? "09:00" : toTimeInput(atendimento.proximoRetorno) || "09:00",
+  );
   const [duracaoMin, setDuracaoMin] = useState("60");
   const [local, setLocal] = useState(atendimento.bairroInteresse ?? "");
   const [observacoes, setObservacoes] = useState("");
@@ -295,7 +346,17 @@ export function AtendimentoActionForm({
 
       {kind === "criar-retorno" && (
         <>
-          <div className="grid grid-cols-2 gap-2">
+          {renew && (
+            <p className="text-[13px] leading-5 text-muted-foreground">
+              O retorno venceu em{" "}
+              {new Date(atendimento.proximoRetorno!).toLocaleString("pt-BR", {
+                dateStyle: "short",
+                timeStyle: "short",
+              })}
+              . Escolha uma nova data.
+            </p>
+          )}
+          <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
             <Field label="Data do retorno">
               <input
                 type="date"
@@ -373,22 +434,24 @@ export function AtendimentoActionForm({
       )}
 
       {error && (
-        <p role="alert" className="rounded-xl bg-destructive/8 px-3 py-2 text-xs text-destructive">{error}</p>
+        <p role="alert" className="rounded-xl bg-destructive/8 px-3 py-2 text-xs text-destructive">
+          {error}
+        </p>
       )}
 
       <DialogFooter className="gap-2 pt-2 sm:gap-2">
         <button
           type="button"
           onClick={onCancel}
-          disabled={saving && kind === "criar-visita"}
-          className="rounded-2xl bg-white/60 px-4 py-2 text-xs font-semibold text-foreground/72 transition hover:bg-white/80"
+          disabled={saving}
+          className="min-h-11 rounded-xl border px-4 py-2 text-sm font-semibold text-foreground transition hover:bg-muted disabled:opacity-60"
         >
           Cancelar
         </button>
         <button
           type="submit"
           disabled={saving}
-          className="rounded-2xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-teal-700/25 transition hover:bg-teal-800 disabled:opacity-60"
+          className="min-h-11 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:opacity-60"
         >
           {saving ? "Salvando..." : submitLabel}
         </button>
@@ -399,10 +462,8 @@ export function AtendimentoActionForm({
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="block space-y-1">
-      <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-foreground/56">
-        {label}
-      </span>
+    <label className="block min-w-0 space-y-1">
+      <span className="text-sm font-semibold text-foreground">{label}</span>
       {children}
     </label>
   );

@@ -1,4 +1,6 @@
+import { fixtureDashboard, fixtureGoogle } from "../operacao/analytics-fixture";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Isolated UI transport fixtures accept server-function envelopes. */
+import { auditCampaigns } from "../operacao/campaigns";
 import type { MarketingCampaign } from "../../src/types/marketing";
 const secretariat = () =>
   ["secretaria", "meta_reviewer"].includes(new URLSearchParams(location.search).get("role") ?? "");
@@ -74,8 +76,16 @@ export const fixtureCampaigns: MarketingCampaign[] = Array.from(
         : null,
   }),
 );
+const audit = previewParams.get("scenario") === "audit";
+if (audit)
+  fixtureCampaigns.splice(
+    0,
+    fixtureCampaigns.length,
+    ...auditCampaigns(fixtureCampaigns, !secretariat()),
+  );
 /** Synthetic-only data for the isolated Google UI preview. */
 export async function getGoogleMarketingOverview({ data }: any) {
+  if (audit && data.analysis) return fixtureGoogle(fixtureCampaigns, data, !secretariat());
   const scenario = new URLSearchParams(location.search).get("googleScenario");
   if (["trend", "empty", "loading", "complete", "gaps"].includes(scenario ?? "")) {
     // These optional scenarios are isolated preview evidence, never provider observations.
@@ -328,17 +338,17 @@ export async function listCampaigns({ data }: any = {}) {
   return { campaigns: rows, total: rows.length, page: 0, pageSize: 25 };
 }
 export async function listAdConnections() {
-  const partial = new URLSearchParams(location.search).get("state") === "partial";
-  return ["meta", "google"].map((platform) =>
+  const partial = audit || new URLSearchParams(location.search).get("state") === "partial";
+  const result = ["meta", "google"].map((platform) =>
     platform === "meta" && partial
       ? {
           id: "30000000-0000-4000-8000-000000000001",
-          imobiliaria: "cordial",
+          imobiliaria: audit ? "morar" : "cordial",
           platform,
           configured: true,
           status: "connected",
-          accountLabel: "Conta sintética Cordial",
-          accountId: "123456789",
+          accountLabel: audit ? "Meta Ads · Morar" : "Conta sintética Cordial",
+          accountId: audit ? "123456788" : "123456789",
           pageId: "987654321",
           appId: "123123123",
           credentialMode: "system_user",
@@ -353,7 +363,10 @@ export async function listAdConnections() {
             app_webhook_configured: false,
             page_subscribed: false,
             expires_at: null,
-            scopes: ["ads_read"],
+            scopes:
+              previewParams.has("enabled") && !previewParams.has("scopeMissing")
+                ? ["ads_read", "ads_management"]
+                : ["ads_read"],
             checked_at: "2026-10-26T12:00:00Z",
             last_successful_sync: null,
             errors: [{ capability: "leads", code: "no_permission" }],
@@ -368,6 +381,15 @@ export async function listAdConnections() {
           lastError: null,
         },
   );
+  if (audit && previewParams.has("twoConnections"))
+    result.push({
+      ...result[0],
+      id: "30000000-0000-4000-8000-000000000002",
+      accountId: "222222222",
+      accountLabel: "Meta Ads · Segunda conta",
+      pageId: "900000000",
+    });
+  return result;
 }
 export async function importCampaignFromLink() {
   return {
@@ -401,6 +423,18 @@ export async function upsertDailyMetric() {
   return true;
 }
 export async function listCampaignPage({ data }: any = {}) {
+  if (audit && data?.analysis) {
+    if (previewParams.has("slow"))
+      await new Promise((resolve) =>
+        setTimeout(resolve, data.imobiliaria === "cordial" ? 950 : 120),
+      );
+    const campaigns = previewParams.has("partial")
+      ? fixtureCampaigns.map((c) =>
+          c.platform === "google" ? { ...c, collectionCoverage: "partial" as const } : c,
+        )
+      : fixtureCampaigns;
+    return fixtureDashboard(campaigns, data, !secretariat());
+  }
   if (new URLSearchParams(location.search).get("state") === "error")
     throw new Error("Falha sintética de transporte.");
   const selected =
@@ -419,7 +453,13 @@ export async function listCampaignPage({ data }: any = {}) {
       c.dailyMetrics.filter((d) => d.date >= since && d.date <= until),
     );
     return {
-      spend: secretariat() ? null : days.reduce((v, d) => v + (d.spend ?? 0), 0),
+      spend:
+        secretariat() ||
+        (audit &&
+          selected.some((c) => c.platform === "google") &&
+          selected.some((c) => c.platform === "meta"))
+          ? null
+          : days.reduce((v, d) => v + (d.spend ?? 0), 0),
       leads: days.reduce((v, d) => v + d.leads, 0),
       clicks: days.reduce((v, d) => v + d.clicks, 0),
       impressions: days.reduce((v, d) => v + (d.impressions ?? 0), 0),
@@ -602,7 +642,34 @@ export async function getMetaLeadDetail({ data }: any) {
 }
 
 // These handlers exist only in the isolated, visibly labelled synthetic harness.
-const draftFixtures: any[] = [];
+const draftFixtures: any[] = audit
+  ? (JSON.parse(sessionStorage.getItem("qa_drafts") ?? "null") ?? [
+      {
+        id: "40000000-0000-4000-8000-000000000003",
+        connection_id: "30000000-0000-4000-8000-000000000001",
+        imobiliaria: "morar",
+        account_id: "123456788",
+        page_id: "987654321",
+        revision: 1,
+        status: "rascunho",
+        created_at: "2026-12-10T12:00:00Z",
+        updated_at: "2026-12-12T19:42:00Z",
+        payload: {
+          name: "Visitas aos apartamentos do Centro",
+          pageId: "987654321",
+          country: "BR",
+          destination: "website",
+          budget: { kind: "daily", currency: "BRL" },
+          creative: { callToAction: "LEARN_MORE" },
+        },
+      },
+    ])
+  : [];
+function attempt(key: string) {
+  const count = Number(sessionStorage.getItem("qa_" + key) ?? 0) + 1;
+  sessionStorage.setItem("qa_" + key, String(count));
+  return count;
+}
 export async function listMetaAdDrafts({ data }: any = {}) {
   return draftFixtures.filter(
     (draft) => !data?.imobiliaria || draft.imobiliaria === data.imobiliaria,
@@ -610,27 +677,50 @@ export async function listMetaAdDrafts({ data }: any = {}) {
 }
 export async function saveMetaAdDraft({ data }: any) {
   const old = draftFixtures.find((draft) => draft.id === data.id);
+  if (audit) {
+    const count = attempt("saves");
+    await new Promise((r) => setTimeout(r, 140));
+    if (
+      (count === 1 && previewParams.has("failSave")) ||
+      (data.id && old?.revision !== data.expectedRevision)
+    )
+      throw new Error("Falha sintética de revisão");
+  }
+  const other = data.connectionId.endsWith("2");
   const saved = {
     ...old,
     ...data,
     id: old?.id ?? crypto.randomUUID(),
     connection_id: data.connectionId,
-    account_id: "123456789",
-    page_id: "987654321",
+    account_id: other ? "222222222" : audit ? "123456788" : "123456789",
+    page_id: other ? "900000000" : "987654321",
     revision: (old?.revision ?? 0) + 1,
     status: "rascunho",
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
-    payload: { ...data.payload, pageId: "987654321" },
+    payload: { ...data.payload, pageId: other ? "900000000" : "987654321" },
   };
   if (old) draftFixtures.splice(draftFixtures.indexOf(old), 1, saved);
   else draftFixtures.push(saved);
-  return saved;
+  if (audit) sessionStorage.setItem("qa_drafts", JSON.stringify(draftFixtures));
+  return structuredClone(saved);
 }
 export async function getMetaAdDraft({ data }: any) {
   return { ...draftFixtures.find((draft) => draft.id === data.id), commands: [], hierarchy: [] };
 }
-export async function submitMetaAdDraft() {
+export async function submitMetaAdDraft({ data }: any) {
+  if (audit && previewParams.has("enabled") && data.confirmation === "CREATE_PAUSED") {
+    attempt("submits");
+    const record = draftFixtures.find(
+      (d) => d.id === data.id && d.revision === data.expectedRevision,
+    );
+    if (!record || record.status !== "rascunho") throw new Error("Duplicação bloqueada");
+    await new Promise((r) => setTimeout(r, 200));
+    if (previewParams.has("uncertain")) throw new Error("Resposta perdida");
+    record.status = "pausado_na_meta";
+    sessionStorage.setItem("qa_drafts", JSON.stringify(draftFixtures));
+    return { state: "done" };
+  }
   throw new Error("Prévia sintética: nenhum comando real autorizado.");
 }
 export async function reconcileMetaAdCommand() {
@@ -646,16 +736,52 @@ export async function changeMetaAdBudget() {
   throw new Error("Prévia sintética sem orçamento real.");
 }
 export async function uploadMetaAdImage() {
+  if (audit && previewParams.has("enabled")) {
+    attempt("uploads");
+    return { hash: "syntheticimage003" };
+  }
   throw new Error("Prévia sintética sem upload externo.");
 }
-export async function listMetaAdCreationAssets() {
+export async function listMetaAdCreationAssets({ data }: any = {}) {
+  const other = data?.connectionId?.endsWith("2");
+  if (audit && !previewParams.has("enabled"))
+    throw new Error("A conta ou Página não está acessível. Revise a conexão em Integrações.");
   return {
-    accountId: "123456789",
-    accountName: "Conta sintética Cordial",
+    accountId: other ? "222222222" : audit ? "123456788" : "123456789",
+    accountName: other ? "Segunda conta" : audit ? "Meta Ads · Morar" : "Conta sintética Cordial",
     currency: "BRL",
     timezone: "America/Sao_Paulo",
-    page: { id: "987654321", name: "Página sintética Cordial" },
-    images: [{ hash: "syntheticimage001", name: "Imagem de teste identificada", url: "" }],
+    page: {
+      id: other ? "900000000" : "987654321",
+      name: audit ? "Morar Imóveis" : "Página sintética Cordial",
+    },
+    images: audit
+      ? other
+        ? []
+        : [
+            {
+              hash: "syntheticimage001",
+              name: "Jardins · apartamento",
+              url: "/src/assets/properties/apto-jardins.jpg",
+            },
+            {
+              hash: "syntheticimage002",
+              name: "Vila Nova · casa",
+              url: "/src/assets/properties/casa-vila-nova.jpg",
+            },
+            {
+              hash: "syntheticimage003",
+              name: "Cobertura",
+              url: "/src/assets/properties/cobertura-itaim.jpg",
+            },
+            {
+              hash: "syntheticimage004",
+              name: "Loft",
+              url: "/src/assets/properties/loft-vila-madalena.jpg",
+            },
+            { hash: "syntheticimage005", name: "Sem miniatura", url: null },
+          ]
+      : [{ hash: "syntheticimage001", name: "Imagem de teste identificada", url: "" }],
     forms: [{ id: "50001", name: "Formulário sintético" }],
     instagram: { id: "70001", username: "exemplo" },
     whatsappAvailable: true,
@@ -785,7 +911,12 @@ export async function getMarketingActionPermissions() {
     ["manage_connection", admin],
     ["manage_manual", role !== "meta_reviewer"],
     ["financial_report", admin || role === "bianca"],
-    ...operations.map((action) => [action, admin || role === "bianca"]),
+    ...operations.map((action) => [
+      action,
+      action === "send_paused" && previewParams.has("draftOnly")
+        ? false
+        : admin || role === "bianca",
+    ]),
   ]);
   return { cordial: { ...permissions }, morar: { ...permissions } };
 }
@@ -861,23 +992,29 @@ export async function requestCordialCampaignPeriod() {
   return 0;
 }
 
-const googleDraftRecords: any[] = [];
+const googleDraftRecords: any[] = audit
+  ? JSON.parse(sessionStorage.getItem("qa_google") ?? "[]")
+  : [];
 export async function listGoogleCreationAccounts() {
   return [
     {
       connectionId: "60000000-0000-4000-8000-000000000001",
       agency: "cordial",
       accountId: "1234567890",
-      label: "Cordial · Conta de demonstração",
-      connected: true,
+      label: "Conta de demonstração",
+      connected: !previewParams.has("offline"),
     },
   ];
 }
 export async function listGoogleDrafts() {
-  return googleDraftRecords;
+  return structuredClone(googleDraftRecords);
 }
 export async function saveGoogleDraft({ data }: any) {
   const prior = googleDraftRecords.find((item) => item.id === data.id);
+  if (audit) {
+    attempt("googleSaves");
+    await new Promise((r) => setTimeout(r, 110));
+  }
   const record = {
     id: prior?.id ?? crypto.randomUUID(),
     revision: (prior?.revision ?? 0) + 1,
@@ -885,19 +1022,33 @@ export async function saveGoogleDraft({ data }: any) {
     connection_id: data.connectionId,
     imobiliaria: data.agency,
     payload: data.draft,
+    updated_at: new Date().toISOString(),
     command: null,
   };
   if (prior) googleDraftRecords.splice(googleDraftRecords.indexOf(prior), 1, record);
   else googleDraftRecords.unshift(record);
-  return record;
+  if (audit) sessionStorage.setItem("qa_google", JSON.stringify(googleDraftRecords));
+  return structuredClone(record);
 }
 export async function googleCampaignRegions() {
   return [{ id: "21129", name: "Rio Grande do Sul, Brasil" }];
 }
 export async function googleDraftImages() {
   return [
-    { id: "70001", label: "Fachada horizontal", width: 1200, height: 628, url: null },
-    { id: "70002", label: "Fachada quadrada", width: 800, height: 800, url: null },
+    {
+      id: "70001",
+      label: "Fachada horizontal",
+      width: 1200,
+      height: 628,
+      url: audit ? "/cordial-site/og-default.jpg" : null,
+    },
+    {
+      id: "70002",
+      label: "Fachada quadrada",
+      width: 800,
+      height: 800,
+      url: audit ? "/src/assets/properties/edificio-harmonia.jpg" : null,
+    },
   ];
 }
 export async function googleDraftImageUrls() {
@@ -919,13 +1070,19 @@ export async function validateGoogleDraft({ data }: any) {
 export async function createPausedGoogleCampaign({ data }: any) {
   const record = googleDraftRecords.find((item) => item.id === data.id);
   if (!record) throw new Error("Rascunho sintético ausente.");
-  const campaignId = fixtureCampaigns[2].id;
+  const campaignId = fixtureCampaigns.find((c) => c.platform === "google")!.id;
+  if (audit) {
+    attempt("googleSubmits");
+    await new Promise((r) => setTimeout(r, 180));
+    if (previewParams.has("uncertain")) throw new Error("Resposta perdida");
+  }
   record.command = {
     id: crypto.randomUUID(),
     state: "linked",
     local_campaign_id: campaignId,
     external_campaign_id: "90003",
   };
+  if (audit) sessionStorage.setItem("qa_google", JSON.stringify(googleDraftRecords));
   return { state: "linked", campaignId };
 }
 export async function reconcileGoogleCampaign({ data }: any) {

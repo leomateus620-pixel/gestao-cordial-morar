@@ -250,22 +250,42 @@ export async function renderMarketingReport(
     color.muted,
     BODY,
   );
+  const google = snapshot.rollup?.googleOnly;
+  const hasGoogle = snapshot.rows.some((r) => r.platform === "google");
+  const origin = snapshot.rollup?.leadSource === "manual" ? "MANUAIS" : "META";
+  const label = google ? "CONVERSÕES GOOGLE" : "LEADS " + origin;
+  const result = google
+    ? decimal(snapshot.rollup?.conversions)
+    : snapshot.kpis.hasData
+      ? integer(snapshot.kpis.leads)
+      : "n/d";
+  const trend = snapshot.trend.map((day) => ({
+    ...day,
+    value: google ? (day.conversions ?? null) : day.leads,
+  }));
   const kpis = snapshot.financialVisible
     ? [
         {
           label: "INVESTIMENTO",
           value: money(snapshot.kpis.spend, snapshot.kpis.currency),
-          note: "Total no período",
+          note:
+            snapshot.rollup?.state === "partial"
+              ? "Subtotal parcial"
+              : snapshot.kpis.spend == null
+                ? "Sem total conciliado"
+                : "Total no período",
         },
         {
-          label: "LEADS META",
-          value: snapshot.kpis.hasData ? integer(snapshot.kpis.leads) : "n/d",
+          label,
+          value: result,
           note: "Reportados pela plataforma",
         },
         {
-          label: "CUSTO POR LEAD",
-          value: money(snapshot.kpis.cpl, snapshot.kpis.currency),
-          note: "Investimento / leads Meta",
+          label: google ? "CUSTO POR CONVERSÃO" : "CUSTO POR LEAD",
+          value: google
+            ? money(snapshot.rollup?.costPerConversion ?? null, snapshot.kpis.currency)
+            : money(snapshot.kpis.cpl, snapshot.rollup?.leadCurrency ?? snapshot.kpis.currency),
+          note: google ? "Somente Google Ads" : "Gasto da origem / leads",
         },
         { label: "CTR", value: percent(snapshot.kpis.ctr), note: "Todos os cliques / impressões" },
       ]
@@ -281,8 +301,8 @@ export async function renderMarketingReport(
           note: "Inclui cliques sem saída",
         },
         {
-          label: "LEADS META",
-          value: snapshot.kpis.hasData ? integer(snapshot.kpis.leads) : "n/d",
+          label,
+          value: result,
           note: "Reportados pela plataforma",
         },
         { label: "CTR", value: percent(snapshot.kpis.ctr), note: "Todos os cliques / impressões" },
@@ -302,9 +322,13 @@ export async function renderMarketingReport(
     section(first, "Da plataforma ao atendimento", 370);
     const metrics = [
       {
-        title: "Leads reportados na Meta",
+        title: google
+          ? "Conversões atribuídas no Google"
+          : origin === "META"
+            ? "Leads reportados na Meta"
+            : "Leads manuais",
         count: snapshot.kpis.hasData ? snapshot.kpis.leads : null,
-        note: "Métrica publicitária; atribuição da plataforma",
+        note: "Métrica publicitária da origem",
       },
       {
         title: "Submissões recebidas",
@@ -322,7 +346,15 @@ export async function renderMarketingReport(
       rect(first, MARGIN, top, BODY, 44, index % 2 ? color.white : color.faint);
       text(first, metric.title, MARGIN + 12, top + 7, 10, true);
       text(first, metric.note, MARGIN + 12, top + 24, 8, false, color.muted);
-      right(first, integer(metric.count), WIDTH - MARGIN - 12, top + 7, 22, true, color.brand);
+      right(
+        first,
+        index === 0 ? result : integer(metric.count),
+        WIDTH - MARGIN - 12,
+        top + 7,
+        22,
+        true,
+        color.brand,
+      );
     });
     text(
       first,
@@ -359,7 +391,12 @@ export async function renderMarketingReport(
       BODY,
     );
   } else {
-    section(first, "Evolução dos resultados", 370, "Leads reportados por dia");
+    section(
+      first,
+      "Evolução dos resultados",
+      370,
+      google ? "Conversões Google por dia" : "Leads reportados por dia",
+    );
     const plotX = MARGIN + 28,
       plotTop = 406,
       plotWidth = BODY - 38,
@@ -369,10 +406,8 @@ export async function renderMarketingReport(
       end = Date.parse(`${snapshot.scope.filters.until}T00:00:00Z`);
     const days = Math.round((end - start) / 86400000) + 1,
       step = plotWidth / Math.max(days, 1);
-    const byDay = new Map(
-      snapshot.trend.filter((d) => d.leads !== null).map((d) => [d.date, d.leads]),
-    );
-    const maxValue = Math.max(1, ...snapshot.trend.map((d) => d.leads ?? 0));
+    const byDay = new Map(trend.filter((d) => d.value !== null).map((d) => [d.date, d.value]));
+    const maxValue = Math.max(1, ...trend.map((d) => d.value ?? 0));
     const magnitude = 10 ** Math.floor(Math.log10(maxValue));
     const topValue = Math.ceil(maxValue / magnitude / 4) * magnitude * 4;
     let missing = 0;
@@ -386,12 +421,12 @@ export async function renderMarketingReport(
     for (let index = 0; index <= 4; index++) {
       const y = baseline - (index * plotHeight) / 4;
       line(first, plotX, y, plotX + plotWidth, y, color.line, 0.4);
-      right(first, integer((topValue * index) / 4), plotX - 8, y - 4, 7.5, false, color.muted);
+      right(first, decimal((topValue * index) / 4), plotX - 8, y - 4, 7.5, false, color.muted);
     }
-    for (const point of snapshot.trend) {
-      if (point.leads === null) continue;
+    for (const point of trend) {
+      if (point.value === null) continue;
       const index = Math.round((Date.parse(`${point.date}T00:00:00Z`) - start) / 86400000);
-      const height = (point.leads / topValue) * plotHeight;
+      const height = (point.value / topValue) * plotHeight;
       rect(
         first,
         plotX + index * step + step * 0.2,
@@ -436,11 +471,15 @@ export async function renderMarketingReport(
     first,
     `${plural[0].toUpperCase()}${plural.slice(1)} em destaque`,
     612,
-    "Ranking por leads Meta",
+    google ? "Por conversões Google" : "Por leads da origem",
   );
-  const topRows = [...snapshot.rows]
-    .filter((row) => row.leads !== null)
-    .sort((a, b) => (b.leads ?? 0) - (a.leads ?? 0))
+  const topRows = snapshot.rows
+    .filter(
+      (r) => !snapshot.rollup || r.platform === (google ? "google" : snapshot.rollup.leadSource),
+    )
+    .map((r) => ({ ...r, value: google ? r.conversions : r.leads }))
+    .filter((row) => row.value != null)
+    .sort((a, b) => (b.value ?? 0) - (a.value ?? 0) || a.id.localeCompare(b.id))
     .slice(0, 3);
   if (!topRows.length)
     text(
@@ -458,7 +497,15 @@ export async function renderMarketingReport(
     text(first, String(index + 1).padStart(2, "0"), MARGIN, top, 9, true, color.copper);
     const label = words(row.name, regular, 9, 340)[0];
     text(first, label, MARGIN + 26, top, 9);
-    right(first, `${integer(row.leads)} leads`, WIDTH - MARGIN, top, 10, true, color.brand);
+    right(
+      first,
+      `${decimal(row.value)} ${google ? "conversões" : "leads"}`,
+      WIDTH - MARGIN,
+      top,
+      10,
+      true,
+      color.brand,
+    );
   });
   const issues =
     (snapshot.coverage.partial ?? 0) +
@@ -520,11 +567,14 @@ export async function renderMarketingReport(
       color.white,
     );
     for (const [label, x] of [
-      ["LEADS", 286],
+      [hasGoogle ? "RESULT." : "LEADS", 286],
       ["CLIQUES", 340],
       ["IMPRESSÕES", 408],
       [snapshot.financialVisible ? "INVESTIMENTO" : "CTR", 481],
-      [snapshot.financialVisible ? "CPL" : "ALCANCE", WIDTH - MARGIN - 8],
+      [
+        snapshot.financialVisible ? (hasGoogle ? "CUSTO/RES." : "CPL") : "ALCANCE",
+        WIDTH - MARGIN - 8,
+      ],
     ] as const)
       right(tablePage, label, x, 175, 6.8, true, color.white);
     tableTop = 193;
@@ -549,6 +599,10 @@ export async function renderMarketingReport(
       203,
     );
     const accountLines = row.accountId ? words(`Conta ${row.accountId}`, regular, 7, 203) : [];
+    if (hasGoogle)
+      metaLines.push(
+        row.platform === "google" ? "Resultado em conversões Google" : "Resultado em leads",
+      );
     const rowHeight = Math.max(
       45,
       12 + nameLines.length * 12.2 + metaLines.length * 10 + accountLines.length * 9,
@@ -568,12 +622,25 @@ export async function renderMarketingReport(
       text(tablePage!, value, MARGIN + 8, localTop, 7, false, color.muted);
       localTop += 9;
     });
-    right(tablePage!, integer(row.leads), 286, tableTop + 11, 9.3, true);
+    right(
+      tablePage!,
+      row.platform === "google" ? decimal(row.conversions) : integer(row.leads),
+      286,
+      tableTop + 11,
+      9.3,
+      true,
+    );
     right(tablePage!, integer(row.clicks), 340, tableTop + 11, 9.3);
     right(tablePage!, integer(row.impressions), 408, tableTop + 11, 9.3);
     if (snapshot.financialVisible) {
       right(tablePage!, money(row.spend, row.currency), 481, tableTop + 11, 8.4);
-      right(tablePage!, money(row.cpl, row.currency), WIDTH - MARGIN - 8, tableTop + 11, 8.4);
+      right(
+        tablePage!,
+        money(row.platform === "google" ? (row.costPerConversion ?? null) : row.cpl, row.currency),
+        WIDTH - MARGIN - 8,
+        tableTop + 11,
+        8.4,
+      );
       right(tablePage!, `CTR ${percent(row.ctr)}`, 408, tableTop + 27, 6.8, false, color.muted);
     } else {
       right(tablePage!, percent(row.ctr), 481, tableTop + 11, 9.3);

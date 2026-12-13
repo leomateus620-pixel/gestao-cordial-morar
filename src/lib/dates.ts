@@ -3,17 +3,32 @@
  * `new Date("AAAA-MM-DD")` vira 00:00 UTC = dia anterior em Brasília.
  */
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
-const MONTHS_SHORT = ["jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."];
+const MONTHS_SHORT = [
+  "jan.",
+  "fev.",
+  "mar.",
+  "abr.",
+  "mai.",
+  "jun.",
+  "jul.",
+  "ago.",
+  "set.",
+  "out.",
+  "nov.",
+  "dez.",
+];
+
+const saoPauloKeyFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Sao_Paulo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
 
 /** AAAA-MM-DD do instante informado no fuso America/Sao_Paulo. */
 export function saoPauloKeyOf(value: Date): string {
   if (Number.isNaN(value.getTime())) return "";
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Sao_Paulo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(value);
+  return saoPauloKeyFormatter.format(value);
 }
 
 /** Data de hoje (AAAA-MM-DD) em America/Sao_Paulo. */
@@ -36,7 +51,10 @@ export function dateOnlyKey(value: string | null | undefined): string {
 }
 
 /** "01 de out." (short) ou "01/10/2026" (full). */
-export function formatDateOnlyBR(value: string | null | undefined, style: "short" | "full" = "short"): string {
+export function formatDateOnlyBR(
+  value: string | null | undefined,
+  style: "short" | "full" = "short",
+): string {
   const key = dateOnlyKey(value);
   const m = DATE_ONLY.exec(key);
   if (!m) return "—";

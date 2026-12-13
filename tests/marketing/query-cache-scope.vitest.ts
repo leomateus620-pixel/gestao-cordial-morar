@@ -11,7 +11,7 @@ describe("Marketing placeholder data scope", () => {
     const scope = { imobiliaria: "cordial" as const, platform: "meta" as const, accountId: "123" };
     expect(sameMarketingPlaceholderScope(scope, { ...scope, imobiliaria: "morar" })).toBe(false);
     expect(sameMarketingPlaceholderScope(scope, { ...scope, accountId: "456" })).toBe(false);
-    expect(sameMarketingPlaceholderScope(scope, { ...scope, since: "2026-10-01" })).toBe(true);
+    expect(sameMarketingPlaceholderScope(scope, { ...scope, since: "2026-10-01" })).toBe(false);
     expect(sameMarketingPlaceholderScope(undefined, scope)).toBe(false);
   });
 });

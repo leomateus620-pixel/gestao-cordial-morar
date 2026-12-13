@@ -6,7 +6,10 @@ import type {
   AtendimentoVisita,
   PipelineStage,
 } from "../../src/types/atendimento";
-import type { AttendanceHistoryEvent, AttendanceVisitSelection } from "../../src/lib/attendances/attendances.functions";
+import type {
+  AttendanceHistoryEvent,
+  AttendanceVisitSelection,
+} from "../../src/lib/attendances/attendances.functions";
 
 const params = new URLSearchParams(location.search);
 const brokerId = "20000000-0000-4000-8000-000000000001";
@@ -117,6 +120,42 @@ rows = rows.concat(
   })),
 );
 
+if (params.get("scenario") === "audit") {
+  const template = rows;
+  let index = 0;
+  rows = (["compra", "aluguel"] as const).flatMap((finalidade, branch) =>
+    stages.flatMap(([stage], s) =>
+      Array.from(
+        { length: (branch ? [73, 93, 7, 2, 2, 23, 5] : [151, 184, 17, 6, 10, 60, 8])[s] },
+        (_, i) => {
+          const record = template[index++ % template.length];
+          const overdue = i < (branch ? [0, 9, 3, 1, 0, 0, 0] : [8, 32, 11, 4, 0, 0, 0])[s];
+          return {
+            ...record,
+            id: "11000000-0000-4000-8000-" + String(index).padStart(12, "0"),
+            finalidade,
+            pipelineStage: stage,
+            clienteNome:
+              i === 6
+                ? "Maria Eduarda de Albuquerque e Vasconcelos Pereira da Silva"
+                : names[(i + 3 * s) % names.length],
+            status: stage === "perdido" ? ("perdido" as const) : ("em_atendimento" as const),
+            telefone: i === 5 ? "" : "1199000" + String(index).padStart(4, "0"),
+            email: "contato" + index + "@example.test",
+            clienteId: undefined,
+            proximoPasso: stage === "visita" ? ("agendar_visita" as const) : record.proximoPasso,
+            proximoRetorno:
+              overdue || i % 4 === 2
+                ? new Date(Date.now() + (overdue ? -1 - i : 1) * 86400000).toISOString()
+                : undefined,
+            visita: null,
+            motivoPerda: stage === "perdido" ? "Compra adiada" : undefined,
+          };
+        },
+      ),
+    ),
+  );
+}
 const visitScenario = params.get("scenario") === "visitas";
 const propertyScenario = params.get("scenario") === "imoveis";
 const visitKey = `qa:atendimento-visitas:${params.get("run") ?? "base"}`;
@@ -152,8 +191,7 @@ function checkWriteAccess() {
 }
 function visibleRows() {
   const role = params.get("role");
-  const scoped =
-    role === "corretor" ? rows.filter((item) => item.corretorId === brokerId) : rows;
+  const scoped = role === "corretor" ? rows.filter((item) => item.corretorId === brokerId) : rows;
   if (role === "atendimentos_viewer") {
     return scoped.map((item) => ({ ...item, visita: undefined }));
   }
@@ -200,10 +238,10 @@ export async function scheduleAttendanceVisit({
 }) {
   await new Promise((resolve) => setTimeout(resolve, 450));
   checkWriteAccess();
-  if (params.get("state") === "mutation-error") throw new Error("Falha sintética ao salvar a visita.");
+  if (params.get("state") === "mutation-error")
+    throw new Error("Falha sintética ao salvar a visita.");
   const row = rows.find((item) => item.id === data.id);
-  if (!row || row.atualizadoEm !== data.version)
-    throw new Error("O atendimento mudou.");
+  if (!row || row.atualizadoEm !== data.version) throw new Error("O atendimento mudou.");
   const selection = data.selection;
   const visit: AtendimentoVisita = row.visita ?? {
     id: selection.kind === "create" ? selection.requestId : selection.id,
@@ -219,6 +257,7 @@ export async function scheduleAttendanceVisit({
   row.proximoPasso = "agendar_visita";
   row.atualizadoEm = new Date().toISOString();
   if (visitScenario) sessionStorage.setItem(visitKey, JSON.stringify(rows));
+  auditEvent(row, "Compromisso sintético confirmado na Agenda");
   fixtureMetrics.mutations += 1;
   changed();
   return { visita: visit, updatedAt: row.atualizadoEm, created };
@@ -230,6 +269,43 @@ export async function listAttendanceBrokers() {
   ];
 }
 const extraHistory = new Map<string, AttendanceHistoryEvent[]>();
+// Opt in per browser context. Other fixtures keep their fresh-on-navigation contract.
+const auditStore =
+  params.get("scenario") === "audit" && params.has("persist")
+    ? "qa:auditoria:" + params.get("run")
+    : null;
+const savedAudit = auditStore && sessionStorage.getItem(auditStore);
+if (savedAudit) {
+  const saved = JSON.parse(savedAudit) as {
+    rows: Atendimento[];
+    history: [string, AttendanceHistoryEvent[]][];
+  };
+  rows = saved.rows;
+  for (const [id, history] of saved.history) extraHistory.set(id, history);
+}
+function auditEvent(row: Atendimento, description: string, eventType = "stage_change") {
+  if (!auditStore) return;
+  extraHistory.set(row.id, [
+    {
+      id: crypto.randomUUID(),
+      attendanceId: row.id,
+      clientId: null,
+      eventType,
+      actorId: brokerId,
+      actorName: "Equipe de teste",
+      description,
+      previousValue: null,
+      newValue: eventType === "next_action" ? (row.proximoRetorno ?? null) : row.pipelineStage,
+      metadata: {},
+      source: "preview",
+      createdAt: row.atualizadoEm,
+    },
+    ...(extraHistory.get(row.id) ?? []),
+  ]);
+  sessionStorage.setItem(auditStore, JSON.stringify({ rows, history: [...extraHistory] }));
+}
+let failMove = params.has("failMove");
+
 export async function listAttendanceHistory({ data }: { data: { attendanceId: string } }) {
   fixtureMetrics.histories += 1;
   changed();
@@ -269,6 +345,8 @@ export async function updateAttendance({
   if (!row) throw new Error("Atendimento não encontrado.");
   storeTestLinks(row, data.patch.imoveisVinculados);
   Object.assign(row, data.patch, { atualizadoEm: new Date().toISOString() });
+  if (data.patch.proximoRetorno)
+    auditEvent(row, "Próximo retorno atualizado no ambiente isolado", "next_action");
   persistPropertyFixture();
   fixtureMetrics.mutations += 1;
   changed();
@@ -279,7 +357,16 @@ export async function transitionAttendanceStage({
 }: {
   data: { id: string; to: PipelineStage };
 }) {
-  return updateAttendance({ data: { id: data.id, patch: { pipelineStage: data.to } } });
+  if (failMove) {
+    failMove = false;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    throw new Error("Falha sintética no servidor. Tente novamente.");
+  }
+  const result = await updateAttendance({
+    data: { id: data.id, patch: { pipelineStage: data.to } },
+  });
+  auditEvent(result, "Mudança de etapa confirmada no ambiente isolado");
+  return result;
 }
 export async function addAttendanceNote({
   data,
@@ -378,8 +465,17 @@ export async function listClientAttendanceHistoryReport() {
 // Browser transport for this isolated route. The SQL suite exercises the same operations with RLS.
 const testProperties = Array.from({ length: 9 }, (_, i) => ({
   id: `40000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
-  title: ["Casa Horizonte", "Casa Aurora", "Casa Jardim", "Casa Oliveira", "Casa Primavera",
-    "Casa Figueira", "Casa Safira", "Casa Cedro", "Casa Azul"][i],
+  title: [
+    "Casa Horizonte",
+    "Casa Aurora",
+    "Casa Jardim",
+    "Casa Oliveira",
+    "Casa Primavera",
+    "Casa Figueira",
+    "Casa Safira",
+    "Casa Cedro",
+    "Casa Azul",
+  ][i],
   code: i === 0 ? "1462" : `QA-${i + 1}`,
   codeBrand: "cordial" as const,
   type: "Casa",
@@ -396,14 +492,19 @@ const testProperties = Array.from({ length: 9 }, (_, i) => ({
 }));
 type TestProperty = (typeof testProperties)[number];
 type FixturePropertyLink = {
-  linkId: string; role: "principal" | "secondary"; property: TestProperty;
+  linkId: string;
+  role: "principal" | "secondary";
+  property: TestProperty;
 };
 const propertyFixtureKey = `qa:crm-properties:${params.get("run") ?? "default"}`;
 const propertyLinks = new Map<string, FixturePropertyLink[]>();
 if (propertyScenario) {
   const stored = sessionStorage.getItem(propertyFixtureKey);
   if (stored) {
-    const parsed = JSON.parse(stored) as { rows: Atendimento[]; links: [string, FixturePropertyLink[]][] };
+    const parsed = JSON.parse(stored) as {
+      rows: Atendimento[];
+      links: [string, FixturePropertyLink[]][];
+    };
     rows = parsed.rows;
     for (const [id, links] of parsed.links) propertyLinks.set(id, links);
   }
@@ -419,23 +520,27 @@ function currentTestLinks(row: Atendimento): FixturePropertyLink[] {
   if (stored) return stored;
   const property = testProperties.find((item) => item.id === row.imovelId);
   if (!property || !row.imovel) return [];
-  return [{
-    linkId: row.id,
-    role: "principal",
-    property: {
-      ...property,
-      title: row.imovel.titulo,
-      code: row.imovel.codigo ?? property.code,
-      codeBrand: "cordial",
+  return [
+    {
+      linkId: row.id,
+      role: "principal",
+      property: {
+        ...property,
+        title: row.imovel.titulo,
+        code: row.imovel.codigo ?? property.code,
+        codeBrand: "cordial",
+      },
     },
-  }];
+  ];
 }
 
 function storeTestLinks(row: Atendimento, changes: AtendimentoCreateInput["imoveisVinculados"]) {
   if (!changes) return;
   const existing = currentTestLinks(row);
-  if (existing.length !== changes.expected.length ||
-      existing.some((link,index) => link.linkId !== changes.expected[index]))
+  if (
+    existing.length !== changes.expected.length ||
+    existing.some((link, index) => link.linkId !== changes.expected[index])
+  )
     throw new Error("O atendimento mudou.");
   const links = changes.order.map((choice, index): FixturePropertyLink => {
     const role = index === 0 ? "principal" : "secondary";
@@ -465,20 +570,27 @@ export async function getAttendancePropertyLinks({ data }: { data: string }) {
 
 export async function searchAttendanceProperties({
   data,
-}: { data: { term: string; agency: string; purpose: string; offset: number } }) {
+}: {
+  data: { term: string; agency: string; purpose: string; offset: number };
+}) {
   checkAccess();
   if (data.agency === "morar" || data.purpose === "aluguel") return { items: [], hasMore: false };
   const term = data.term.toLowerCase();
   const items = testProperties.filter((p) => `${p.title} ${p.code}`.toLowerCase().includes(term));
   if (term === "3458") {
-    return { items: [{ ...testProperties[0], matchedBrand: "morar", matchedCode: "3458" }], hasMore: false };
+    return {
+      items: [{ ...testProperties[0], matchedBrand: "morar", matchedCode: "3458" }],
+      hasMore: false,
+    };
   }
   return { items, hasMore: false };
 }
 
 export async function getSimilarAttendanceProperties({
   data,
-}: { data: { id: string; exclude: string[] } }) {
+}: {
+  data: { id: string; exclude: string[] };
+}) {
   checkAccess();
   await new Promise((resolve) => setTimeout(resolve, data.id === testProperties[0].id ? 350 : 35));
   return testProperties
@@ -489,7 +601,14 @@ export async function getSimilarAttendanceProperties({
 
 export async function checkAttendanceProperties({
   data,
-}: { data: { attendanceId: string | null; order: AttendancePropertyChoice[]; agency: string; purpose: string } }) {
+}: {
+  data: {
+    attendanceId: string | null;
+    order: AttendancePropertyChoice[];
+    agency: string;
+    purpose: string;
+  };
+}) {
   checkAccess();
   if (data.agency === "morar" || data.purpose === "aluguel") return [];
   return data.order.flatMap((choice) => {

@@ -1,12 +1,12 @@
+import { StageIcon } from "./StageHeading";
 import { SavedAttendanceProperties } from "./AttendancePropertyCards";
-import { AtendimentoVisitStatus } from "./AtendimentoVisitStatus";
+import { AttendancePriority } from "./AttendancePriority";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAttendanceReadOnly } from "./attendance-read-only";
 import { AtendimentoConvertSaleCard } from "./AtendimentoConvertSaleCard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
-  AlertCircle,
   BriefcaseBusiness,
   Building2,
   CalendarCheck2,
@@ -58,11 +58,7 @@ import {
   type AttendanceHistoryEvent,
 } from "@/lib/attendances/attendances.functions";
 import { markAttendanceFirstOpened } from "@/lib/attendances/assignments.functions";
-import {
-  formatAttendanceNextCommitment,
-  formatEffectiveAttendanceStatus,
-  shouldShowVisitStatus,
-} from "@/lib/atendimentos/commitment";
+import { formatEffectiveAttendanceStatus } from "@/lib/atendimentos/commitment";
 import {
   ACTIVE_PIPELINE_STAGES,
   WAITING_PIPELINE_STAGE,
@@ -169,9 +165,10 @@ export function AtendimentoDetailDrawer({
     if (firstOpenSentRef.current === firstOpenKey) return;
     firstOpenSentRef.current = firstOpenKey;
     markAttendanceFirstOpened({ data: { attendanceId: attendanceIdForOpen } })
-      .then(() => {
+      .then((result) => {
+        if (!result?.ok || result.noop) return;
         qc.invalidateQueries({ queryKey: attendanceHistoryQueryKey(attendanceIdForOpen) });
-        qc.invalidateQueries({ queryKey: ATTENDANCES_QUERY_KEY });
+        qc.invalidateQueries({ queryKey: ATTENDANCES_QUERY_KEY, refetchType: "none" });
         qc.invalidateQueries({ queryKey: ["notifications"] });
         qc.invalidateQueries({ queryKey: ["attendance-assignment", attendanceIdForOpen] });
         qc.invalidateQueries({ queryKey: ["corretores-response-metrics"] });
@@ -183,9 +180,7 @@ export function AtendimentoDetailDrawer({
 
   if (!atendimento) return null;
   const pipeline = getPipelineContext(atendimento);
-  const commitment = formatAttendanceNextCommitment(atendimento);
   const effectiveStatus = formatEffectiveAttendanceStatus(atendimento);
-  const showVisit = shouldShowVisitStatus(atendimento);
   const whatsapp = whatsappHref(atendimento.telefone);
   const converted = atendimento.convertidoEmCliente || Boolean(atendimento.clienteConvertidoId);
 
@@ -208,7 +203,7 @@ export function AtendimentoDetailDrawer({
           onCloseAutoFocus={onCloseAutoFocus}
           side="right"
           closeLabel="Fechar"
-          className="attendance-workspace h-[100dvh] w-screen max-w-none overflow-hidden border-l border-[var(--att-border)] bg-[var(--att-bg)] p-0 shadow-2xl data-[state=closed]:duration-200 data-[state=open]:duration-200 motion-reduce:data-[state=closed]:duration-0 motion-reduce:data-[state=open]:duration-0 sm:w-[min(94vw,880px)] sm:max-w-[880px] [&>button]:hidden"
+          className="attendance-workspace att-detail h-[100dvh] w-screen max-w-none overflow-hidden border-l border-[var(--att-border)] bg-[var(--att-bg)] p-0 shadow-2xl data-[state=closed]:duration-200 data-[state=open]:duration-200 motion-reduce:data-[state=closed]:duration-0 motion-reduce:data-[state=open]:duration-0 sm:w-[min(94vw,880px)] sm:max-w-[880px] [&>button]:hidden"
         >
           <div className="flex h-full min-h-0 flex-col">
             {/* Cabeçalho fixo com nome, contato rápido e fechamento sempre alcançável */}
@@ -222,13 +217,7 @@ export function AtendimentoDetailDrawer({
                         pipelineStageUi[atendimento.pipelineStage].badge,
                       )}
                     >
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          "size-1.5 rounded-full",
-                          pipelineStageUi[atendimento.pipelineStage].dot,
-                        )}
-                      />
+                      <StageIcon stage={atendimento.pipelineStage} size={16} />
                       {pipelineStageLabel(atendimento.pipelineStage)}
                     </span>
                     <span className="text-xs font-medium text-[var(--att-ink-secondary)]">
@@ -236,7 +225,7 @@ export function AtendimentoDetailDrawer({
                     </span>
                   </div>
                   <SheetTitle
-                    id="attendance-detail-title"
+                    data-attendance-title
                     tabIndex={-1}
                     className="mt-1.5 line-clamp-2 font-display text-xl font-semibold leading-6 tracking-tight text-[var(--att-ink)] outline-none sm:text-2xl sm:leading-7 [overflow-wrap:anywhere]"
                   >
@@ -309,59 +298,23 @@ export function AtendimentoDetailDrawer({
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-5">
               <div className="space-y-4">
                 {/* 1. Próxima decisão logo abaixo do topo */}
-                <SectionCard eyebrow="Compromisso" title="Próxima decisão" icon={BriefcaseBusiness}>
-                  <div
-                    className={cn(
-                      "flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3",
-                      commitment.urgency === "overdue"
-                        ? "border-[var(--att-danger-border)] bg-[var(--att-danger-bg)] text-[var(--att-danger)]"
-                        : commitment.urgency === "today"
-                          ? "border-[var(--att-primary)]/25 bg-[var(--att-primary-soft)] text-[var(--att-primary)]"
-                          : "border-[var(--att-border)] bg-[var(--att-surface)] text-[var(--att-ink)]",
-                    )}
-                  >
-                    <div className="flex min-w-0 items-start gap-2.5">
-                      {commitment.urgency === "overdue" ? (
-                        <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                      ) : (
-                        <CalendarClock
-                          className="mt-0.5 size-4 shrink-0 opacity-80"
-                          aria-hidden="true"
-                        />
-                      )}
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold uppercase tracking-wider opacity-85">
-                          {commitment.urgency === "overdue"
-                            ? "Retorno atrasado"
-                            : commitment.urgency === "today"
-                              ? "Retorno hoje"
-                              : "Próxima ação"}
-                        </p>
-                        <p className="mt-0.5 text-sm font-semibold tabular-nums">
-                          {commitment.primaryText}
-                        </p>
-                      </div>
-                    </div>
-                    {!readOnly ? (
-                      <button
-                        type="button"
-                        onClick={() => setActiveKind("criar-retorno")}
-                        className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--att-border)] bg-[var(--att-surface-elevated)] px-3 text-xs font-semibold text-[var(--att-ink)] transition-colors duration-150 hover:border-[var(--att-primary)] hover:text-[var(--att-primary)]"
-                      >
-                        <CalendarClock className="size-3.5" aria-hidden="true" />
-                        {commitment.needsAction ? "Definir retorno" : "Reagendar retorno"}
-                      </button>
-                    ) : null}
-                  </div>
-
-                  {showVisit ? (
-                    <div className="mt-3">
-                      <AtendimentoVisitStatus
-                        atendimento={atendimento}
-                        onSchedule={() => void onStageChange(atendimento.id, "visita")}
-                      />
-                    </div>
-                  ) : null}
+                <SectionCard eyebrow="Compromisso" title="Próxima ação" icon={BriefcaseBusiness}>
+                  <AttendancePriority
+                    item={atendimento}
+                    onStageChange={onStageChange}
+                    onReturn={() => setActiveKind("criar-retorno")}
+                    onOpen={() => setActiveKind("criar-retorno")}
+                    detail
+                  />
+                  {atendimento.visita && !readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveKind("criar-retorno")}
+                      className="mt-2 min-h-11 text-sm font-semibold text-primary"
+                    >
+                      Definir outro retorno
+                    </button>
+                  )}
 
                   <StageProgress
                     atendimento={atendimento}
@@ -596,7 +549,11 @@ export function AtendimentoDetailDrawer({
                       Histórico estruturado
                     </h3>
                     <span className="rounded-lg border border-[var(--att-border)] bg-[var(--att-surface-elevated)] px-2 py-0.5 font-display text-xs font-semibold tabular-nums text-[var(--att-ink-secondary)]">
-                      {historyQuery.data?.length ?? 0}
+                      {historyQuery.isLoading ? (
+                        <span className="op-skeleton" />
+                      ) : (
+                        (historyQuery.data?.length ?? "Indisponível")
+                      )}
                     </span>
                   </div>
                   <HistoryTimeline
@@ -678,20 +635,10 @@ function StageProgress({
   onPick: (stage: PipelineStage) => void;
 }) {
   const currentIndex = ACTIVE_PIPELINE_STAGES.indexOf(atendimento.pipelineStage);
-  const activeStageRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    activeStageRef.current?.scrollIntoView({
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-      block: "nearest",
-      inline: "center",
-    });
-  }, [atendimento.id, atendimento.pipelineStage]);
-
   return (
     <div className="mt-3 border-t border-[var(--att-border)]/75 pt-3">
       <p className="mb-2 text-xs font-semibold text-[var(--att-ink-secondary)]">Etapa no funil</p>
-      <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
+      <div className="att-progress">
         {ACTIVE_PIPELINE_STAGES.map((stage, index) => {
           const active = stage === atendimento.pipelineStage;
           const completed = currentIndex >= 0 && index < currentIndex;
@@ -699,12 +646,11 @@ function StageProgress({
           return (
             <button
               key={stage}
-              ref={active ? activeStageRef : undefined}
               type="button"
               disabled={pending}
               onClick={() => onPick(stage)}
               className={cn(
-                "relative min-h-11 min-w-28 flex-1 rounded-xl border px-2.5 py-1.5 text-left transition-colors duration-150 disabled:opacity-60",
+                "relative min-h-11 min-w-0 rounded-xl border p-2 text-left transition-colors duration-150",
                 active
                   ? ui.badge
                   : completed
@@ -713,10 +659,11 @@ function StageProgress({
               )}
               aria-current={active ? "step" : undefined}
             >
-              <span className="block text-[10px] font-semibold uppercase tracking-wider opacity-75">
-                {completed ? "Concluída" : active ? "Atual" : `Etapa ${ui.order}`}
+              <span className="flex items-center gap-2 text-xs font-medium">
+                <StageIcon stage={stage} size={16} />
+                {completed ? "Anterior" : active ? "Atual" : `Etapa ${ui.order}`}
               </span>
-              <span className="mt-0.5 block truncate text-xs font-semibold">
+              <span className="mt-1 block text-[13px] font-semibold">
                 {pipelineStageLabel(stage)}
               </span>
             </button>

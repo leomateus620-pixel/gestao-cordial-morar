@@ -1,3 +1,7 @@
+import {
+  operationalScroller,
+  operationalScrollY,
+} from "@/components/operacao/useOperationalViewport";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Wallet,
@@ -34,6 +38,7 @@ export function GoogleMarketingView({
   area,
   selectedId,
   onSelect,
+  onViewAll,
   onPage,
   onSort,
   canViewFinancialInsights = false,
@@ -46,6 +51,7 @@ export function GoogleMarketingView({
   area: "overview" | "campaigns";
   selectedId?: string;
   onSelect: (id: string) => void;
+  onViewAll?: () => void;
   onPage: (page: number) => void;
   onSort: (sort: GoogleMarketingSort) => void;
   canViewFinancialInsights?: boolean;
@@ -61,9 +67,13 @@ export function GoogleMarketingView({
     "costPerConversion",
   ]);
   const campaignButtons = useRef(new Map<string, HTMLButtonElement>());
+  const section = useRef<HTMLElement>(null);
+  const previousY = useRef(0);
   const returnToCampaign = useRef<string | null>(null);
   useEffect(() => {
+    if (selectedId) section.current?.focus();
     if (!selectedId && returnToCampaign.current) {
+      operationalScroller().scrollTo({ top: previousY.current, behavior: "instant" });
       campaignButtons.current.get(returnToCampaign.current)?.focus({ preventScroll: true });
       returnToCampaign.current = null;
     }
@@ -75,7 +85,12 @@ export function GoogleMarketingView({
       : "Não informado";
   if (selectedId)
     return (
-      <section className="gads-root gads-detail" aria-label="Detalhes da campanha Google">
+      <section
+        ref={section}
+        tabIndex={-1}
+        className="gads-root gads-detail"
+        aria-label="Detalhes da campanha Google"
+      >
         <nav aria-label="Navegação da campanha">
           <button type="button" className="gads-text-button" onClick={() => onSelect("")}>
             <ArrowLeft size={15} aria-hidden="true" />
@@ -167,7 +182,7 @@ export function GoogleMarketingView({
           </button>
         </section>
       )}
-      {area === "overview" && (
+      {area === "overview" && !data.analytics && (
         <>
           <section aria-label="Indicadores Google Ads" className="gads-kpis">
             {selectedMetrics.map((key, index) => {
@@ -211,10 +226,12 @@ export function GoogleMarketingView({
       <GoogleCampaignTable
         data={data}
         onSelect={(id) => {
+          previousY.current = operationalScrollY();
           returnToCampaign.current = id;
           onSelect(id);
         }}
         onPage={onPage}
+        onViewAll={onViewAll}
         onSort={onSort}
         canViewFinancialInsights={canViewFinancialInsights}
         preferenceKey={preferenceKey}
