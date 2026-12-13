@@ -14422,6 +14422,32 @@ export type Database = {
             }
             Returns: Json[]
           }
+      attendance_card_activity: {
+        Args: { p_ids: string[] }
+        Returns: {
+          attendance_id: string
+          event_type: string | null
+          description: string | null
+          actor_name: string | null
+          created_at: string | null
+          last_contact: string | null
+          contacts: number
+          stage_from: string | null
+          stage_to: string | null
+          stage_actor: string | null
+          stage_actor_name: string | null
+          stage_source: string | null
+          stage_at: string | null
+        }[]
+      }
+      attendance_resolve_contact: {
+        Args: { p_identity: Json }
+        Returns: Json
+      }
+      attendance_record_contact: {
+        Args: { p_fields: Json; p_interests: string[]; p_submission: Json }
+        Returns: Json
+      }
       attendance_save_with_linked_properties: {
         Args: {
           p_expected: string[]

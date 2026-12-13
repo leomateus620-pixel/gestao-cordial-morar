@@ -1,3 +1,11 @@
+import {
+  contactHint,
+  parseResolution,
+  receiptSchema,
+  type IntakeCommand,
+  type ContactIdentity,
+} from "../../src/lib/attendances/contact";
+import { contactPayload } from "../../src/lib/attendances/contact-payload";
 import type {
   Atendimento,
   AtendimentoCreateInput,
@@ -12,6 +20,15 @@ import type {
 } from "../../src/lib/attendances/attendances.functions";
 
 const params = new URLSearchParams(location.search);
+const simulatedDb = params.get("scenario") === "contact";
+async function queryFixture<T>(action: string, value?: unknown): Promise<T> {
+  const result = await fetch("/qa/contact", {
+    method: "POST",
+    body: JSON.stringify({ action, value }),
+  });
+  if (!result.ok) throw new Error("Falha de conexão simulada. Revise e tente novamente.");
+  return result.json();
+}
 const brokerId = "20000000-0000-4000-8000-000000000001";
 const secondBrokerId = "20000000-0000-4000-8000-000000000002";
 const countParam = Number(params.get("count") ?? 40);
@@ -176,7 +193,14 @@ if (visitScenario) {
   if (stored) rows = JSON.parse(stored) as Atendimento[];
 }
 
-export const fixtureMetrics = { lists: 0, histories: 0, firstOpens: 0, mutations: 0 };
+export const fixtureMetrics = {
+  lists: 0,
+  histories: 0,
+  firstOpens: 0,
+  mutations: 0,
+  emails: 0,
+  agenda: 0,
+};
 function changed() {
   window.dispatchEvent(new Event("attendance-fixture-change"));
 }
@@ -215,6 +239,7 @@ export async function listAttendances() {
     failList = false;
     throw new Error("Falha sintética de conexão. Tente novamente.");
   }
+  if (simulatedDb) rows = await queryFixture<Atendimento[]>("list");
   return structuredClone(visibleRows());
 }
 export async function getAttendanceById({ data }: { data: { id: string } }) {
@@ -263,9 +288,10 @@ export async function scheduleAttendanceVisit({
   return { visita: visit, updatedAt: row.atualizadoEm, created };
 }
 export async function listAttendanceBrokers() {
+  if (simulatedDb) return queryFixture("brokers");
   return [
-    { id: brokerId, nome: "Ana Ribeiro", imobiliarias: ["cordial", "morar"] },
-    { id: secondBrokerId, nome: "Carlos Mendes", imobiliarias: ["cordial", "morar"] },
+    { id: brokerId, nome: "Ana Ribeiro", agencies: ["cordial", "morar"] },
+    { id: secondBrokerId, nome: "Carlos Mendes", agencies: ["cordial", "morar"] },
   ];
 }
 const extraHistory = new Map<string, AttendanceHistoryEvent[]>();
@@ -310,6 +336,7 @@ export async function listAttendanceHistory({ data }: { data: { attendanceId: st
   fixtureMetrics.histories += 1;
   changed();
   checkAccess();
+  if (simulatedDb) return queryFixture<AttendanceHistoryEvent[]>("history", data.attendanceId);
   const initial: AttendanceHistoryEvent = {
     id: `${data.attendanceId}-history`,
     attendanceId: data.attendanceId,
@@ -395,8 +422,19 @@ export async function addAttendanceNote({
   changed();
   return { ok: true };
 }
-export async function createAttendance({ data }: { data: AtendimentoCreateInput }) {
+export async function createAttendance({ data: command }: { data: IntakeCommand }) {
   checkWriteAccess();
+  const data = command.input;
+  if (simulatedDb) {
+    const result = receiptSchema.parse(await queryFixture("record", contactPayload(command)));
+    if (result.kind === "needs_review") return result;
+    rows = await queryFixture<Atendimento[]>("list");
+    fixtureMetrics.mutations++;
+    return {
+      ...result,
+      atendimento: result.kind === "created" ? rows.find((a) => a.id === result.id) : undefined,
+    };
+  }
   const row: Atendimento = {
     ...data,
     id: crypto.randomUUID(),
@@ -409,7 +447,14 @@ export async function createAttendance({ data }: { data: AtendimentoCreateInput 
   persistPropertyFixture();
   fixtureMetrics.mutations += 1;
   changed();
-  return structuredClone(row);
+  return {
+    kind: "created",
+    id: row.id,
+    atendimento: structuredClone(row),
+    replayed: false,
+    historicalOnly: 0,
+    eventId: null,
+  };
 }
 export async function deleteAttendance({ data }: { data: { id: string } }) {
   checkWriteAccess();
@@ -419,8 +464,10 @@ export async function deleteAttendance({ data }: { data: { id: string } }) {
 export async function findClientByContact() {
   return [];
 }
-export async function findExistingAttendanceByContact() {
-  return [];
+export async function findExistingAttendanceByContact({ data }: { data: ContactIdentity }) {
+  return simulatedDb
+    ? parseResolution(await queryFixture("preview", contactHint(data)))
+    : { kind: "none", token: "0".repeat(64), candidates: [], clients: [] };
 }
 export async function createClient() {
   return { id: crypto.randomUUID() };
@@ -434,10 +481,16 @@ export async function updateClient() {
 export async function deleteClient() {
   return true;
 }
+export async function sendBrokerAssignmentEmail() {
+  fixtureMetrics.emails++;
+  return { status: "skipped" };
+}
 export async function sendFirstAttendanceEmail() {
+  fixtureMetrics.emails++;
   return { status: "skipped", reason: "no_email" };
 }
 export async function upsertAgendaEvent({ data }: { data: unknown }) {
+  fixtureMetrics.agenda++;
   return data;
 }
 export async function listAgendaEvents() {
@@ -564,6 +617,7 @@ function storeTestLinks(row: Atendimento, changes: AtendimentoCreateInput["imove
 
 export async function getAttendancePropertyLinks({ data }: { data: string }) {
   checkAccess();
+  if (simulatedDb) return queryFixture("properties", data);
   const row = rows.find(({ id }) => id === data);
   return row ? structuredClone(currentTestLinks(row)) : [];
 }

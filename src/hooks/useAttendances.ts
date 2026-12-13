@@ -1,4 +1,7 @@
 import { matchesAttendanceDateRange, type AttendanceDateRange } from "@/lib/atendimentos/period";
+import { useNavigate } from "@tanstack/react-router";
+import { toast } from "sonner";
+import type { ContactSubmission, IntakeCommand } from "@/lib/attendances/contact";
 import { useMemo, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "@/lib/auth-mock";
@@ -119,11 +122,7 @@ export function useAttendances(
       qc.invalidateQueries({ queryKey: ["equipe-performance"] }),
     ]);
 
-  const createMutation = useMutation({
-    mutationFn: (input: AtendimentoCreateInput) => createAttendance({ data: input }),
-    onSuccess: invalidate,
-  });
-
+  const createMutation = useAttendanceIntake();
   const updateMutation = useMutation({
     mutationFn: (vars: {
       id: string;
@@ -167,14 +166,7 @@ export function useAttendances(
       if (context) void qc.invalidateQueries({ queryKey: context.queryKey, exact: true });
     },
   });
-  const brokersQuery = useQuery({
-    queryKey: attendanceBrokersQueryKey(user?.id),
-    queryFn: () => listAttendanceBrokers(),
-    // The consulta-only profile cannot list the team; it filters by brokers already on the cards.
-    enabled: canAccessModule(user, "atendimentos") && user?.perfil !== "atendimentos_viewer",
-    staleTime: 60_000,
-  });
-
+  const brokersQuery = useAttendanceBrokers();
   const stageMutation = useMutation({
     mutationFn: (vars: { id: string; to: PipelineStage }) =>
       transitionAttendanceStage({ data: vars }),
@@ -295,7 +287,7 @@ export function useAttendances(
     error: attendancesQuery.error as Error | null,
     refetch: () => attendancesQuery.refetch(),
     isSaving: createMutation.isPending,
-    addAtendimento: (input: AtendimentoCreateInput) => createMutation.mutateAsync(input),
+    addAtendimento: createMutation.submit,
     transitionStage: async (id: string, to: PipelineStage) => {
       const current = atendimentos.find((item) => item.id === id);
       if (!current) throw new Error("Atendimento não encontrado.");
@@ -488,4 +480,75 @@ function brokersFromAttendances(list: Atendimento[]) {
     byId.set(a.corretorId, { id: a.corretorId, nome: a.corretorNome, agencies: [] });
   }
   return [...byId.values()].sort((x, y) => x.nome.localeCompare(y.nome, "pt-BR"));
+}
+
+export function useAttendanceBrokers(enabled = true) {
+  const user = useSession();
+  return useQuery({
+    queryKey: attendanceBrokersQueryKey(user?.id),
+    queryFn: () => listAttendanceBrokers(),
+    // The consulta-only profile cannot list the team; it filters by brokers already on the cards.
+    enabled:
+      enabled &&
+      user?.perfil !== "meta_reviewer" &&
+      canAccessModule(user, "atendimentos") &&
+      user?.perfil !== "atendimentos_viewer",
+    staleTime: 60_000,
+  });
+}
+
+// The route and the dashboard shortcut must stop before the initial hand-off,
+// welcome mail and agenda effects for every result except a fresh creation.
+export function useAttendanceIntake() {
+  const session = useSession();
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const mutation = useMutation({
+    mutationFn: (command: IntakeCommand) => createAttendance({ data: command }),
+    retry: false,
+    onSuccess: async (result) => {
+      toast.dismiss("atendimento-save-error");
+      if (result.kind === "needs_review") return;
+      const open = () =>
+        void navigate({
+          to: "/atendimentos",
+          search: (prev) => ({ ...prev, id: result.id, contato: result.eventId ?? undefined }),
+          resetScroll: false,
+        });
+      if (result.kind === "contact_registered" || result.replayed || !result.atendimento) {
+        const description = result.historicalOnly
+          ? `${result.historicalOnly === 1 ? "Um imóvel ficou" : result.historicalOnly + " imóveis ficaram"} apenas no histórico. Libere uma vaga em Editar atendimento para vincular.`
+          : undefined;
+        toast.success(
+          result.kind === "contact_registered"
+            ? "Novo contato registrado no atendimento existente"
+            : "Atendimento salvo.",
+          {
+            description,
+            position: "top-center",
+            duration: 10000,
+            action: { label: "Abrir atendimento", onClick: open },
+          },
+        );
+      }
+      await Promise.all([
+        client.invalidateQueries({ queryKey: attendanceListQueryKey(session?.id) }),
+        client.invalidateQueries({ queryKey: attendanceHistoryQueryKey(result.id) }),
+        client.invalidateQueries({
+          queryKey: ["attendance-property-links", session?.id, session?.perfil, result.id],
+        }),
+        client.invalidateQueries({ queryKey: ["notifications"] }),
+        ...(result.kind === "created"
+          ? [client.invalidateQueries({ queryKey: ["equipe-performance"] })]
+          : []),
+      ]);
+    },
+  });
+  return {
+    isPending: mutation.isPending,
+    submit: (input: AtendimentoCreateInput, submission?: ContactSubmission) => {
+      if (!submission) throw new Error("Confira a busca de contatos e tente novamente.");
+      return mutation.mutateAsync({ input, submission });
+    },
+  };
 }

@@ -28,11 +28,18 @@ import {
   statusToPipelineStage,
 } from "@/types/atendimento";
 import { mapCanonicalPropertyFields } from "@/lib/attendances/attendance-field-mapping";
+import type { ContactMatch } from "@/lib/attendances/duplicate-detection";
+import { contactPayload } from "./contact-payload";
 import {
-  openOwnedMatch,
-  rankMatches,
-  type ContactMatch,
-} from "@/lib/attendances/duplicate-detection";
+  contactHint,
+  identitySchema,
+  parseResolution,
+  receiptSchema,
+  submissionSchema,
+  type ContactIdentity,
+  type IntakeCommand,
+  type IntakeResult,
+} from "./contact";
 import { readAllAttendancePages } from "@/lib/attendances/read-all-pages";
 import { assertAttendanceWriter } from "./read-only-guard";
 import { linkedPropertyChangesSchema } from "./linked-property-selection";
@@ -209,63 +216,6 @@ function rowToAtendimento(
   };
 }
 
-function inputToPayload(
-  input: AtendimentoCreateInput,
-  userId: string,
-  options: { legacySchema?: boolean } = {},
-) {
-  const imovelRef = orNull(input.imovelId);
-  const payload: Record<string, unknown> = {
-    created_by: userId,
-    imobiliaria: input.imobiliaria,
-    cliente_id: asUuid(input.clienteId),
-    cliente_nome: input.clienteNome.trim(),
-    telefone: input.telefone.trim(),
-    email: orNull(input.email),
-    contato_preferencial: input.contatoPreferencial,
-    origem: input.origem,
-    fonte_prospeccao: normalizeFonteProspeccao(input.fonteProspeccao) ?? null,
-    finalidade: input.finalidade,
-    tipo_imovel: input.tipoImovel,
-    dormitorios: orNull(input.dormitorios),
-    bairro_interesse: orNull(input.bairroInteresse),
-    orcamento_min: num(input.orcamentoMin),
-    orcamento_max: num(input.orcamentoMax),
-    imovel_id: asUuid(input.imovelId),
-    imovel_codigo: orNull(input.imovelCodigo),
-    imovel_descricao: imovelRef
-      ? orNull(input.imovel?.titulo ?? input.imovelDescricao)
-      : options.legacySchema
-        ? orNull(input.interesseDescricao)
-        : null,
-    corretor_id: input.corretorId && input.corretorId !== "a_definir" ? input.corretorId : null,
-    corretor_nome:
-      input.corretorId && input.corretorId !== "a_definir" ? orNull(input.corretorNome) : null,
-    prioridade: input.prioridade,
-    status: input.status,
-    pipeline_stage: input.pipelineStage ?? statusToPipelineStage(input.status),
-    proximo_retorno: input.proximoRetorno ? new Date(input.proximoRetorno).toISOString() : null,
-    proximo_passo: orNull(input.proximoPasso),
-    observacoes: orNull(input.observacoes),
-    historico_inicial: orNull(input.historicoInicial),
-    motivo_perda: input.status === "perdido" ? orNull(input.motivoPerda) : null,
-    convertido_em_cliente: Boolean(input.clienteId),
-    cliente_convertido_id: asUuid(input.clienteId),
-  };
-
-  if (!options.legacySchema) {
-    payload.imovel_ref = imovelRef;
-    payload.interesse_descricao = orNull(input.interesseDescricao);
-    payload.imovel_endereco = imovelRef ? orNull(input.imovel?.endereco) : null;
-    payload.imovel_bairro = imovelRef ? orNull(input.imovel?.bairro) : null;
-    payload.imovel_cidade = imovelRef ? orNull(input.imovel?.cidade) : null;
-    payload.imovel_tipo = imovelRef ? orNull(input.imovel?.tipo) : null;
-    payload.imovel_valor = imovelRef ? num(input.imovel?.valor) : null;
-  }
-
-  return payload;
-}
-
 function isExtendedAttendanceSchemaMissing(error: { code?: string; message?: string } | null) {
   if (!error) return false;
   const message = `${error.code ?? ""} ${error.message ?? ""}`.toLowerCase();
@@ -294,60 +244,32 @@ function validate(input: AtendimentoCreateInput) {
     throw new Error("Orçamento mínimo maior que o máximo.");
 }
 
-type StageHistoryRow = {
-  attendance_id: string;
-  actor_id: string | null;
-  actor_name: string | null;
-  previous_value: unknown;
-  new_value: unknown;
-  source: string | null;
-  created_at: string;
-};
-
-function historyStage(value: unknown): PipelineStage | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-  const stage = (value as Record<string, unknown>).pipeline_stage;
-  return typeof stage === "string" ? (stage as PipelineStage) : null;
-}
-
-function latestStageTransitions(rows: StageHistoryRow[]) {
-  const result = new Map<string, AtendimentoStageTransition>();
-  for (const row of rows) {
-    if (result.has(row.attendance_id)) continue;
-    const to = historyStage(row.new_value);
-    if (!to) continue;
-    result.set(row.attendance_id, {
-      from: historyStage(row.previous_value),
-      to,
-      at: row.created_at,
-      actorId: orUndef(row.actor_id),
-      actorName: orUndef(row.actor_name),
-      source: row.source ?? "trigger",
-    });
-  }
-  return result;
-}
-
-type LastActionRow = {
-  attendance_id: string;
-  event_type: string;
-  description: string | null;
-  actor_name: string | null;
-  created_at: string;
-};
-
-function latestActions(rows: LastActionRow[]) {
-  const result = new Map<string, AtendimentoUltimaAcao>();
-  for (const row of rows) {
-    if (result.has(row.attendance_id)) continue;
-    result.set(row.attendance_id, {
-      tipo: row.event_type,
-      descricao: row.description?.trim() || attendanceEventLabel(row.event_type),
-      ator: orUndef(row.actor_name),
-      em: row.created_at,
-    });
-  }
-  return result;
+type Activity = Database["public"]["Functions"]["attendance_card_activity"]["Returns"][number];
+function withActivity(row: DbRow, activity?: Activity) {
+  const stage =
+    activity?.stage_at && activity.stage_to
+      ? {
+          from: activity.stage_from as PipelineStage | null,
+          to: activity.stage_to as PipelineStage,
+          at: activity.stage_at,
+          actorId: orUndef(activity.stage_actor),
+          actorName: orUndef(activity.stage_actor_name),
+          source: activity.stage_source ?? "trigger",
+        }
+      : undefined;
+  const lastAction =
+    activity?.event_type && activity.created_at
+      ? {
+          tipo: activity.event_type,
+          descricao: activity.description?.trim() || attendanceEventLabel(activity.event_type),
+          ator: orUndef(activity.actor_name),
+          em: activity.created_at,
+        }
+      : undefined;
+  const item = rowToAtendimento(row, stage, lastAction);
+  item.ultimoContato = activity?.last_contact ?? undefined;
+  item.totalNovosContatos = activity?.contacts;
+  return item;
 }
 
 function mapVisit(row: {
@@ -379,7 +301,10 @@ export const getAttendanceVisitPlan = createServerFn({ method: "GET" })
     if (error) throw new Error(friendlyAttendanceError(error));
     if (!row) throw new Error("Atendimento indisponível para edição.");
     const visits = await upcomingVisits(context.supabase, [data.id]);
-    return { atendimento: rowToAtendimento(row as unknown as DbRow), visita: visits.get(data.id) ?? null };
+    return {
+      atendimento: rowToAtendimento(row as unknown as DbRow),
+      visita: visits.get(data.id) ?? null,
+    };
   });
 
 const visitCommand = z.object({
@@ -459,7 +384,9 @@ export const getAttendanceById = createServerFn({ method: "GET" })
         throw new Error(error.message);
       }
       if (!row) return { status: "not_found" };
-      const atendimento = rowToAtendimento(row as unknown as DbRow);
+      const activity = await context.supabase.rpc("attendance_card_activity", { p_ids: [row.id] });
+      if (activity.error) throw new Error("Não foi possível conferir o último contato.");
+      const atendimento = withActivity(row as unknown as DbRow, activity.data?.[0]);
       if (atendimento.pipelineStage === "visita") {
         const visits = await upcomingVisits(context.supabase, [atendimento.id]);
         atendimento.visita = visits.get(atendimento.id) ?? null;
@@ -495,47 +422,37 @@ export const listAttendances = createServerFn({ method: "GET" })
 
     // Bounded presentation summaries, never the complete individual history.
     // Batch IDs to keep IN URLs small even after loading more than one API page.
-    const transitions = new Map<string, AtendimentoStageTransition>();
-    const lastActions = new Map<string, AtendimentoUltimaAcao>();
+    const activity = new Map<string, Activity>();
     const visits = new Map<string, AtendimentoVisita>();
-    for (let offset = 0; offset < rows.length; offset += 100) {
-      const batch = rows.slice(offset, offset + 100);
+    // At most three batches at once. The RPC selects one transition and one
+    // activity per card, so one busy card cannot consume the page for its peers.
+    async function readBatch(batch: DbRow[]) {
       const ids = batch.map((row) => row.id);
-      const visitIds = isViewer ? [] : batch.filter((row) => row.pipeline_stage === "visita" ||
-        (!row.pipeline_stage && row.status === "visita_agendada")).map((row) => row.id);
-      const [historyPage, lastPage, visitPage] = await Promise.all([
-        context.supabase
-          .from("attendance_history")
-          .select(
-            "attendance_id, actor_id, actor_name, previous_value, new_value, source, created_at",
-          )
-          .in("attendance_id", ids)
-          .eq("event_type", "stage_change")
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: false })
-          .limit(Math.min(Math.max(ids.length * 12, 100), 1000)),
-        context.supabase
-          .from("attendance_history")
-          .select("attendance_id, event_type, description, actor_name, created_at")
-          .in("attendance_id", ids)
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: false })
-          .limit(Math.min(Math.max(ids.length * 8, 100), 1500)),
+      const visitIds = isViewer
+        ? []
+        : batch
+            .filter(
+              (row) =>
+                row.pipeline_stage === "visita" ||
+                (!row.pipeline_stage && row.status === "visita_agendada"),
+            )
+            .map((row) => row.id);
+      const [page, visitPage] = await Promise.all([
+        context.supabase.rpc("attendance_card_activity", { p_ids: ids }),
         upcomingVisits(context.supabase, visitIds),
       ]);
-      if (historyPage.error) throw new Error(historyPage.error.message);
-      if (lastPage.error) throw new Error(lastPage.error.message);
-      for (const [id, transition] of latestStageTransitions(
-        (historyPage.data ?? []) as unknown as StageHistoryRow[],
-      ))
-        transitions.set(id, transition);
-      for (const [id, action] of latestActions((lastPage.data ?? []) as unknown as LastActionRow[]))
-        lastActions.set(id, action);
+      if (page.error) throw new Error("Não foi possível conferir a atividade dos atendimentos.");
+      for (const item of page.data ?? []) activity.set(item.attendance_id, item);
       for (const [id, visit] of visitPage) visits.set(id, visit);
     }
-
+    for (let offset = 0; offset < rows.length; offset += 300) {
+      const batches = [];
+      for (let i = offset; i < Math.min(rows.length, offset + 300); i += 100)
+        batches.push(readBatch(rows.slice(i, i + 100)));
+      await Promise.all(batches);
+    }
     return rows.map((row) => {
-      const atendimento = rowToAtendimento(row, transitions.get(row.id), lastActions.get(row.id));
+      const atendimento = withActivity(row, activity.get(row.id));
       if (!isViewer && atendimento.pipelineStage === "visita")
         atendimento.visita = visits.get(row.id) ?? null;
       return atendimento;
@@ -574,7 +491,7 @@ export const listAttendanceBrokers = createServerFn({ method: "GET" })
 
 async function saveWithProperties(
   db: SupabaseClient<Database>,
-  id: string | null,
+  id: string,
   fields: Record<string, unknown>,
   selection: AttendancePropertyChanges,
 ) {
@@ -584,8 +501,10 @@ async function saveWithProperties(
     Object.entries(fields).filter(([key]) => key !== "created_by" && !key.startsWith("imovel_")),
   );
   const { data, error } = await db.rpc("attendance_save_with_linked_properties", {
-    p_id: id as string,
-    p_fields: editable as Json,
+    p_id: id,
+    p_fields: input.secondaryOnly
+      ? ({ ...editable, _secondary_only: true } as Json)
+      : (editable as Json),
     p_expected: input.expected,
     p_order: input.order,
     p_version: input.version as string,
@@ -596,47 +515,29 @@ async function saveWithProperties(
 
 export const createAttendance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: AtendimentoCreateInput) => d)
-  .handler(async ({ data, context }) => {
+  .inputValidator((data: IntakeCommand) => ({
+    input: data.input,
+    submission: submissionSchema.parse(data.submission),
+  }))
+  .handler(async ({ data: { input, submission }, context }): Promise<IntakeResult> => {
     await assertAttendanceWriter(context);
-    validate(data);
-    // Corretor comum não pode assumir, por cadastro novo, lead aberto de outro corretor.
-    const [isAdmin, isSecretaria] = await Promise.all([
-      context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" }),
-      context.supabase.rpc("has_role", { _user_id: context.userId, _role: "secretaria" }),
-    ]);
-    if (!isAdmin.data && !isSecretaria.data) {
-      const owned = openOwnedMatch(
-        await lookupContactMatches(context.supabase as never, {
-          phone: data.telefone,
-          email: data.email,
-        }),
-      );
-      if (owned && owned.corretorId !== context.userId) {
-        throw new Error(
-          `Este cliente já está em atendimento com ${owned.corretorNome ?? "outro corretor"}. Fale com a secretaria para reatribuir.`,
-        );
-      }
-    }
-    if (data.imoveisVinculados) {
-      return saveWithProperties(context.supabase, null, inputToPayload(data, context.userId), data.imoveisVinculados);
-    }
-    let { data: inserted, error } = await context.supabase
+    if (submission.intent !== "register") validate(input);
+    const { data: raw, error } = await context.supabase.rpc(
+      "attendance_record_contact",
+      contactPayload({ input, submission }),
+    );
+    if (error) throw new Error(friendlyAttendanceError(error));
+    const receipt = receiptSchema.parse(raw);
+    // An existing contact (including a lost response) must never enter first-assignment effects.
+    if (receipt.kind !== "created" || receipt.replayed) return receipt;
+    const { data: created } = await context.supabase
       .from("attendances")
-      .insert(inputToPayload(data, context.userId) as never)
       .select(ATTENDANCE_SAFE_COLUMNS)
-      .single();
-    if (isExtendedAttendanceSchemaMissing(error)) {
-      const legacyResult = await context.supabase
-        .from("attendances")
-        .insert(inputToPayload(data, context.userId, { legacySchema: true }) as never)
-        .select(ATTENDANCE_SAFE_COLUMNS)
-        .single();
-      inserted = legacyResult.data;
-      error = legacyResult.error;
-    }
-    if (error) throw new Error(error.message);
-    return rowToAtendimento(inserted as unknown as DbRow);
+      .eq("id", receipt.id)
+      .maybeSingle();
+    return created
+      ? { ...receipt, atendimento: rowToAtendimento(created as unknown as DbRow) }
+      : receipt;
   });
 
 type UpdateInput = {
@@ -725,7 +626,8 @@ export const updateAttendance = createServerFn({ method: "POST" })
       }
     }
 
-    if (p.imoveisVinculados) return saveWithProperties(context.supabase, data.id, patch, p.imoveisVinculados);
+    if (p.imoveisVinculados)
+      return saveWithProperties(context.supabase, data.id, patch, p.imoveisVinculados);
     if (Object.keys(patch).length === 0) {
       const { data: unchanged, error: unchangedError } = await context.supabase
         .from("attendances")
@@ -954,9 +856,12 @@ async function lookupContactMatches(
 /** Detecta cliente já cadastrado (atendimentos + clientes) pelo telefone/e-mail/documento. */
 export const findExistingAttendanceByContact = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { phone?: string; email?: string; document?: string }) => d)
+  .inputValidator((input: ContactIdentity) => identitySchema.parse(input))
   .handler(async ({ data, context }) => {
     await assertAttendanceWriter(context);
-    const matches = await lookupContactMatches(context.supabase as never, data);
-    return rankMatches(matches, 20);
+    const { data: result, error } = await context.supabase.rpc("attendance_resolve_contact", {
+      p_identity: contactHint(data),
+    });
+    if (error) throw new Error(friendlyAttendanceError(error));
+    return parseResolution(result);
   });

@@ -1,21 +1,23 @@
 import { friendlyErrorMessage } from "@/lib/net/retry-read";
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AtendimentoFormModal } from "@/components/atendimentos/AtendimentoFormModal";
 import { AtendimentoHandoffDialog } from "@/components/atendimentos/AtendimentoHandoffDialog";
 import { AtendimentoVisitDialog } from "@/components/atendimentos/AtendimentoVisitDialog";
 import { canSeeAttendanceHandoffMessage } from "@/lib/access-control";
-import { createAttendance } from "@/lib/attendances/attendances.functions";
-import { sendBrokerAssignmentEmail, sendFirstAttendanceEmail } from "@/lib/attendances/email.functions";
+import type { ContactSubmission } from "@/lib/attendances/contact";
+import {
+  sendBrokerAssignmentEmail,
+  sendFirstAttendanceEmail,
+} from "@/lib/attendances/email.functions";
 import { upsertAgendaEvent } from "@/lib/agenda/agenda.functions";
 import { buildNextStepAgendaEvent } from "@/lib/atendimentos/next-step-event";
 import { attendanceBeforeVisit, requestsAttendanceVisit } from "@/lib/atendimentos/visit-intent";
 import { AGENDA_QUERY_KEY } from "@/hooks/useAgenda";
 import { useSession } from "@/lib/auth-mock";
-import { ATTENDANCES_QUERY_KEY } from "@/hooks/useAttendances";
+import { useAttendanceIntake, useAttendanceBrokers } from "@/hooks/useAttendances";
 import type { Atendimento, AtendimentoCreateInput } from "@/types/atendimento";
-
 
 /**
  * Compatibility wrapper for dashboard shortcuts.
@@ -33,15 +35,18 @@ export function NovoAtendimentoSheet({
   const session = useSession();
   const [handoffAtendimento, setHandoffAtendimento] = useState<Atendimento | null>(null);
   const [visitAttendance, setVisitAttendance] = useState<Atendimento | null>(null);
-  const mutation = useMutation({
-    mutationFn: (input: AtendimentoCreateInput) => createAttendance({ data: input }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ATTENDANCES_QUERY_KEY }),
-  });
-
-  async function handleSubmit(input: AtendimentoCreateInput) {
+  const intake = useAttendanceIntake();
+  const brokers = useAttendanceBrokers(open);
+  async function handleSubmit(input: AtendimentoCreateInput, submission?: ContactSubmission) {
     try {
       const visitRequested = requestsAttendanceVisit(input);
-      const created = await mutation.mutateAsync(visitRequested ? attendanceBeforeVisit(input) : input);
+      const result = await intake.submit(
+        visitRequested ? attendanceBeforeVisit(input) : input,
+        submission,
+      );
+      if (result.kind === "needs_review") return result;
+      if (result.kind !== "created" || result.replayed || !result.atendimento) return;
+      const created = result.atendimento;
       if (visitRequested) {
         setVisitAttendance(created);
         onOpenChange(false);
@@ -64,15 +69,18 @@ export function NovoAtendimentoSheet({
         }
       })();
       void (async () => {
-
         try {
           const res = await sendFirstAttendanceEmail({ data: { attendanceId: created.id } });
           if (res.status === "sent") {
             toast.success(`Atendimento de ${input.clienteNome} salvo e e-mail enviado ao cliente.`);
           } else if (res.status === "skipped" && res.reason === "no_email") {
-            toast.success(`Atendimento de ${input.clienteNome} salvo. E-mail automático não enviado (cliente sem e-mail).`);
+            toast.success(
+              `Atendimento de ${input.clienteNome} salvo. E-mail automático não enviado (cliente sem e-mail).`,
+            );
           } else if (res.status === "skipped" && res.reason === "invalid_email") {
-            toast.success(`Atendimento de ${input.clienteNome} salvo. E-mail automático não enviado (endereço inválido).`);
+            toast.success(
+              `Atendimento de ${input.clienteNome} salvo. E-mail automático não enviado (endereço inválido).`,
+            );
           } else if (res.status === "failed") {
             toast.success(`Atendimento de ${input.clienteNome} salvo.`);
             toast.error("Não foi possível enviar o e-mail automático agora.");
@@ -97,14 +105,24 @@ export function NovoAtendimentoSheet({
         })();
       }
     } catch (err) {
-      toast.error(friendlyErrorMessage(err, "Erro ao salvar atendimento."), { id: "atendimento-save-error" });
+      toast.error(
+        submission?.intent === "register"
+          ? "Não foi possível confirmar o registro. O texto foi mantido. Tente novamente para conferir a gravação."
+          : friendlyErrorMessage(err, "Erro ao salvar atendimento."),
+        { id: "atendimento-save-error", position: "top-center" },
+      );
       throw err;
     }
   }
 
   return (
     <>
-      <AtendimentoFormModal open={open} onOpenChange={onOpenChange} onSubmit={handleSubmit} />
+      <AtendimentoFormModal
+        open={open}
+        onOpenChange={onOpenChange}
+        onSubmit={handleSubmit}
+        brokerOptions={brokers.data}
+      />
       <AtendimentoHandoffDialog
         atendimento={handoffAtendimento}
         autorNome={session?.nome}

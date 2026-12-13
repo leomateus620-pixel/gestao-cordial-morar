@@ -2,6 +2,7 @@ import {
   operationalScroller,
   operationalScrollY,
 } from "@/components/operacao/useOperationalViewport";
+import type { ContactSubmission } from "@/lib/attendances/contact";
 import { useIsDesktopViewport } from "@/lib/atendimentos/use-media-query";
 import "@/components/atendimentos/atendimentos.css";
 import { attendanceDateRange } from "@/lib/atendimentos/period";
@@ -115,6 +116,7 @@ export const Route = createFileRoute("/_app/atendimentos")({
   validateSearch: (
     search: {
       id?: unknown;
+      contato?: unknown;
       clienteId?: unknown;
       track?: unknown;
       corretorId?: unknown;
@@ -136,6 +138,11 @@ export const Route = createFileRoute("/_app/atendimentos")({
     return {
       ...parseAttendanceWorkspace(search),
       id: typeof search.id === "string" ? search.id : undefined,
+      contato:
+        typeof search.contato === "string" &&
+        /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(search.contato)
+          ? search.contato
+          : undefined,
       clienteId: typeof search.clienteId === "string" ? search.clienteId : undefined,
       track: parseTrackParam(search.track),
       corretorId: parseBrokerId(search.corretorId),
@@ -160,6 +167,7 @@ function Page() {
   const canManageTerminalState = canManageAttendanceTerminalState(session);
   const {
     id: highlightId,
+    contato,
     clienteId: clienteIdFilter,
     track,
     corretorId,
@@ -332,7 +340,7 @@ function Page() {
     }
     void navigate({
       to: ".",
-      search: (prev) => ({ ...prev, id: id ?? undefined }),
+      search: (prev) => ({ ...prev, id: id ?? undefined, contato: undefined }),
       replace: !id,
       resetScroll: false,
     });
@@ -713,12 +721,18 @@ function Page() {
     }
   }
 
-  async function createAtendimento(input: AtendimentoCreateInput) {
+  async function createAtendimento(input: AtendimentoCreateInput, submission?: ContactSubmission) {
     if (readOnly) throw new Error(READ_ONLY_MESSAGE);
     try {
       const visitRequested = requestsAttendanceVisit(input);
-      const created = await addAtendimento(visitRequested ? attendanceBeforeVisit(input) : input);
+      const result = await addAtendimento(
+        visitRequested ? attendanceBeforeVisit(input) : input,
+        submission,
+      );
+      if (result.kind === "needs_review") return result;
       setOpen(false);
+      if (result.kind !== "created" || result.replayed || !result.atendimento) return;
+      const created = result.atendimento;
       if (visitRequested) {
         if (canSeeAttendanceHandoffMessage(session)) handoffAfterVisit.current = created;
         requestVisit(created.id);
@@ -764,8 +778,13 @@ function Page() {
         }
       })();
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Erro ao salvar atendimento.";
-      toast.error(message);
+      const message =
+        submission?.intent === "register"
+          ? "Não foi possível confirmar o registro. O texto foi mantido. Tente novamente para conferir a gravação."
+          : err instanceof Error
+            ? err.message
+            : "Erro ao salvar atendimento.";
+      toast.error(message, { id: "atendimento-save-error", position: "top-center" });
       throw err;
     }
   }
@@ -1482,6 +1501,7 @@ function Page() {
 
         <AtendimentoDetailDrawer
           atendimento={detailAtendimento}
+          contactEventId={contato}
           open={detailId !== null}
           onOpenChange={(o) => {
             if (!o) setDetailId(null);
@@ -1543,6 +1563,7 @@ function Page() {
             onSubmit={createAtendimento}
             brokerOptions={brokers}
             presetTrack={track}
+            presetAgency={agency}
           />
         )}
         <AtendimentoHandoffDialog

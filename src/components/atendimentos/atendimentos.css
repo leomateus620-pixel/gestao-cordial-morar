@@ -1028,3 +1028,143 @@ button.att-next:hover {
 .att-stack .att-drop:not(:first-child) {
   margin-top: 8px;
 }
+
+/* One resolution per submission. The history remains readable for archived properties. */
+.contact-check:empty {
+  display: none;
+}
+.contact-check {
+  min-width: 0;
+  scroll-margin: 16px;
+  outline-offset: 3px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.contact-check > section,
+.contact-interests {
+  background: var(--att-primary-soft);
+  border: 1px solid color-mix(in srgb, var(--att-primary) 22%, transparent);
+  color: var(--att-ink);
+  border-radius: 14px;
+  padding: 16px;
+  display: grid;
+  gap: 10px;
+}
+.contact-check [role="alert"] {
+  font-size: 14px;
+  color: var(--att-danger);
+  margin-bottom: 10px;
+}
+.contact-check [role="status"],
+.contact-check h3,
+.contact-check p:has(svg),
+.contact-check a {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.contact-check h3 {
+  color: var(--att-primary);
+  font-weight: 700;
+}
+.contact-check h3 svg,
+.contact-check p svg {
+  flex: none;
+}
+.contact-check > section[data-review="true"] {
+  background: var(--att-surface);
+  border-left: 4px solid #a45024;
+}
+.contact-check .contact-option {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.contact-option + .contact-option {
+  border-top: 1px solid var(--att-border);
+  padding-top: 12px;
+}
+.contact-option > div,
+.contact-clients,
+.contact-history > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.contact-clients {
+  margin-block: 6px;
+}
+.contact-check a,
+.contact-check button,
+.contact-history a {
+  min-height: 44px;
+  font-weight: 650;
+  color: var(--att-primary);
+  font-size: 13px;
+  text-align: left;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.contact-check button {
+  padding: 4px 8px;
+  border: 1px solid var(--att-border);
+  border-radius: 8px;
+  background: var(--att-surface-elevated);
+  text-decoration: none;
+}
+.att-form .contact-check button[aria-pressed="true"] {
+  background: var(--att-primary);
+  color: white;
+}
+.contact-check label {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+}
+.contact-check input {
+  min-height: 44px;
+  min-width: 0;
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--att-border);
+  padding: 8px;
+  background: var(--att-surface-elevated);
+  font-weight: 400;
+}
+.contact-interests {
+  font-size: 14px;
+}
+.contact-history {
+  margin-top: 12px;
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.contact-history p {
+  white-space: pre-wrap;
+}
+li[data-highlight="true"]:has(.contact-history) {
+  outline: 2px solid var(--att-primary);
+  border-radius: 12px;
+  outline-offset: 3px;
+  scroll-margin: 24px;
+}
+@media (max-width: 480px) {
+  .contact-check > section,
+  .contact-interests {
+    padding: 12px;
+  }
+  .att-form input[type="datetime-local"] {
+    max-width: 100%;
+    appearance: none;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+}

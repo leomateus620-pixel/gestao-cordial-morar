@@ -1,3 +1,4 @@
+import { contactWhen, contactEventSchema } from "@/lib/attendances/contact";
 import { StageIcon } from "./StageHeading";
 import { SavedAttendanceProperties } from "./AttendancePropertyCards";
 import { AttendancePriority } from "./AttendancePriority";
@@ -88,6 +89,7 @@ import { useSession } from "@/lib/auth-mock";
 import { cn } from "@/lib/utils";
 
 type Props = {
+  contactEventId?: string;
   atendimento: Atendimento | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -104,6 +106,7 @@ type Props = {
 };
 
 export function AtendimentoDetailDrawer({
+  contactEventId,
   atendimento,
   open,
   onOpenChange,
@@ -556,7 +559,13 @@ export function AtendimentoDetailDrawer({
                       )}
                     </span>
                   </div>
+                  {!!atendimento.totalNovosContatos && (
+                    <p className="mb-3 text-sm text-[var(--att-ink-secondary)]">
+                      Novos contatos neste atendimento · {atendimento.totalNovosContatos}
+                    </p>
+                  )}
                   <HistoryTimeline
+                    contactEventId={contactEventId}
                     events={historyQuery.data ?? []}
                     isLoading={historyQuery.isLoading}
                     isError={historyQuery.isError}
@@ -755,14 +764,26 @@ function ActionButton({
 
 function HistoryTimeline({
   events,
+  contactEventId,
   isLoading,
   isError,
 }: {
   events: AttendanceHistoryEvent[];
+  contactEventId?: string;
   isLoading: boolean;
   isError: boolean;
 }) {
   const items = useMemo(() => events, [events]);
+  const target = useRef<HTMLLIElement>(null);
+  const found = !!contactEventId && items.some((item) => item.id === contactEventId);
+  useEffect(() => {
+    if (!found) return;
+    const frame = requestAnimationFrame(() => {
+      target.current?.scrollIntoView({ block: "center", behavior: "instant" });
+      target.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [found, contactEventId]);
   if (isLoading) {
     return (
       <div className="rounded-xl border border-[var(--att-border)] bg-[var(--att-surface-elevated)] p-5 text-center text-xs font-semibold text-[var(--att-ink-secondary)]">
@@ -787,7 +808,14 @@ function HistoryTimeline({
   return (
     <ol className="relative space-y-2 border-l border-[var(--att-primary)]/25 pl-4">
       {items.map((event) => (
-        <li key={event.id} className="relative">
+        <li
+          key={event.id}
+          className="relative"
+          ref={event.id === contactEventId ? target : null}
+          data-contact-event={event.eventType === "customer_recontact" || undefined}
+          data-highlight={event.id === contactEventId || undefined}
+          tabIndex={event.id === contactEventId ? -1 : undefined}
+        >
           <span className="absolute -left-[21px] top-4 size-2.5 rounded-full bg-[var(--att-primary)] ring-4 ring-[var(--att-bg)]" />
           <article className="rounded-xl border border-[var(--att-border)] bg-[var(--att-surface-elevated)] p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -798,12 +826,12 @@ function HistoryTimeline({
                 dateTime={event.createdAt}
                 className="font-mono text-xs font-medium tabular-nums text-[var(--att-ink-secondary)]"
               >
-                {formatExactDateTime(event.createdAt)}
+                {event.eventType === "customer_recontact"
+                  ? "Registro em " + contactWhen(event.createdAt)
+                  : formatExactDateTime(event.createdAt)}
               </time>
             </div>
-            <p className="mt-1.5 whitespace-pre-wrap text-sm leading-5 text-[var(--att-ink)]">
-              {describeAttendanceHistoryEvent(event)}
-            </p>
+            <EventContents event={event} />
             <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--att-ink-secondary)]">
               <span>
                 {event.actorName ? `por ${event.actorName}` : "responsável não identificado"}
@@ -818,7 +846,57 @@ function HistoryTimeline({
   );
 }
 
+function EventContents({ event }: { event: AttendanceHistoryEvent }) {
+  if (event.eventType === "customer_recontact") {
+    const result = contactEventSchema.safeParse(event.metadata);
+    if (result.success) {
+      const d = result.data;
+      return (
+        <div className="contact-history">
+          <strong>
+            {atendimentoOrigemLabel(d.channel)} · {contactWhen(d.contactedAt)} (Brasília)
+          </strong>
+          <p>{d.summary}</p>
+          {d.requests && (
+            <p>
+              <b>Solicitações</b> · {d.requests}
+            </p>
+          )}
+          {!!d.properties.length && (
+            <div aria-label="Imóveis de interesse">
+              {d.properties.map((p) => (
+                <a key={p.id} href={`/imoveis/${p.id}`} target="_blank" rel="noopener noreferrer">
+                  {p.code ?? p.title ?? "Imóvel"} ·{" "}
+                  {p.brand === "cordial" ? "Cordial" : p.brand === "morar" ? "Morar" : "Ambas"} ↗
+                </a>
+              ))}
+            </div>
+          )}
+          {d.historicalOnly > 0 && (
+            <p>Somente no histórico por falta de vaga · {d.historicalOnly}</p>
+          )}
+        </div>
+      );
+    }
+  }
+  const data = event.metadata;
+  if (
+    event.eventType === "negotiation_origin" &&
+    data &&
+    typeof data === "object" &&
+    !Array.isArray(data) &&
+    typeof data.reason === "string"
+  ) {
+    return <p className="my-2 text-sm">Justificativa · {data.reason}</p>;
+  }
+  return (
+    <p className="mt-1.5 whitespace-pre-wrap text-sm leading-5 text-[var(--att-ink)]">
+      {describeAttendanceHistoryEvent(event)}
+    </p>
+  );
+}
 function sourceLabel(source: string) {
+  if (source === "crm") return "CRM";
   if (source === "trigger") return "sistema";
   if (source === "manual") return "manual";
   if (source === "backfill") return "migração";

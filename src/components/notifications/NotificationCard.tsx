@@ -1,5 +1,5 @@
 import { Check, CheckCheck, ChevronRight, Clock3, X } from "lucide-react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { NotificationIcon } from "@/components/notifications/NotificationIcon";
 import type { NotificationAttendanceStatus } from "@/lib/notifications/notifications.functions";
@@ -80,6 +80,7 @@ export function NotificationCard({
   onMarkRead,
 }: NotificationCardProps) {
   const navigate = useNavigate();
+  const inCRM = useRouterState({ select: (s) => s.location.pathname === "/atendimentos" });
   const config = getNotificationTypeConfig(notification.type, notification.category);
   const groupedCount = group?.notifications.length ?? 1;
   const visibleAgency = agencyLabel(notification.agency);
@@ -93,6 +94,22 @@ export function NotificationCard({
     onNavigate?.();
     if (!notification.read) onMarkRead(notification.id);
     if (transient && onDismiss) onDismiss();
+    if (
+      inCRM &&
+      notification.type === "atendimento_novo_contato" &&
+      destination.path === "/atendimentos"
+    ) {
+      void navigate({
+        to: "/atendimentos",
+        search: (previous) => ({
+          ...previous,
+          id: destination.search.id,
+          contato: destination.search.contato,
+        }),
+        resetScroll: false,
+      });
+      return;
+    }
     void navigate({ to: destination.path, search: destination.search } as never);
   };
 
@@ -129,7 +146,9 @@ export function NotificationCard({
         {notification.message ? (
           <p className="notification-message">{notification.message}</p>
         ) : null}
-        {!compact ? <AttendanceStatus status={status} now={now} /> : null}
+        {!compact && notification.type !== "atendimento_novo_contato" ? (
+          <AttendanceStatus status={status} now={now} />
+        ) : null}
 
         <div className="notification-actions">
           <button type="button" className="notification-primary-action" onClick={openDestination}>

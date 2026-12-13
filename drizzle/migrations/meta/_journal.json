@@ -1093,6 +1093,20 @@
       "when": 1797113242947,
       "tag": "0155_verify_site_audience_journey",
       "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1797132660000,
+      "tag": "0156_attendance_recontact",
+      "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1797132661000,
+      "tag": "0157_verify_attendance_recontact",
+      "breakpoints": true
     }
   ]
 }

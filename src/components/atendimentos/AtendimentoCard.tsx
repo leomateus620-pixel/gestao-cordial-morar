@@ -1,3 +1,4 @@
+import { contactWhen } from "@/lib/attendances/contact";
 import { memo, useEffect, useRef } from "react";
 import { GripVertical, MessageCircle, UserRound } from "lucide-react";
 import { AttendancePriority } from "./AttendancePriority";
@@ -199,6 +200,13 @@ export const AtendimentoCard = memo(function AtendimentoCard({
             </a>
           )}
         </footer>
+        {atendimento.ultimoContato && (
+          <p className="att-note tabular-nums">
+            <time dateTime={atendimento.ultimoContato}>
+              Último contato · {contactWhen(atendimento.ultimoContato)}
+            </time>
+          </p>
+        )}
         {lastAction &&
           (lastAction.tipo === "note" || lastAction.tipo === "observation") &&
           lastAction.descricao?.trim() && (
