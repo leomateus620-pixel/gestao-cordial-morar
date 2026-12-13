@@ -15,22 +15,40 @@ import {
   type PropertySelection,
 } from "@/lib/attendances/linked-property-selection";
 import type { AtendimentoFinalidade, ImobiliariaAtendimento } from "@/types/atendimento";
-import { alternateCodeLabel, PropertyCard, PropertyReadError, propertyCodeLabel } from "./AttendancePropertyCards";
+import {
+  alternateCodeLabel,
+  PropertyCard,
+  PropertyReadError,
+  propertyCodeLabel,
+} from "./AttendancePropertyCards";
 
 type Props = {
   agency: ImobiliariaAtendimento;
   purpose: AtendimentoFinalidade;
   editing: boolean;
+  contact?: boolean;
+  secondaryOnly?: boolean;
+  onPromote?: (key: string) => void;
   checking: boolean;
   saved: UseQueryResult<AttendancePropertyLink[], Error>;
   selected: PropertySelection[];
   onSelect: (items: PropertySelection[]) => void;
 };
 
-const actionClass = "min-h-10 rounded-lg px-1.5 text-xs font-semibold text-primary hover:underline disabled:opacity-50";
+const actionClass =
+  "min-h-10 rounded-lg px-1.5 text-xs font-semibold text-primary hover:underline disabled:opacity-50";
 
 export default function AttendancePropertyPicker({
-  agency, purpose, editing, checking, saved, selected, onSelect,
+  agency,
+  purpose,
+  editing,
+  checking,
+  saved,
+  selected,
+  onSelect,
+  contact = false,
+  secondaryOnly = false,
+  onPromote,
 }: Props) {
   const user = useSession();
   const [term, setTerm] = useState("");
@@ -53,9 +71,11 @@ export default function AttendancePropertyPicker({
   const limit = selected.length >= ATTENDANCE_PROPERTY_LIMIT;
   const unresolved = editing && !saved.data;
   const unavailable = checking || unresolved;
-  const selectedIds = selected.flatMap(({ property }) => property ? [property.id] : []).sort();
+  const selectedIds = selected.flatMap(({ property }) => (property ? [property.id] : [])).sort();
   const selectedSet = new Set(selectedIds);
-  const reference = selected.find(({ property }) => property?.id === referenceId)?.property ?? selected[0]?.property;
+  const reference =
+    selected.find(({ property }) => property?.id === referenceId)?.property ??
+    selected[0]?.property;
   const key = [user?.id, user?.perfil, agency, purpose];
   const list = useInfiniteQuery({
     queryKey: ["attendance-property-search", ...key, search],
@@ -70,9 +90,10 @@ export default function AttendancePropertyPicker({
   });
   const similar = useQuery({
     queryKey: ["attendance-property-similar", ...key, reference?.id, selectedIds],
-    queryFn: () => getSimilarAttendanceProperties({
-      data: { agency, purpose, id: reference!.id, exclude: selectedIds },
-    }),
+    queryFn: () =>
+      getSimilarAttendanceProperties({
+        data: { agency, purpose, id: reference!.id, exclude: selectedIds },
+      }),
     enabled: !!user && !!reference && similarOpen,
     gcTime: 0,
     retry: false,
@@ -81,12 +102,19 @@ export default function AttendancePropertyPicker({
   function add(property: AttendanceProperty) {
     if (limit || unavailable || selectedSet.has(property.id)) return;
     onSelect([...selected, { property, linkId: null }]);
-    setNotice(selected.length ? `${property.title} vinculado.` : `${property.title} é o imóvel principal.`);
+    setNotice(
+      contact
+        ? "Interesse selecionado."
+        : selected.length || secondaryOnly
+          ? `${property.title} vinculado.`
+          : `${property.title} é o imóvel principal.`,
+    );
   }
 
   function promote(index: number) {
     const item = selected[index];
     if (unavailable || !item.property) return;
+    onPromote?.(selectedPropertyKey(item));
     onSelect([item, ...selected.filter((_item, position) => position !== index)]);
     setNotice(`${item.property.title} é o imóvel principal.`);
   }
@@ -94,28 +122,42 @@ export default function AttendancePropertyPicker({
   function remove(index: number) {
     if (unavailable) return;
     const remaining = selected.filter((_item, position) => position !== index);
-    if (index === 0 && remaining.length && !remaining[0].property) {
-      setNotice("Promova um imóvel disponível ou remova os vínculos indisponíveis antes de retirar o principal.");
+    if (!secondaryOnly && !contact && index === 0 && remaining.length && !remaining[0].property) {
+      setNotice(
+        "Promova um imóvel disponível ou remova os vínculos indisponíveis antes de retirar o principal.",
+      );
       return;
     }
     onSelect(remaining);
-    setNotice(index === 0 && remaining[0]?.property
-      ? `${remaining[0].property.title} assumiu como principal.`
-      : "Vínculo removido.");
+    setNotice(
+      !contact && !secondaryOnly && index === 0 && remaining[0]?.property
+        ? `${remaining[0].property.title} assumiu como principal.`
+        : "Vínculo removido.",
+    );
   }
 
-  const results = [...new Map((list.data?.pages.flatMap((page) => page.items) ?? []).map((item) => [item.id, item])).values()];
+  const results = [
+    ...new Map(
+      (list.data?.pages.flatMap((page) => page.items) ?? []).map((item) => [item.id, item]),
+    ).values(),
+  ];
   const pending = list.isPending || search !== term.trim();
 
   return (
-    <section className="col-span-full space-y-3 rounded-3xl border border-border bg-card/60 p-4" aria-label="Imóveis vinculados">
+    <section
+      className="col-span-full space-y-3 rounded-3xl border border-border bg-card/60 p-4"
+      aria-label="Imóveis vinculados"
+    >
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h3 className="text-sm font-semibold">
-          Imóveis vinculados <span className="text-xs font-normal text-muted-foreground">(opcional)</span>
+          {contact ? "Imóveis deste contato" : "Imóveis vinculados"}{" "}
+          <span className="text-xs font-normal text-muted-foreground">(opcional)</span>
         </h3>
         <div className="flex items-center gap-3">
           <span className="text-xs tabular-nums text-muted-foreground" aria-live="polite">
-            {selected.length > ATTENDANCE_PROPERTY_LIMIT ? `${selected.length} vínculos históricos` : `${selected.length}/${ATTENDANCE_PROPERTY_LIMIT}`}
+            {selected.length > ATTENDANCE_PROPERTY_LIMIT
+              ? `${selected.length} vínculos históricos`
+              : `${selected.length}/${ATTENDANCE_PROPERTY_LIMIT}`}
           </span>
           <button
             type="button"
@@ -137,36 +179,70 @@ export default function AttendancePropertyPicker({
             : "Limite de cinco imóveis. Remova um vínculo para liberar uma vaga."}
         </p>
       )}
-      <p role="status" className={notice ? "text-xs text-muted-foreground" : "sr-only"}>{notice}</p>
+      <p role="status" className={notice ? "text-xs text-muted-foreground" : "sr-only"}>
+        {notice}
+      </p>
       {editing && saved.isError && unresolved && (
-        <PropertyReadError retry={() => void saved.refetch()}>Falha ao consultar os vínculos salvos.</PropertyReadError>
+        <PropertyReadError retry={() => void saved.refetch()}>
+          Falha ao consultar os vínculos salvos.
+        </PropertyReadError>
       )}
       {editing && saved.isPending && unresolved && (
-        <p role="status" className="text-xs text-muted-foreground">Consultando vínculos salvos…</p>
+        <p role="status" className="text-xs text-muted-foreground">
+          Consultando vínculos salvos…
+        </p>
+      )}
+      {secondaryOnly && selected.length > 0 && (
+        <p className="text-sm text-muted-foreground">
+          Sem imóvel principal. Se quiser, escolha um dos imóveis vinculados.
+        </p>
       )}
       {selected.length > 0 && (
         <ol className="grid gap-2 md:grid-cols-2">
           {selected.map((item, index) => {
-            const label = [item.property?.title, item.property && propertyCodeLabel(item.property)]
-              .filter(Boolean).join(" · ") || `imóvel indisponível ${index + 1}`;
+            const label =
+              [item.property?.title, item.property && propertyCodeLabel(item.property)]
+                .filter(Boolean)
+                .join(" · ") || `imóvel indisponível ${index + 1}`;
             return (
               <li key={selectedPropertyKey(item)}>
-                <PropertyCard property={item.property} principal={index === 0}>
-                  {index > 0 && item.property && (
-                    <button type="button" aria-label={`Tornar principal ${label}`} className={actionClass}
-                      disabled={unavailable} onClick={() => promote(index)}>
+                <PropertyCard
+                  property={item.property}
+                  principal={!contact && !secondaryOnly && index === 0}
+                >
+                  {!contact && (secondaryOnly || index > 0) && item.property && (
+                    <button
+                      type="button"
+                      aria-label={`Tornar principal ${label}`}
+                      className={actionClass}
+                      disabled={unavailable}
+                      onClick={() => promote(index)}
+                    >
                       Tornar principal
                     </button>
                   )}
                   {item.property && (
-                    <button type="button" aria-label={`Ver semelhantes a ${label}`} className={actionClass}
-                      disabled={unavailable} aria-controls={similarPanel}
-                      onClick={() => { setReferenceId(item.property!.id); setSimilarOpen(true); }}>
+                    <button
+                      type="button"
+                      aria-label={`Ver semelhantes a ${label}`}
+                      className={actionClass}
+                      disabled={unavailable}
+                      aria-controls={similarPanel}
+                      onClick={() => {
+                        setReferenceId(item.property!.id);
+                        setSimilarOpen(true);
+                      }}
+                    >
                       Ver semelhantes
                     </button>
                   )}
-                  <button type="button" aria-label={`Remover ${label}`} className={actionClass}
-                    disabled={unavailable} onClick={() => remove(index)}>
+                  <button
+                    type="button"
+                    aria-label={`Remover ${label}`}
+                    className={actionClass}
+                    disabled={unavailable}
+                    onClick={() => remove(index)}
+                  >
                     Remover
                   </button>
                 </PropertyCard>
@@ -190,23 +266,34 @@ export default function AttendancePropertyPicker({
             />
           </label>
           {pending ? (
-            <p role="status" className="text-xs text-muted-foreground">Buscando imóveis…</p>
+            <p role="status" className="text-xs text-muted-foreground">
+              Buscando imóveis…
+            </p>
           ) : list.isError && !results.length ? (
-            <PropertyReadError retry={() => void list.refetch()}>Falha ao consultar os imóveis.</PropertyReadError>
+            <PropertyReadError retry={() => void list.refetch()}>
+              Falha ao consultar os imóveis.
+            </PropertyReadError>
           ) : results.length ? (
             <>
-              <ul className="max-h-72 divide-y overflow-y-auto overscroll-y-contain" aria-label="Resultados da busca">
+              <ul
+                className="max-h-72 divide-y overflow-y-auto overscroll-y-contain"
+                aria-label="Resultados da busca"
+              >
                 {results.map((property) => (
                   <li key={property.id} className="flex items-center justify-between gap-3 py-2">
                     <div className="min-w-0">
                       <p className="break-words text-sm font-semibold">
-                        {[propertyCodeLabel(property), property.type ?? property.title].filter(Boolean).join(" — ")}
+                        {[propertyCodeLabel(property), property.type ?? property.title]
+                          .filter(Boolean)
+                          .join(" — ")}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {[property.district, property.city].filter(Boolean).join(" · ")}
                       </p>
                       {alternateCodeLabel(property) && (
-                        <p className="text-xs text-teal-800 dark:text-teal-300">{alternateCodeLabel(property)}</p>
+                        <p className="text-xs text-teal-800 dark:text-teal-300">
+                          {alternateCodeLabel(property)}
+                        </p>
                       )}
                     </div>
                     <button
@@ -222,17 +309,25 @@ export default function AttendancePropertyPicker({
                 ))}
               </ul>
               {list.isFetchNextPageError && (
-                <PropertyReadError retry={() => void list.fetchNextPage()}>Falha ao carregar mais imóveis.</PropertyReadError>
+                <PropertyReadError retry={() => void list.fetchNextPage()}>
+                  Falha ao carregar mais imóveis.
+                </PropertyReadError>
               )}
               {list.hasNextPage && !list.isFetchNextPageError && (
-                <button type="button" className={actionClass} disabled={list.isFetchingNextPage}
-                  onClick={() => void list.fetchNextPage()}>
+                <button
+                  type="button"
+                  className={actionClass}
+                  disabled={list.isFetchingNextPage}
+                  onClick={() => void list.fetchNextPage()}
+                >
                   {list.isFetchingNextPage ? "Carregando…" : "Carregar mais"}
                 </button>
               )}
             </>
           ) : (
-            <p role="status" className="text-xs text-muted-foreground">Nenhum imóvel encontrado nesta busca.</p>
+            <p role="status" className="text-xs text-muted-foreground">
+              Nenhum imóvel encontrado nesta busca.
+            </p>
           )}
         </div>
       )}
@@ -245,25 +340,39 @@ export default function AttendancePropertyPicker({
             className="min-h-10 text-left text-sm font-semibold"
             onClick={() => setSimilarOpen(!similarOpen)}
           >
-            Semelhantes a {[propertyCodeLabel(reference), reference.title].filter(Boolean).join(" · ")}
+            Semelhantes a{" "}
+            {[propertyCodeLabel(reference), reference.title].filter(Boolean).join(" · ")}
           </button>
           {similarOpen && (
             <div id={similarPanel} className="grid gap-2 md:grid-cols-2">
               {similar.isError ? (
-                <PropertyReadError retry={() => void similar.refetch()}>Falha ao buscar semelhantes.</PropertyReadError>
+                <PropertyReadError retry={() => void similar.refetch()}>
+                  Falha ao buscar semelhantes.
+                </PropertyReadError>
               ) : similar.isPending ? (
-                <p role="status" className="text-xs text-muted-foreground">Buscando semelhantes…</p>
+                <p role="status" className="text-xs text-muted-foreground">
+                  Buscando semelhantes…
+                </p>
               ) : similar.data?.length ? (
-                similar.data.filter((property) => !selectedSet.has(property.id)).map((property) => (
-                  <PropertyCard key={property.id} property={property}>
-                    <button type="button" aria-label={`Adicionar semelhante ${property.title} ${propertyCodeLabel(property)}`.trim()}
-                      className={actionClass} disabled={unavailable || limit} onClick={() => add(property)}>
-                      Adicionar imóvel
-                    </button>
-                  </PropertyCard>
-                ))
+                similar.data
+                  .filter((property) => !selectedSet.has(property.id))
+                  .map((property) => (
+                    <PropertyCard key={property.id} property={property}>
+                      <button
+                        type="button"
+                        aria-label={`Adicionar semelhante ${property.title} ${propertyCodeLabel(property)}`.trim()}
+                        className={actionClass}
+                        disabled={unavailable || limit}
+                        onClick={() => add(property)}
+                      >
+                        Adicionar imóvel
+                      </button>
+                    </PropertyCard>
+                  ))
               ) : (
-                <p role="status" className="text-xs text-muted-foreground">Nenhum semelhante disponível para incluir.</p>
+                <p role="status" className="text-xs text-muted-foreground">
+                  Nenhum semelhante disponível para incluir.
+                </p>
               )}
             </div>
           )}

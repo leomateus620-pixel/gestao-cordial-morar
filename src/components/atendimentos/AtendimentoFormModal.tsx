@@ -1,21 +1,9 @@
-import { retryRead } from "@/lib/net/retry-read";
+import type { ContactFormSubmit } from "@/lib/attendances/contact";
+import { useContactDecision } from "./useContactDecision";
+import { ContactDecisionPanel } from "./ContactDecisionPanel";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ChevronRight, Trash2, UserCheck, X } from "lucide-react";
-import { useNavigate } from "@tanstack/react-router";
-import { findExistingAttendanceByContact } from "@/lib/attendances/attendances.functions";
-import {
-  isOnlyStaleHistory,
-  isOpenMatch,
-  openOwnedMatch,
-  phoneKey,
-  type ContactMatch,
-} from "@/lib/attendances/duplicate-detection";
+import { ChevronRight, Trash2, X } from "lucide-react";
 import { canManageAttendanceAssignments } from "@/lib/access-control";
-import {
-  pipelineStageLabel,
-  atendimentoStatusLabel,
-  atendimentoImobiliariaLabel,
-} from "@/types/atendimento";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   AlertDialog,
@@ -132,6 +120,13 @@ const initialForm: FormState = {
   motivoPerda: "",
 };
 
+function phoneInput(raw: string) {
+  const digits = raw.replace(/\D/g, "");
+  if (raw.trim().startsWith("+") && !raw.trim().startsWith("+55")) return "+" + digits.slice(0, 15);
+  if (digits.length > 11 && digits.startsWith("55")) return formatPhoneBR(digits.slice(2));
+  if (raw.trim().startsWith("+55")) return "+55 " + digits.slice(2);
+  return digits.length > 11 ? digits.slice(0, 15) : formatPhoneBR(raw);
+}
 const sections = ["Entrada", "Interesse", "Operação", "Próximo passo"] as const;
 
 function buildProximoRetornoIso(data: string, hora: string): string | undefined {
@@ -155,19 +150,20 @@ export function AtendimentoFormModal({
   initialValue,
   brokerOptions = [],
   presetTrack,
+  presetAgency,
   onDelete,
   canDelete = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (input: AtendimentoCreateInput) => void | Promise<void>;
+  onSubmit: ContactFormSubmit;
   initialValue?: Atendimento | null;
   brokerOptions?: ScopedBrokerOption[];
+  presetAgency?: "cordial" | "morar" | "todas";
   presetTrack?: "venda" | "aluguel";
   onDelete?: () => void | Promise<void>;
   canDelete?: boolean;
 }) {
-  const navigate = useNavigate();
   const initialRef = useRef(initialValue);
   const recordId = initialValue?.id;
   const currentUser = useSession();
@@ -192,19 +188,23 @@ export function AtendimentoFormModal({
   const saved = useAttendancePropertyLinks(recordId, initialRef.current?.atualizadoEm, open);
   const expectedLinks = useRef<string[] | null>(null);
   const selected = selection ?? asPropertySelection(saved.data ?? []);
+  const [promoted, setPromoted] = useState<string>();
+  const secondaryOnly =
+    !!recordId &&
+    !!saved.data?.length &&
+    saved.data.every((link) => link.role === "secondary") &&
+    (!promoted || !selected.length || selectedPropertyKey(selected[0]) !== promoted);
 
   function changeSelection(next: PropertySelection[]) {
+    if (decision.primaryId && !next.some((i) => i.property?.id === decision.primaryId))
+      decision.setPrimaryId("");
     expectedLinks.current ??= (saved.data ?? []).map((link) => link.linkId);
     setSelection(next);
   }
-  const [matches, setMatches] = useState<ContactMatch[]>([]);
-  const [matchError, setMatchError] = useState(false);
-  const [acknowledged, setAcknowledged] = useState(false);
-  const [dupNotice, setDupNotice] = useState<string | null>(null);
-  const canReassign = canManageAttendanceAssignments(currentUser);
   const isNew = !initialValue;
-  const owned = openOwnedMatch(matches);
-  const lookupKey = `${phoneKey(form.telefone) ?? ""}|${form.email.trim().toLowerCase()}`;
+  const decision = useContactDecision(open && isNew, form, currentUser?.id);
+  const registering = isNew && decision.register;
+  const submitInFlight = useRef(false);
   const [validation, setValidation] = useState<AtendimentoValidationResult["errors"]>({});
   const [saving, setSaving] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -223,6 +223,7 @@ export function AtendimentoFormModal({
     initialRef.current = latestRecord.current;
     const base = formFromAtendimento(initialRef.current);
     setSelection(null);
+    setPromoted(undefined);
     expectedLinks.current = null;
     contextInFlight.current = false;
     setCheckingContext(false);
@@ -231,58 +232,23 @@ export function AtendimentoFormModal({
     if (presetTrack && !initialRef.current) {
       base.finalidade = presetTrack === "aluguel" ? "aluguel" : "compra";
     }
+    if (!initialRef.current && presetAgency && presetAgency !== "todas")
+      base.imobiliaria = presetAgency;
     setForm(base);
     setValidation({});
     return () => {
       contextRequest.current += 1;
     };
-  }, [recordId, open, presetTrack]);
-
-  // Lookup automático (debounce ~400ms) de cliente já cadastrado — só em novo cadastro.
-  useEffect(() => {
-    if (!open || !isNew) return;
-    const [key, email] = lookupKey.split("|");
-    if (!key && !email.includes("@")) {
-      setMatches([]);
-      return;
-    }
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      try {
-        const result = await retryRead(() =>
-          findExistingAttendanceByContact({
-            data: { phone: form.telefone, email: email.includes("@") ? email : undefined },
-          }),
-        );
-        if (cancelled) return;
-        setMatchError(false);
-        setMatches(result);
-        setAcknowledged(false);
-        setDupNotice(null);
-        const top = openOwnedMatch(result);
-        if (top?.corretorId) {
-          setForm((current) =>
-            current.corretorId === "a_definir"
-              ? { ...current, corretorId: top.corretorId! }
-              : current,
-          );
-        }
-      } catch (err) {
-        console.error("[duplicate-lookup]", err);
-        if (!cancelled) setMatchError(true);
-      }
-    }, 400);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lookupKey, open, isNew]);
+  }, [recordId, open, presetTrack, presetAgency]);
 
   if (!open) return null;
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
-    setForm((current) => ({ ...current, [key]: value }));
+    setForm((current) => ({
+      ...current,
+      [key]: value,
+      ...(isNew && (key === "telefone" || key === "email") && { clienteId: "" }),
+    }));
     if (key === "orcamentoMin" || key === "orcamentoMax")
       setValidation((current) => ({ ...current, orcamento: undefined }));
     if (validation[key as keyof AtendimentoCreateInput]) {
@@ -342,6 +308,8 @@ Continuar e removê-los ao salvar?`,
         });
         if (incompatible.length) {
           const promoted =
+            !secondaryOnly &&
+            !registering &&
             compatible[0]?.property &&
             selectedPropertyKey(compatible[0]) !== selectedPropertyKey(selected[0])
               ? ` ${compatible[0].property.title} assumiu como principal.`
@@ -354,7 +322,20 @@ Continuar e removê-los ao salvar?`,
       } else if (recordId) {
         changeSelection([]);
       }
-      setForm((current) => ({ ...current, imobiliaria: agency, finalidade: purpose }));
+      setForm((current) => ({
+        ...current,
+        imobiliaria: agency,
+        finalidade: purpose,
+        ...(isNew &&
+          agency !== current.imobiliaria && {
+            clienteId: "",
+            corretorId: brokerOptions.some(
+              (b) => b.id === current.corretorId && brokerCanServeAgency(b, agency),
+            )
+              ? current.corretorId
+              : "a_definir",
+          }),
+      }));
       return true;
     } catch (err) {
       if (request === contextRequest.current) {
@@ -366,36 +347,6 @@ Continuar e removê-los ao salvar?`,
         contextInFlight.current = false;
         setCheckingContext(false);
       }
-    }
-  }
-
-  async function applyMatch(match: ContactMatch) {
-    if (
-      match.imobiliaria &&
-      match.imobiliaria !== form.imobiliaria &&
-      !(await changeContext(match.imobiliaria as ImobiliariaAtendimento, form.finalidade))
-    )
-      return;
-    const clientMatch = matches.find((m) => m.source === "client");
-    setForm((current) => ({
-      ...current,
-      clienteId: current.clienteId || clientMatch?.id || "",
-      clienteNome: current.clienteNome.trim() ? current.clienteNome : match.clienteNome,
-      telefone: current.telefone.trim() ? current.telefone : formatPhoneBR(match.telefone),
-      email: current.email.trim() ? current.email : (match.email ?? ""),
-      corretorId:
-        match.corretorId && (current.corretorId === "a_definir" || isOpenMatch(match))
-          ? match.corretorId
-          : current.corretorId,
-    }));
-  }
-
-  function openExisting(match: ContactMatch) {
-    requestClose();
-    if (match.source === "client") {
-      void navigate({ to: "/clientes/$clienteId", params: { clienteId: match.id } });
-    } else {
-      void navigate({ to: "/atendimentos", search: { id: match.id } as never });
     }
   }
 
@@ -423,7 +374,7 @@ Continuar e removê-los ao salvar?`,
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving || contextInFlight.current) return;
+    if (saving || submitInFlight.current || contextInFlight.current || decision.disabled) return;
     const broker = brokerOptions.find((item) => item.id === form.corretorId);
     const editing = initialRef.current;
     const input: AtendimentoCreateInput = {
@@ -447,6 +398,7 @@ Continuar e removê-los ao salvar?`,
         imoveisVinculados: {
           expected: expectedLinks.current ?? [],
           order: propertyChoices(selection),
+          ...(secondaryOnly && { secondaryOnly: true }),
           version: editing?.atualizadoEm ?? null,
         },
       }),
@@ -461,7 +413,7 @@ Continuar e removê-los ao salvar?`,
       motivoPerda: form.status === "perdido" ? optional(form.motivoPerda) : undefined,
     };
 
-    const result = validateAtendimentoInput(input);
+    const result = registering ? { ok: true, errors: {} } : validateAtendimentoInput(input);
     setValidation(result.errors);
     if (!result.ok) {
       requestAnimationFrame(() => {
@@ -474,40 +426,59 @@ Continuar e removê-los ao salvar?`,
       return;
     }
 
-    if (isNew && owned) {
-      const chosen = form.corretorId;
-      if (chosen !== owned.corretorId) {
-        if (!canReassign) {
-          setDupNotice(
-            `Este cliente já está em atendimento com ${owned.corretorNome ?? "outro corretor"}. Só a secretaria ou o administrador pode encaminhar para outro corretor.`,
-          );
-          return;
-        }
-        const ok = window.confirm(
-          `${owned.clienteNome} já está em atendimento aberto com ${owned.corretorNome ?? "outro corretor"}. Deseja mesmo encaminhar este novo atendimento para outro corretor?`,
-        );
-        if (!ok) return;
-      } else if (!acknowledged) {
-        setDupNotice(
-          "Já existe um atendimento aberto para este cliente. Prefira abrir o existente ou clique em “Cadastrar mesmo assim”.",
-        );
-        return;
-      }
-    }
-
+    const submission = isNew ? decision.submission(input) : undefined;
+    if (isNew && !submission) return;
+    submitInFlight.current = true;
     setSaving(true);
     try {
-      await onSubmit(input);
+      const review = await onSubmit(input, submission);
+      if (review) {
+        const item = selected.find((item) => item.property?.id === review.propertyId)?.property;
+        decision.review(review, item ? propertyCodeLabel(item) || item.title : undefined);
+        return;
+      }
       setForm(formFromAtendimento());
       setValidation({});
       onOpenChange(false);
     } catch {
       // erro tratado pelo caller (toast). Mantém o modal aberto e os dados.
     } finally {
+      submitInFlight.current = false;
       setSaving(false);
     }
   }
 
+  const brandFields = (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label="Imobiliária" error={validation.imobiliaria}>
+        <TypedSelect
+          value={form.imobiliaria}
+          onChange={(value) => void changeContext(value as ImobiliariaAtendimento, form.finalidade)}
+          options={atendimentoImobiliariaOptions}
+        />
+      </Field>
+      <Field label="Corretor responsável">
+        <select
+          value={form.corretorId}
+          onChange={(event) => update("corretorId", event.target.value)}
+          className={inputClass()}
+        >
+          {sortedBrokerOptions.map((broker) => (
+            <option key={broker.id} value={broker.id}>
+              {broker.label}
+            </option>
+          ))}
+        </select>
+        {hiddenBrokersCount > 0 && (
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {hiddenBrokersCount === 1
+              ? "1 corretor não atende esta imobiliária e ficou fora da lista."
+              : `${hiddenBrokersCount} corretores não atendem esta imobiliária e ficaram fora da lista.`}
+          </p>
+        )}
+      </Field>
+    </div>
+  );
   const hasErrors = Object.values(validation).some(Boolean);
   const showDelete = Boolean(initialValue && canDelete && onDelete);
 
@@ -555,12 +526,18 @@ Continuar e removê-los ao salvar?`,
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
                   <Dialog.Title className="font-display text-xl font-semibold tracking-tight">
-                    {initialValue ? "Editar atendimento" : "Novo atendimento"}
+                    {initialValue
+                      ? "Editar atendimento"
+                      : registering
+                        ? "Registrar novo contato"
+                        : "Novo atendimento"}
                   </Dialog.Title>
                   <Dialog.Description className="mt-1 hidden max-w-2xl text-sm leading-5 text-muted-foreground sm:block">
                     {initialValue
                       ? "Atualize o interesse, a etapa e a próxima ação."
-                      : "Informe o contato, o interesse e quem vai dar continuidade."}
+                      : registering
+                        ? "Registre a conversa no histórico sem alterar a negociação."
+                        : "Informe o contato, o interesse e quem vai dar continuidade."}
                   </Dialog.Description>
                 </div>
                 <button
@@ -575,7 +552,7 @@ Continuar e removê-los ao salvar?`,
               </div>
 
               <nav className="att-form-nav" aria-label="Seções do atendimento">
-                {sections.map((section, index) => (
+                {(registering ? ["Entrada", "Novo contato"] : sections).map((section, index) => (
                   <button
                     type="button"
                     key={section}
@@ -607,7 +584,11 @@ Continuar e removê-los ao salvar?`,
                 <FormSection
                   step="1"
                   title="Entrada do contato"
-                  description="Quem entrou em contato, como prefere falar e de onde veio."
+                  description={
+                    registering
+                      ? "Confira a identidade e o responsável pela negociação."
+                      : "Quem entrou em contato, como prefere falar e de onde veio."
+                  }
                 >
                   <Field label="Nome do contato" error={validation.clienteNome}>
                     <input
@@ -615,7 +596,7 @@ Continuar e removê-los ao salvar?`,
                       onChange={(event) => update("clienteNome", event.target.value)}
                       className={inputClass(validation.clienteNome)}
                       autoComplete="name"
-                      required
+                      required={!registering}
                     />
                   </Field>
 
@@ -623,11 +604,11 @@ Continuar e removê-los ao salvar?`,
                     <Field label="Telefone" error={validation.telefone}>
                       <input
                         value={form.telefone}
-                        onChange={(event) => update("telefone", formatPhoneBR(event.target.value))}
+                        onChange={(event) => update("telefone", phoneInput(event.target.value))}
                         className={inputClass(validation.telefone)}
                         inputMode="tel"
                         placeholder="(55) 99999-9999"
-                        required
+                        required={!registering}
                       />
                     </Field>
                     <Field label="E-mail" error={validation.email}>
@@ -641,84 +622,89 @@ Continuar e removê-los ao salvar?`,
                     </Field>
                   </div>
 
-                  {isNew && matchError && (
-                    <p className="rounded-xl bg-muted px-3 py-2 text-[11px] text-muted-foreground">
-                      Não foi possível conferir duplicidade agora; você pode seguir e o sistema
-                      confere ao salvar.
-                    </p>
-                  )}
-                  {isNew && matches.length > 0 && (
-                    <DuplicateBanner
-                      matches={matches}
-                      stale={isOnlyStaleHistory(matches)}
-                      acknowledged={acknowledged}
-                      notice={dupNotice}
-                      onOpen={openExisting}
-                      onApply={applyMatch}
-                      onAcknowledge={() => {
-                        setAcknowledged(true);
-                        setDupNotice(null);
-                      }}
-                    />
-                  )}
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="Contato preferencial">
-                      <TypedSelect
-                        value={form.contatoPreferencial}
-                        onChange={(value) =>
-                          update("contatoPreferencial", value as ContatoPreferencialAtendimento)
+                  {isNew && (
+                    <>
+                      {brandFields}
+                      <ContactDecisionPanel
+                        state={decision}
+                        clientId={form.clienteId}
+                        canManage={canManageAttendanceAssignments(currentUser)}
+                        onBroker={(id) => update("corretorId", id)}
+                        onClient={(clienteId, name) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            clienteId,
+                            clienteNome: prev.clienteNome || (clienteId ? name : ""),
+                          }))
                         }
-                        options={atendimentoContatoOptions}
                       />
-                    </Field>
-                    <Field label="Origem do lead" error={validation.origem}>
-                      <TypedSelect
-                        value={form.origem}
-                        onChange={(value) => update("origem", value as OrigemLeadAtendimento)}
-                        options={atendimentoOrigemOptions}
-                      />
-                    </Field>
-                  </div>
+                    </>
+                  )}
+                  {!registering && (
+                    <>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Field label="Contato preferencial">
+                          <TypedSelect
+                            value={form.contatoPreferencial}
+                            onChange={(value) =>
+                              update("contatoPreferencial", value as ContatoPreferencialAtendimento)
+                            }
+                            options={atendimentoContatoOptions}
+                          />
+                        </Field>
+                        <Field label="Origem do lead" error={validation.origem}>
+                          <TypedSelect
+                            value={form.origem}
+                            onChange={(value) => update("origem", value as OrigemLeadAtendimento)}
+                            options={atendimentoOrigemOptions}
+                          />
+                        </Field>
+                      </div>
 
-                  <Field
-                    label="Fonte de prospecção"
-                    error={validation.fonteProspeccao}
-                    hint={
-                      atendimentoFonteProspeccaoOptions.find(
-                        (option) => option.value === form.fonteProspeccao,
-                      )?.description ?? "Indique como o contato chegou até a equipe."
-                    }
-                  >
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {atendimentoFonteProspeccaoOptions.map((option) => {
-                        const active = form.fonteProspeccao === option.value;
-                        return (
-                          <button
-                            key={option.value}
-                            type="button"
-                            aria-pressed={active}
-                            aria-label={option.label}
-                            onClick={() => update("fonteProspeccao", option.value)}
-                            className={cn(
-                              "rounded-2xl border px-3 py-3 text-left text-sm font-semibold transition",
-                              active
-                                ? "border-teal-700/45 bg-teal-700/10 text-teal-900 ring-4 ring-teal-700/10"
-                                : "border-white/65 bg-white/72 text-foreground/70 hover:bg-white",
-                            )}
-                          >
-                            {option.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </Field>
+                      <Field
+                        label="Fonte de prospecção"
+                        error={validation.fonteProspeccao}
+                        hint={
+                          atendimentoFonteProspeccaoOptions.find(
+                            (option) => option.value === form.fonteProspeccao,
+                          )?.description ?? "Indique como o contato chegou até a equipe."
+                        }
+                      >
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {atendimentoFonteProspeccaoOptions.map((option) => {
+                            const active = form.fonteProspeccao === option.value;
+                            return (
+                              <button
+                                key={option.value}
+                                type="button"
+                                aria-pressed={active}
+                                aria-label={option.label}
+                                onClick={() => update("fonteProspeccao", option.value)}
+                                className={cn(
+                                  "rounded-2xl border px-3 py-3 text-left text-sm font-semibold transition",
+                                  active
+                                    ? "border-teal-700/45 bg-teal-700/10 text-teal-900 ring-4 ring-teal-700/10"
+                                    : "border-white/65 bg-white/72 text-foreground/70 hover:bg-white",
+                                )}
+                              >
+                                {option.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </Field>
+                    </>
+                  )}
                 </FormSection>
 
                 <FormSection
                   step="2"
-                  title="Interesse comercial"
-                  description="Tipo de imóvel, localização e faixa de preço."
+                  title={registering ? "Novo contato" : "Interesse comercial"}
+                  description={
+                    registering
+                      ? "Horário de Brasília. O próximo passo permanece como está."
+                      : "Tipo de imóvel, localização e faixa de preço."
+                  }
                 >
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Field label="Tipo de atendimento" error={validation.finalidade}>
@@ -732,60 +718,111 @@ Continuar e removê-los ao salvar?`,
                         )}
                       />
                     </Field>
-                    <Field label="Tipo de imóvel" error={validation.tipoImovel}>
-                      <TypedSelect
-                        value={form.tipoImovel}
-                        onChange={(value) => update("tipoImovel", value as TipoImovelInteresse)}
-                        options={atendimentoTipoImovelOptions}
-                      />
-                    </Field>
+                    {registering ? (
+                      <Field label="Canal do contato">
+                        <TypedSelect
+                          value={form.origem}
+                          onChange={(value) => update("origem", value as OrigemLeadAtendimento)}
+                          options={atendimentoOrigemOptions}
+                        />
+                      </Field>
+                    ) : (
+                      <Field label="Tipo de imóvel" error={validation.tipoImovel}>
+                        <TypedSelect
+                          value={form.tipoImovel}
+                          onChange={(value) => update("tipoImovel", value as TipoImovelInteresse)}
+                          options={atendimentoTipoImovelOptions}
+                        />
+                      </Field>
+                    )}
                   </div>
+                  {registering ? (
+                    <>
+                      <Field label="Data e hora do contato">
+                        <input
+                          data-contact-field="at"
+                          type="datetime-local"
+                          aria-description="Horário de Brasília"
+                          className={inputClass()}
+                          value={decision.at}
+                          onChange={(e) => decision.setAt(e.currentTarget.value)}
+                        />
+                      </Field>
+                      <Field label="Resumo do contato">
+                        <textarea
+                          data-contact-field="summary"
+                          value={form.historicoInicial}
+                          onChange={(e) => update("historicoInicial", e.currentTarget.value)}
+                          className={cn(inputClass(), "min-h-28")}
+                          placeholder="O que o cliente pediu e o que ficou combinado?"
+                          maxLength={3000}
+                        />
+                      </Field>
+                      {form.observacoes && (
+                        <Field label="Complemento do resumo">
+                          <textarea
+                            className={inputClass()}
+                            value={form.observacoes}
+                            onChange={(e) => update("observacoes", e.currentTarget.value)}
+                          />
+                        </Field>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Field label="Dormitórios">
+                          <TypedSelect
+                            value={form.dormitorios}
+                            onChange={(value) =>
+                              update("dormitorios", value as DormitoriosAtendimento)
+                            }
+                            options={atendimentoDormitoriosOptions}
+                          />
+                        </Field>
+                        <Field label="Região/Bairro">
+                          <input
+                            value={form.bairroInteresse}
+                            onChange={(event) => update("bairroInteresse", event.target.value)}
+                            className={inputClass()}
+                            placeholder="Centro, Cruzeiro..."
+                          />
+                        </Field>
+                      </div>
 
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="Dormitórios">
-                      <TypedSelect
-                        value={form.dormitorios}
-                        onChange={(value) => update("dormitorios", value as DormitoriosAtendimento)}
-                        options={atendimentoDormitoriosOptions}
-                      />
-                    </Field>
-                    <Field label="Região/Bairro">
-                      <input
-                        value={form.bairroInteresse}
-                        onChange={(event) => update("bairroInteresse", event.target.value)}
-                        className={inputClass()}
-                        placeholder="Centro, Cruzeiro..."
-                      />
-                    </Field>
-                  </div>
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="Orçamento mínimo" error={validation.orcamento}>
-                      <input
-                        value={form.orcamentoMin}
-                        onChange={(event) =>
-                          update("orcamentoMin", formatCurrencyBR(event.target.value))
-                        }
-                        className={inputClass(validation.orcamento)}
-                        inputMode="numeric"
-                        placeholder="R$ 0"
-                      />
-                    </Field>
-                    <Field label="Orçamento máximo">
-                      <input
-                        value={form.orcamentoMax}
-                        onChange={(event) =>
-                          update("orcamentoMax", formatCurrencyBR(event.target.value))
-                        }
-                        className={inputClass(validation.orcamento)}
-                        inputMode="numeric"
-                        placeholder="R$ 0"
-                      />
-                    </Field>
-                  </div>
-
-                  <Field label="Descrição livre do interesse">
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Field label="Orçamento mínimo" error={validation.orcamento}>
+                          <input
+                            value={form.orcamentoMin}
+                            onChange={(event) =>
+                              update("orcamentoMin", formatCurrencyBR(event.target.value))
+                            }
+                            className={inputClass(validation.orcamento)}
+                            inputMode="numeric"
+                            placeholder="R$ 0"
+                          />
+                        </Field>
+                        <Field label="Orçamento máximo">
+                          <input
+                            value={form.orcamentoMax}
+                            onChange={(event) =>
+                              update("orcamentoMax", formatCurrencyBR(event.target.value))
+                            }
+                            className={inputClass(validation.orcamento)}
+                            inputMode="numeric"
+                            placeholder="R$ 0"
+                          />
+                        </Field>
+                      </div>
+                    </>
+                  )}
+                  <Field
+                    label={
+                      registering ? "Solicitações e interesses" : "Descrição livre do interesse"
+                    }
+                  >
                     <textarea
+                      data-contact-field="requests"
                       value={form.interesseDescricao}
                       onChange={(event) => update("interesseDescricao", event.target.value)}
                       className={cn(inputClass(), "min-h-20 resize-none leading-5")}
@@ -805,6 +842,9 @@ Continuar e removê-los ao salvar?`,
                     agency={form.imobiliaria}
                     purpose={form.finalidade}
                     editing={!!recordId}
+                    contact={registering}
+                    secondaryOnly={secondaryOnly}
+                    onPromote={setPromoted}
                     checking={checkingContext}
                     saved={saved}
                     selected={selected}
@@ -822,190 +862,192 @@ Continuar e removê-los ao salvar?`,
                   </p>
                 )}
 
-                <FormSection
-                  step="3"
-                  title="Vínculo operacional"
-                  description="Selecione a imobiliária, o responsável e a etapa."
-                >
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="Imobiliária" error={validation.imobiliaria}>
-                      <TypedSelect
-                        value={form.imobiliaria}
-                        onChange={(value) =>
-                          void changeContext(value as ImobiliariaAtendimento, form.finalidade)
-                        }
-                        options={atendimentoImobiliariaOptions}
-                      />
-                    </Field>
-                    <Field label="Corretor responsável">
-                      <select
-                        value={form.corretorId}
-                        onChange={(event) => update("corretorId", event.target.value)}
-                        className={inputClass()}
-                      >
-                        {sortedBrokerOptions.map((broker) => (
-                          <option key={broker.id} value={broker.id}>
-                            {broker.label}
-                          </option>
-                        ))}
-                      </select>
-                      {hiddenBrokersCount > 0 && (
-                        <p className="mt-1 text-[11px] text-muted-foreground">
-                          {hiddenBrokersCount === 1
-                            ? "1 corretor não atende esta imobiliária e ficou fora da lista."
-                            : `${hiddenBrokersCount} corretores não atendem esta imobiliária e ficaram fora da lista.`}
+                {registering && selected.length > 0 && decision.chosen && (
+                  <div className="contact-interests col-span-full">
+                    {decision.chosen.linkedCount >= 5 ? (
+                      <p>
+                        Cinco imóveis já estão vinculados. Novos interesses ficarão no histórico.
+                        Libere uma vaga separadamente em Editar atendimento.
+                      </p>
+                    ) : (
+                      <>
+                        <p>
+                          Até {5 - decision.chosen.linkedCount} novos imóveis podem ser vinculados.
+                          Os demais ficam no histórico.
                         </p>
-                      )}
-                      {isNew && owned && form.corretorId !== owned.corretorId && (
-                        <p className="mt-1 text-[11px] font-medium text-amber-700">
-                          {canReassign
-                            ? `Atenção: este cliente já está com ${owned.corretorNome ?? "outro corretor"}. Será pedida confirmação ao salvar.`
-                            : `Este cliente já está com ${owned.corretorNome ?? "outro corretor"}; você não pode assumi-lo por aqui.`}
-                        </p>
-                      )}
-                      {form.corretorId !== "a_definir" &&
-                        currentUser &&
-                        form.corretorId !== currentUser.id && (
-                          <p className="mt-1 text-[11px] text-primary/80">
-                            O corretor será notificado automaticamente ao salvar.
-                          </p>
+                        {!decision.chosen.hasPrimary && (
+                          <Field label="Imóvel principal (opcional)">
+                            <select
+                              className={inputClass()}
+                              value={decision.primaryId}
+                              onChange={(e) => decision.setPrimaryId(e.target.value)}
+                            >
+                              <option value="">Manter sem principal</option>
+                              {selected.map(
+                                (item) =>
+                                  item.property && (
+                                    <option value={item.property.id} key={item.property.id}>
+                                      {propertyCodeLabel(item.property)} {item.property.title}
+                                    </option>
+                                  ),
+                              )}
+                            </select>
+                          </Field>
                         )}
-                    </Field>
+                      </>
+                    )}
                   </div>
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="Prioridade" error={validation.prioridade}>
-                      <TypedSelect
-                        value={form.prioridade}
-                        onChange={(value) => update("prioridade", value as PrioridadeAtendimento)}
-                        options={atendimentoPrioridadeOptions}
-                      />
-                    </Field>
-                    <Field label="Etapa do funil">
-                      <select
-                        value={form.pipelineStage}
-                        onChange={(event) => {
-                          const stage = event.target.value as PipelineStage;
-                          setForm((current) => ({
-                            ...current,
-                            pipelineStage: stage,
-                            status:
-                              stage === "perdido"
-                                ? "perdido"
-                                : stage === "arquivado"
-                                  ? "arquivado"
-                                  : current.status === "perdido" || current.status === "arquivado"
-                                    ? "em_atendimento"
-                                    : current.status,
-                            motivoPerda: stage === "perdido" ? current.motivoPerda : "",
-                          }));
-                        }}
-                        className={inputClass()}
-                      >
-                        {pipelineStageOptions.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                  </div>
-
-                  <Field label="Status detalhado" error={validation.status}>
-                    <TypedSelect
-                      value={form.status}
-                      onChange={(value) => updateStatus(value as AtendimentoStatus)}
-                      options={atendimentoStatusOptions}
-                    />
-                  </Field>
-                  {requestsAttendanceVisit(form, initialValue) && (
-                    <p className="text-xs text-muted-foreground">
-                      Após salvar os dados, confirme o compromisso para mover o atendimento para
-                      Visita.
-                    </p>
-                  )}
-
-                  {form.status === "perdido" && (
-                    <Field label="Motivo da perda" error={validation.motivoPerda}>
-                      <input
-                        value={form.motivoPerda}
-                        onChange={(event) => update("motivoPerda", event.target.value)}
-                        className={inputClass(validation.motivoPerda)}
-                        placeholder="Preço, localização, crédito, desistência..."
-                      />
-                    </Field>
-                  )}
-                </FormSection>
-
-                <FormSection
-                  step="4"
-                  title="Próximo passo"
-                  description="Escolha a data e a ação para o próximo contato."
-                >
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="Data do próximo retorno">
-                      <input
-                        type="date"
-                        value={form.proximoRetornoData}
-                        onChange={(event) => update("proximoRetornoData", event.target.value)}
-                        className={cn(inputClass(), "w-full min-w-0")}
-                        aria-label="Data do próximo retorno"
-                      />
-                    </Field>
-                    <Field label="Horário (opcional)">
-                      <input
-                        type="time"
-                        value={form.proximoRetornoHora}
-                        onChange={(event) => update("proximoRetornoHora", event.target.value)}
-                        className={cn(inputClass(), "w-full min-w-0")}
-                        aria-label="Horário do próximo retorno (opcional)"
-                        placeholder="09:00"
-                      />
-                    </Field>
-                  </div>
-                  <p className="-mt-1 text-[13px] leading-5 text-muted-foreground">
-                    Se deixar o horário em branco, o retorno fica para as 9h.
-                  </p>
-
-                  <Field label="Tipo de próximo passo">
-                    <select
-                      value={form.proximoPasso}
-                      onChange={(event) =>
-                        update("proximoPasso", event.target.value as FormState["proximoPasso"])
+                )}
+                {!registering && (
+                  <>
+                    <FormSection
+                      step="3"
+                      title="Vínculo operacional"
+                      description={
+                        isNew
+                          ? "Prioridade, etapa e situação do atendimento."
+                          : "Selecione a imobiliária, o responsável e a etapa."
                       }
-                      className={cn(inputClass(), "w-full min-w-0")}
                     >
-                      <option value="">A definir</option>
-                      {atendimentoProximoPassoOptions.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <p className="-mt-1 text-[13px] leading-5 text-muted-foreground">
-                    Ao escolher uma data, você cria um compromisso na Agenda. A sincronização com o
-                    Google depende da conexão do responsável.
-                  </p>
+                      {!isNew && brandFields}
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Field label="Prioridade" error={validation.prioridade}>
+                          <TypedSelect
+                            value={form.prioridade}
+                            onChange={(value) =>
+                              update("prioridade", value as PrioridadeAtendimento)
+                            }
+                            options={atendimentoPrioridadeOptions}
+                          />
+                        </Field>
+                        <Field label="Etapa do funil">
+                          <select
+                            value={form.pipelineStage}
+                            onChange={(event) => {
+                              const stage = event.target.value as PipelineStage;
+                              setForm((current) => ({
+                                ...current,
+                                pipelineStage: stage,
+                                status:
+                                  stage === "perdido"
+                                    ? "perdido"
+                                    : stage === "arquivado"
+                                      ? "arquivado"
+                                      : current.status === "perdido" ||
+                                          current.status === "arquivado"
+                                        ? "em_atendimento"
+                                        : current.status,
+                                motivoPerda: stage === "perdido" ? current.motivoPerda : "",
+                              }));
+                            }}
+                            className={inputClass()}
+                          >
+                            {pipelineStageOptions.map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+                      </div>
 
-                  <Field label="Observações internas">
-                    <textarea
-                      value={form.observacoes}
-                      onChange={(event) => update("observacoes", event.target.value)}
-                      className={cn(inputClass(), "min-h-20 resize-none leading-5")}
-                      placeholder="Informações úteis para a equipe comercial."
-                    />
-                  </Field>
+                      <Field label="Status detalhado" error={validation.status}>
+                        <TypedSelect
+                          value={form.status}
+                          onChange={(value) => updateStatus(value as AtendimentoStatus)}
+                          options={atendimentoStatusOptions}
+                        />
+                      </Field>
+                      {requestsAttendanceVisit(form, initialValue) && (
+                        <p className="text-xs text-muted-foreground">
+                          Após salvar os dados, confirme o compromisso para mover o atendimento para
+                          Visita.
+                        </p>
+                      )}
 
-                  <Field label="Histórico inicial">
-                    <textarea
-                      value={form.historicoInicial}
-                      onChange={(event) => update("historicoInicial", event.target.value)}
-                      className={cn(inputClass(), "min-h-20 resize-none leading-5")}
-                      placeholder="Resumo do primeiro contato. O sistema também registrará a criação automaticamente."
-                    />
-                  </Field>
-                </FormSection>
+                      {form.status === "perdido" && (
+                        <Field label="Motivo da perda" error={validation.motivoPerda}>
+                          <input
+                            value={form.motivoPerda}
+                            onChange={(event) => update("motivoPerda", event.target.value)}
+                            className={inputClass(validation.motivoPerda)}
+                            placeholder="Preço, localização, crédito, desistência..."
+                          />
+                        </Field>
+                      )}
+                    </FormSection>
+
+                    <FormSection
+                      step="4"
+                      title="Próximo passo"
+                      description="Escolha a data e a ação para o próximo contato."
+                    >
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Field label="Data do próximo retorno">
+                          <input
+                            type="date"
+                            value={form.proximoRetornoData}
+                            onChange={(event) => update("proximoRetornoData", event.target.value)}
+                            className={cn(inputClass(), "w-full min-w-0")}
+                            aria-label="Data do próximo retorno"
+                          />
+                        </Field>
+                        <Field label="Horário (opcional)">
+                          <input
+                            type="time"
+                            value={form.proximoRetornoHora}
+                            onChange={(event) => update("proximoRetornoHora", event.target.value)}
+                            className={cn(inputClass(), "w-full min-w-0")}
+                            aria-label="Horário do próximo retorno (opcional)"
+                            placeholder="09:00"
+                          />
+                        </Field>
+                      </div>
+                      <p className="-mt-1 text-[13px] leading-5 text-muted-foreground">
+                        Se deixar o horário em branco, o retorno fica para as 9h.
+                      </p>
+
+                      <Field label="Tipo de próximo passo">
+                        <select
+                          value={form.proximoPasso}
+                          onChange={(event) =>
+                            update("proximoPasso", event.target.value as FormState["proximoPasso"])
+                          }
+                          className={cn(inputClass(), "w-full min-w-0")}
+                        >
+                          <option value="">A definir</option>
+                          {atendimentoProximoPassoOptions.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                      <p className="-mt-1 text-[13px] leading-5 text-muted-foreground">
+                        Ao escolher uma data, você cria um compromisso na Agenda. A sincronização
+                        com o Google depende da conexão do responsável.
+                      </p>
+
+                      <Field label="Observações internas">
+                        <textarea
+                          value={form.observacoes}
+                          onChange={(event) => update("observacoes", event.target.value)}
+                          className={cn(inputClass(), "min-h-20 resize-none leading-5")}
+                          placeholder="Informações úteis para a equipe comercial."
+                        />
+                      </Field>
+
+                      <Field label="Histórico inicial">
+                        <textarea
+                          value={form.historicoInicial}
+                          onChange={(event) => update("historicoInicial", event.target.value)}
+                          className={cn(inputClass(), "min-h-20 resize-none leading-5")}
+                          placeholder="Resumo do primeiro contato. O sistema também registrará a criação automaticamente."
+                        />
+                      </Field>
+                    </FormSection>
+                  </>
+                )}
               </div>
             </div>
 
@@ -1034,10 +1076,24 @@ Continuar e removê-los ao salvar?`,
               </div>
               <button
                 type="submit"
-                disabled={saving || deleting || checkingContext}
+                disabled={saving || deleting || checkingContext || decision.disabled}
                 className="flex items-center gap-2 rounded-2xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-teal-900/20 transition hover:bg-teal-800 active:scale-[0.98] disabled:opacity-70"
               >
-                {saving ? "Salvando..." : initialValue ? "Salvar alterações" : "Salvar atendimento"}
+                {saving
+                  ? "Salvando..."
+                  : initialValue
+                    ? "Salvar alterações"
+                    : registering
+                      ? decision.chosen?.closed
+                        ? "Registrar no histórico"
+                        : "Registrar novo contato"
+                      : decision.waiting
+                        ? "Conferindo…"
+                        : decision.disabled
+                          ? "Revisar contato"
+                          : decision.selected
+                            ? "Iniciar novo atendimento"
+                            : "Salvar atendimento"}
                 {!saving && <ChevronRight className="size-4" />}
               </button>
             </footer>
@@ -1173,7 +1229,7 @@ function formFromAtendimento(value?: Atendimento | null): FormState {
   return {
     clienteId: value.clienteId ?? "",
     clienteNome: value.clienteNome,
-    telefone: formatPhoneBR(value.telefone),
+    telefone: phoneInput(value.telefone),
     email: value.email ?? "",
     contatoPreferencial: value.contatoPreferencial,
     origem: value.origem,
@@ -1221,108 +1277,4 @@ function toTimeInput(iso?: string) {
 function optional(value: string) {
   const trimmed = value.trim();
   return trimmed || undefined;
-}
-
-function DuplicateBanner({
-  matches,
-  stale,
-  acknowledged,
-  notice,
-  onOpen,
-  onApply,
-  onAcknowledge,
-}: {
-  matches: ContactMatch[];
-  stale: boolean;
-  acknowledged: boolean;
-  notice: string | null;
-  onOpen: (m: ContactMatch) => void;
-  onApply: (m: ContactMatch) => void;
-  onAcknowledge: () => void;
-}) {
-  const top = matches.slice(0, 3);
-  const extra = matches.length - top.length;
-  const hasOpen = matches.some(isOpenMatch);
-  return (
-    <div
-      role="alert"
-      className={cn(
-        "rounded-2xl border px-4 py-3 text-xs",
-        hasOpen
-          ? "border-amber-300 bg-amber-50 text-amber-950"
-          : "border-border bg-muted/60 text-foreground",
-      )}
-    >
-      <div className="flex items-center gap-2 font-semibold">
-        <UserCheck className="size-4" />
-        {hasOpen
-          ? "Cliente já cadastrado — atendimento em aberto"
-          : stale
-            ? "Cliente com histórico antigo"
-            : "Cliente já cadastrado"}
-      </div>
-      <ul className="mt-2 space-y-2">
-        {top.map((m) => (
-          <li key={`${m.source}-${m.id}`} className="rounded-xl bg-background/70 px-3 py-2">
-            <div className="font-semibold">{m.clienteNome}</div>
-            <div className="mt-0.5 text-[11px] opacity-80">
-              {formatPhoneBR(m.telefone)}
-              {m.email ? ` · ${m.email}` : ""}
-            </div>
-            {m.source === "attendance" ? (
-              <div className="mt-1 grid gap-0.5 text-[11px]">
-                <span>
-                  Corretor responsável:{" "}
-                  <strong>{m.corretorNome ?? "Sem corretor atribuído"}</strong>
-                </span>
-                <span>
-                  {m.pipelineStage ? pipelineStageLabel(m.pipelineStage as PipelineStage) : ""}
-                  {m.status ? ` · ${atendimentoStatusLabel(m.status as AtendimentoStatus)}` : ""}
-                  {m.imobiliaria
-                    ? ` · ${atendimentoImobiliariaLabel(m.imobiliaria as ImobiliariaAtendimento)}`
-                    : ""}
-                </span>
-                <span className="opacity-75">
-                  Atendimento de {new Date(m.createdAt).toLocaleDateString("pt-BR")} · último
-                  contato {new Date(m.updatedAt).toLocaleDateString("pt-BR")}
-                </span>
-              </div>
-            ) : (
-              <div className="mt-1 text-[11px] opacity-75">Cadastro na base de clientes</div>
-            )}
-            <div className="mt-2 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => onOpen(m)}
-                className="rounded-full bg-teal-700 px-3 py-1 text-[11px] font-semibold text-white"
-              >
-                {m.source === "client" ? "Abrir cliente" : "Abrir atendimento existente"}
-              </button>
-              <button
-                type="button"
-                onClick={() => onApply(m)}
-                className="rounded-full border border-current/20 bg-background px-3 py-1 text-[11px] font-semibold"
-              >
-                Usar estes dados
-              </button>
-            </div>
-          </li>
-        ))}
-      </ul>
-      {extra > 0 && (
-        <p className="mt-1 text-[11px] opacity-75">+{extra} registro(s) com o mesmo contato.</p>
-      )}
-      {notice && <p className="mt-2 font-semibold text-destructive">{notice}</p>}
-      {hasOpen && (
-        <label className="mt-2 flex items-center gap-2 text-[11px] font-medium">
-          <input
-            type="checkbox"
-            checked={acknowledged}
-            onChange={(e) => e.target.checked && onAcknowledge()}
-          />
-          Cadastrar mesmo assim (criar um novo atendimento)
-        </label>
-      )}
-    </div>
-  );
 }

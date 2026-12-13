@@ -32,10 +32,7 @@ export const ACTIVE_PIPELINE_STAGES: PipelineStage[] = [
 export const WAITING_PIPELINE_STAGE: PipelineStage = "em_espera";
 
 /** Etapas navegáveis do funil: as 5 ativas + a coluna de perdidos. */
-export const FUNNEL_PIPELINE_STAGES: PipelineStage[] = [
-  ...ACTIVE_PIPELINE_STAGES,
-  "perdido",
-];
+export const FUNNEL_PIPELINE_STAGES: PipelineStage[] = [...ACTIVE_PIPELINE_STAGES, "perdido"];
 
 export const pipelineStageOptions = [
   { value: "primeiro_contato", label: "Primeiro contato", short: "1º contato" },
@@ -47,7 +44,6 @@ export const pipelineStageOptions = [
   { value: "em_espera", label: "Fila de espera", short: "Em espera" },
   { value: "arquivado", label: "Arquivado", short: "Arquivado" },
 ] as const;
-
 
 export function pipelineStageLabel(value: PipelineStage): string {
   return pipelineStageOptions.find((o) => o.value === value)?.label ?? value;
@@ -107,7 +103,6 @@ export type PrioridadeAtendimento = "baixa" | "media" | "alta" | "urgente";
 /** Fonte de prospecção normalizada: quem originou o cliente. */
 export type FonteProspeccao = "lead_imobiliaria" | "cliente_particular_corretor";
 
-
 export type ImobiliariaAtendimento = "cordial" | "morar" | "ambas";
 
 export type ProximoPassoAtendimento =
@@ -159,6 +154,8 @@ export type AtendimentoUltimaAcao = {
 };
 
 const attendanceEventLabels: Record<string, string> = {
+  customer_recontact: "Novo contato",
+  negotiation_origin: "Negociação de origem",
   criacao: "Atendimento criado",
   created: "Atendimento criado",
   create: "Atendimento criado",
@@ -191,7 +188,6 @@ export function attendanceEventLabel(eventType: string): string {
     eventType.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())
   );
 }
-
 
 export type AtendimentoVisita = {
   id: string;
@@ -229,6 +225,8 @@ export interface Atendimento {
   status: AtendimentoStatus;
   pipelineStage: PipelineStage;
   visita?: AtendimentoVisita | null;
+  ultimoContato?: string;
+  totalNovosContatos?: number;
   lastStageTransition?: AtendimentoStageTransition;
   ultimaAcao?: AtendimentoUltimaAcao;
   proximoRetorno?: string;
@@ -251,6 +249,7 @@ export type AttendancePropertyChoice = { linkId: string } | { propertyId: string
 export type AttendancePropertyChanges = {
   expected: string[];
   order: AttendancePropertyChoice[];
+  secondaryOnly?: boolean;
   version: string | null;
 };
 
@@ -262,6 +261,8 @@ export type AtendimentoCreateInput = Omit<
   | "atualizadoEm"
   | "convertidoEmCliente"
   | "clienteConvertidoId"
+  | "ultimoContato"
+  | "totalNovosContatos"
   | "lastStageTransition"
   | "visita"
   | "criadoPorId"
@@ -369,7 +370,6 @@ export const atendimentoFonteProspeccaoOptions = [
   },
 ] as const;
 
-
 export const atendimentoPrioridadeOptions = [
   { value: "baixa", label: "Baixa" },
   { value: "media", label: "Média" },
@@ -439,4 +439,3 @@ export function normalizeFonteProspeccao(value?: string | null): FonteProspeccao
     ? value
     : undefined;
 }
-

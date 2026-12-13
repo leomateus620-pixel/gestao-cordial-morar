@@ -36,7 +36,7 @@ function getRetryAfterSeconds(error: unknown): number {
 }
 
 async function moveToDlq(
-  supabase: SupabaseClient<any, any>,
+  supabase: SupabaseClient,
   queue: string,
   msg: { msg_id: number; message: Record<string, unknown> },
   reason: string
@@ -88,7 +88,7 @@ export const Route = createFileRoute("/lovable/email/queue/process")({
           return Response.json({ error: 'Forbidden' }, { status: 403 })
         }
 
-        const supabase: SupabaseClient<any, any> = createClient(supabaseUrl, supabaseServiceKey)
+        const supabase: SupabaseClient = createClient(supabaseUrl, supabaseServiceKey)
 
         // 1. Check rate-limit cooldown and read queue config
         const { data: state } = await supabase
@@ -111,6 +111,15 @@ export const Route = createFileRoute("/lovable/email/queue/process")({
 
         // 2. Process auth_emails first (priority), then transactional_emails
         for (const queue of ['auth_emails', 'transactional_emails']) {
+          if (queue === 'transactional_emails') {
+            // A failed transfer leaves all receipts pending. Never hold up unrelated mail.
+            try {
+              const { error } = await supabase.rpc('queue_attendance_contact_emails')
+              if (error) console.error('Falha ao enfileirar avisos de contato', { code: error.code })
+            } catch {
+              console.error('Fila de contatos indisponível. Os avisos continuam pendentes.')
+            }
+          }
           const { data: messages, error: readError } = await supabase.rpc('read_email_batch', {
             queue_name: queue,
             batch_size: batchSize,
@@ -128,7 +137,7 @@ export const Route = createFileRoute("/lovable/email/queue/process")({
           const messageIds = Array.from(
             new Set(
               messages
-                .map((msg: any) =>
+                .map((msg: { message?: { message_id?: string } }) =>
                   msg?.message?.message_id && typeof msg.message.message_id === 'string'
                     ? msg.message.message_id
                     : null
@@ -221,7 +230,25 @@ export const Route = createFileRoute("/lovable/email/queue/process")({
             }
 
             try {
-              await sendLovableEmail(
+              if (queue === 'transactional_emails' && payload.label === 'broker-recontact') {
+                const { data: allowed, error: gate } = await supabase.rpc('attendance_contact_email_allowed', {
+                  p_event: payload.message_id,
+                  p_email: payload.to,
+                })
+                if (gate) throw new Error('Não foi possível revalidar o acesso ao atendimento.')
+                if (allowed !== true) {
+                  const { error } = await supabase.from('email_send_log').insert({
+                    message_id: payload.message_id, template_name: payload.label,
+                    recipient_email: payload.to, status: 'suppressed',
+                    error_message: 'Destinatário ou vínculo indisponível.',
+                  })
+                  if (error) throw new Error('Não foi possível registrar a supressão.')
+                  const { error: removal } = await supabase.rpc('delete_email', { queue_name: queue, message_id: msg.msg_id })
+                  if (removal) console.error('Falha ao remover aviso suprimido', { msg_id: msg.msg_id })
+                  continue
+                }
+              }
+              const confirmation = await sendLovableEmail(
                 {
                   run_id: payload.run_id,
                   to: payload.to,
@@ -238,6 +265,11 @@ export const Route = createFileRoute("/lovable/email/queue/process")({
                 },
                 { apiKey, sendUrl: process.env.LOVABLE_SEND_URL }
               )
+
+              // A 2xx response alone is not acknowledgement from the mail provider.
+              if (payload.label === 'broker-recontact' && confirmation?.success !== true) {
+                throw new Error('O envio do aviso de contato não foi confirmado.')
+              }
 
               // Log success
               await supabase.from('email_send_log').insert({

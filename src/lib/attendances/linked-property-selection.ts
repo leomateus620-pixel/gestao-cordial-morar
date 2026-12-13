@@ -12,6 +12,7 @@ const choice = z.union([
 ]);
 export const linkedPropertyOrderSchema = z.array(choice).max(historicalLimit);
 export const linkedPropertyChangesSchema = z.object({
+  secondaryOnly: z.boolean().optional(),
   expected: z.array(z.uuid()).max(historicalLimit),
   order: linkedPropertyOrderSchema,
   version: z.iso.datetime({ offset: true }).nullable(),

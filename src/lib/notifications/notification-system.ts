@@ -90,6 +90,17 @@ export const notificationTypeConfig: Readonly<Record<string, NotificationTypeCon
     durationMs: 7_000,
     groupable: false,
   },
+  atendimento_novo_contato: {
+    category: "attendance",
+    label: "Novo contato no atendimento",
+    icon: "attendance",
+    motion: "from-right",
+    sound: "soft",
+    ctaLabel: "Abrir atendimento",
+    priority: 4,
+    durationMs: 9000,
+    groupable: false,
+  },
   atendimento_atribuido: {
     category: "attendance",
     label: "Atendimento atribuído",
@@ -253,6 +264,18 @@ export function resolveNotificationDestination(
       ? notification.entityId
       : idFromLink(notification.link);
 
+  if (
+    notification.type === "atendimento_novo_contato" &&
+    entityId &&
+    storedPath === "/atendimentos" &&
+    idFromLink(notification.link) === entityId
+  ) {
+    const contact = new URL(notification.link!, "https://gestao-cordial.local").searchParams.get(
+      "contato",
+    );
+    if (contact && UUID_RE.test(contact))
+      return { path: "/atendimentos", search: { id: entityId, contato: contact } };
+  }
   if (notification.type.startsWith("atendimento_")) {
     return entityId ? { path: "/atendimentos", search: { id: entityId } } : null;
   }
