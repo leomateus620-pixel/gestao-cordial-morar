@@ -173,6 +173,23 @@ if (params.get("scenario") === "audit") {
     ),
   );
 }
+if (params.has("forwarded")) {
+  // Old registrations at the end of each portfolio, just assigned to the same broker.
+  for (const finalidade of ["compra", "aluguel"] as const) {
+    const firstContacts = rows.filter(
+      (row) => row.finalidade === finalidade && row.pipelineStage === "primeiro_contato",
+    );
+    firstContacts.slice(-2).forEach((row, i) => {
+      row.corretorId = brokerId;
+      row.corretorNome = "Ana Ribeiro";
+      row.imobiliaria = i ? "morar" : "cordial";
+      row.clienteNome = i ? "Davi Moreira" : "Laura Nunes";
+      row.criadoEm = i ? "2026-08-12T12:35:00Z" : "2026-09-20T16:10:00Z";
+      row.encaminhadoEm = i ? "2026-12-12T13:01:00Z" : "2026-12-12T13:00:00Z";
+      row.proximoRetorno = undefined;
+    });
+  }
+}
 const visitScenario = params.get("scenario") === "visitas";
 const propertyScenario = params.get("scenario") === "imoveis";
 const visitKey = `qa:atendimento-visitas:${params.get("run") ?? "base"}`;

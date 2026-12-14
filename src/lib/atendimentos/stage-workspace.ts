@@ -52,7 +52,8 @@ export function groupAttendancesByStage(items: readonly Atendimento[], clienteId
   return { base, byStage, counts };
 }
 
-export type StageAttendanceSort = "retorno" | "atualizacao" | "criacao" | "nome";
+export const DEFAULT_ATTENDANCE_SORT = "encaminhamento";
+export type StageAttendanceSort = "encaminhamento" | "retorno" | "atualizacao" | "criacao" | "nome";
 
 const nameCollator = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
 
@@ -62,32 +63,38 @@ function timestamp(value?: string) {
   return Number.isFinite(time) ? time : null;
 }
 
-function newestFirst(a?: string, b?: string) {
-  const left = timestamp(a);
-  const right = timestamp(b);
+function newestFirst(left: number | null, right: number | null) {
   if (left === right) return 0;
   if (left === null) return 1;
   if (right === null) return -1;
   return right - left;
 }
 
+function assignmentTime(item: Atendimento) {
+  return timestamp(item.encaminhadoEm) ?? timestamp(item.criadoEm);
+}
+
 /** Local search never changes the global stage counts or mutates the cached collection. */
 export function selectStageAttendances(
   items: readonly Atendimento[],
   query: string,
-  sort: StageAttendanceSort,
+  sort: StageAttendanceSort = DEFAULT_ATTENDANCE_SORT,
   now = new Date(),
 ): Atendimento[] {
   return items
     .filter((item) => atendimentoMatchesSearch(item, query))
     .sort((left, right) => {
       let compared = 0;
-      if (sort === "nome") {
+      if (sort === "encaminhamento") {
+        compared =
+          newestFirst(assignmentTime(left), assignmentTime(right)) ||
+          newestFirst(timestamp(left.criadoEm), timestamp(right.criadoEm));
+      } else if (sort === "nome") {
         compared = nameCollator.compare(left.clienteNome, right.clienteNome);
       } else if (sort === "criacao") {
-        compared = newestFirst(left.criadoEm, right.criadoEm);
+        compared = newestFirst(timestamp(left.criadoEm), timestamp(right.criadoEm));
       } else if (sort === "atualizacao") {
-        compared = newestFirst(left.atualizadoEm, right.atualizadoEm);
+        compared = newestFirst(timestamp(left.atualizadoEm), timestamp(right.atualizadoEm));
       } else {
         const leftAt = timestamp(left.proximoRetorno);
         const rightAt = timestamp(right.proximoRetorno);

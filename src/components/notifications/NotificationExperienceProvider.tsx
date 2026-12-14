@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useRealtimeNotifications } from "@/hooks/useRealtimeNotifications";
+import { attendanceListQueryKey } from "@/lib/atendimentos/query-cache";
 import {
   NotificationExperienceContext,
   type NotificationExperienceContextValue,
@@ -43,7 +44,6 @@ import { PushPermissionPrompt } from "@/components/notifications/PushPermissionP
 import { isPushConfigured } from "@/lib/push/firebase-config";
 import { enablePush } from "@/lib/push/push-client";
 import { useApp } from "@/store/app-store";
-
 
 function summarizeLoadedNotifications(items: NotificationRecord[]): NotificationSummary {
   const today = new Date().toDateString();
@@ -170,7 +170,6 @@ export function NotificationExperienceProvider({ children }: { children: ReactNo
     if (Notification.permission !== "granted" || !isPushConfigured()) return;
     void enablePush();
   }, [session?.id]);
-
 
   useEffect(() => {
     const onPreference = (event: Event) => {
@@ -341,6 +340,12 @@ export function NotificationExperienceProvider({ children }: { children: ReactNo
   const applyRealtimeNotifications = useCallback(
     (incoming: NotificationRecord[]) => {
       if (!session || activeUserId.current !== session.id || incoming.length === 0) return;
+      if (incoming.some((item) => item.type === "atendimento_atribuido")) {
+        void queryClient.invalidateQueries({
+          queryKey: attendanceListQueryKey(session.id),
+          exact: true,
+        });
+      }
       queryClient.setQueryData<InfiniteData<NotificationPage>>(notificationsKey, (current) => {
         if (!current) {
           return {

@@ -18,6 +18,10 @@ Os componentes usam `background`, `card`, `border`, `foreground`, `muted-foregro
 
 Os resumos de última ação servem apenas à consulta rápida. A consulta de histórico e o registro canônico da primeira abertura pertencem à ficha realmente aberta.
 
+O funil, a lista e a etapa ampliada começam em **Encaminhamento recente**. O servidor consulta em lotes o último `assigned_at` válido do corretor atual, somente para os atendimentos que a sessão pode ler. Na ausência de encaminhamento, vale o cadastro. Abrir a ficha, adicionar notas, registrar novo contato ou reagendar um retorno mantém a ordem. A notificação de atribuição atualiza a carteira do destinatário. A data exibida no cartão, na lista e no cabeçalho da ficha é sempre a de cadastro, no horário de Brasília.
+
+Na prévia com `scenario=audit&forwarded&role=corretor`, Laura foi encaminhada às 10h e Davi às 10h01. O [funil no computador](evidence/encaminhamentos-1363.png) mostra Davi primeiro, embora seu cadastro seja mais antigo. A [ficha no celular](evidence/cadastro-360.png) mantém a data original.
+
 ## Prévia isolada de desenvolvimento
 
 O projeto já possui prévias Vite em `tests/marketing` e `tests/vistoria`. Esta entrega segue o mesmo padrão, sem instalar Storybook:

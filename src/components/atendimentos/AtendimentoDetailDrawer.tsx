@@ -53,6 +53,7 @@ import {
   type AtendimentoActionPayload,
 } from "@/components/atendimentos/AtendimentoActionsDialog";
 import { pipelineStageUi } from "@/components/atendimentos/pipeline-ui";
+import { AtendimentoRegistrationDate } from "./AtendimentoRegistrationDate";
 import {
   addAttendanceNote,
   listAttendanceHistory,
@@ -78,7 +79,6 @@ import {
 import {
   describeAttendanceHistoryEvent,
   formatAtendimentoBudget,
-  formatDate,
   formatDateTime,
   formatExactDateTime,
   getPipelineContext,
@@ -237,7 +237,7 @@ export function AtendimentoDetailDrawer({
                   <SheetDescription className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-[var(--att-ink-secondary)]">
                     <span>{atendimentoFinalidadeLabel(atendimento.finalidade)}</span>
                     <span>{atendimento.corretorNome ?? "Corretor a definir"}</span>
-                    <span>Criado em {formatDate(atendimento.criadoEm)}</span>
+                    <AtendimentoRegistrationDate criadoEm={atendimento.criadoEm} prominent />
                   </SheetDescription>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">

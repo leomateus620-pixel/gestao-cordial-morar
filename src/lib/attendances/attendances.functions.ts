@@ -87,8 +87,7 @@ type DbRow = {
   updated_at: string;
 };
 
-// Timing columns are intentionally absent. They are only available through
-// management RPCs, never through the general attendance data path.
+// First-open and response-time metrics are reserved for management.
 const ATTENDANCE_SAFE_COLUMNS =
   "id,created_by,imobiliaria,cliente_id,cliente_nome,telefone,email,contato_preferencial,origem,fonte_prospeccao,finalidade,tipo_imovel,dormitorios,bairro_interesse,orcamento_min,orcamento_max,imovel_id,imovel_ref,imovel_codigo,imovel_descricao,imovel_endereco,imovel_bairro,imovel_cidade,imovel_tipo,imovel_valor,interesse_descricao,corretor_id,corretor_nome,prioridade,status,pipeline_stage,proximo_retorno,proximo_passo,observacoes,historico_inicial,motivo_perda,convertido_em_cliente,cliente_convertido_id,created_at,updated_at";
 
@@ -245,7 +244,7 @@ function validate(input: AtendimentoCreateInput) {
 }
 
 type Activity = Database["public"]["Functions"]["attendance_card_activity"]["Returns"][number];
-function withActivity(row: DbRow, activity?: Activity) {
+function withActivity(row: DbRow, activity?: Activity, encaminhadoEm?: string) {
   const stage =
     activity?.stage_at && activity.stage_to
       ? {
@@ -267,6 +266,7 @@ function withActivity(row: DbRow, activity?: Activity) {
         }
       : undefined;
   const item = rowToAtendimento(row, stage, lastAction);
+  item.encaminhadoEm = encaminhadoEm;
   item.ultimoContato = activity?.last_contact ?? undefined;
   item.totalNovosContatos = activity?.contacts;
   return item;
@@ -384,9 +384,17 @@ export const getAttendanceById = createServerFn({ method: "GET" })
         throw new Error(error.message);
       }
       if (!row) return { status: "not_found" };
-      const activity = await context.supabase.rpc("attendance_card_activity", { p_ids: [row.id] });
+      const { readAssignmentDates } = await import("./assignment-dates.server");
+      const [activity, dates] = await Promise.all([
+        context.supabase.rpc("attendance_card_activity", { p_ids: [row.id] }),
+        readAssignmentDates([row]),
+      ]);
       if (activity.error) throw new Error("Não foi possível conferir o último contato.");
-      const atendimento = withActivity(row as unknown as DbRow, activity.data?.[0]);
+      const atendimento = withActivity(
+        row as unknown as DbRow,
+        activity.data?.[0],
+        dates.get(row.id),
+      );
       if (atendimento.pipelineStage === "visita") {
         const visits = await upcomingVisits(context.supabase, [atendimento.id]);
         atendimento.visita = visits.get(atendimento.id) ?? null;
@@ -422,6 +430,8 @@ export const listAttendances = createServerFn({ method: "GET" })
 
     // Bounded presentation summaries, never the complete individual history.
     // Batch IDs to keep IN URLs small even after loading more than one API page.
+    const { readAssignmentDates } = await import("./assignment-dates.server");
+    const assignmentDates = new Map<string, string>();
     const activity = new Map<string, Activity>();
     const visits = new Map<string, AtendimentoVisita>();
     // At most three batches at once. The RPC selects one transition and one
@@ -437,11 +447,13 @@ export const listAttendances = createServerFn({ method: "GET" })
                 (!row.pipeline_stage && row.status === "visita_agendada"),
             )
             .map((row) => row.id);
-      const [page, visitPage] = await Promise.all([
+      const [page, visitPage, dates] = await Promise.all([
         context.supabase.rpc("attendance_card_activity", { p_ids: ids }),
         upcomingVisits(context.supabase, visitIds),
+        readAssignmentDates(batch),
       ]);
       if (page.error) throw new Error("Não foi possível conferir a atividade dos atendimentos.");
+      for (const [id, date] of dates) assignmentDates.set(id, date);
       for (const item of page.data ?? []) activity.set(item.attendance_id, item);
       for (const [id, visit] of visitPage) visits.set(id, visit);
     }
@@ -452,7 +464,7 @@ export const listAttendances = createServerFn({ method: "GET" })
       await Promise.all(batches);
     }
     return rows.map((row) => {
-      const atendimento = withActivity(row, activity.get(row.id));
+      const atendimento = withActivity(row, activity.get(row.id), assignmentDates.get(row.id));
       if (!isViewer && atendimento.pipelineStage === "visita")
         atendimento.visita = visits.get(row.id) ?? null;
       return atendimento;

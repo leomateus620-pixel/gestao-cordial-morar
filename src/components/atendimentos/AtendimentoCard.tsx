@@ -3,6 +3,7 @@ import { memo, useEffect, useRef } from "react";
 import { GripVertical, MessageCircle, UserRound } from "lucide-react";
 import { AttendancePriority } from "./AttendancePriority";
 import { AtendimentoCardMenu } from "./AtendimentoCardMenu";
+import { AtendimentoRegistrationDate } from "./AtendimentoRegistrationDate";
 import { StageIcon } from "./StageHeading";
 import { canSeeFinancialInsights } from "@/lib/access-control";
 import { useSession } from "@/lib/auth-mock";
@@ -173,6 +174,7 @@ export const AtendimentoCard = memo(function AtendimentoCard({
           </div>
         </header>
 
+        <AtendimentoRegistrationDate criadoEm={atendimento.criadoEm} />
         <p title={interest} className="att-interest">
           {interest}
           {price && <span> · {price}</span>}

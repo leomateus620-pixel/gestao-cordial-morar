@@ -67,6 +67,13 @@ afterEach(() => {
 });
 
 describe("conversa do primeiro contato na ficha", () => {
+  it("destaca a data original de cadastro em Brasília mesmo após transferência", async () => {
+    renderDrawer({ ...base, encaminhadoEm: "2026-12-14T12:35:00Z" }, true);
+    const date = await screen.findByText("Cadastrado em 31/10/2026 às 21:00");
+    expect(date.getAttribute("datetime")).toBe(base.criadoEm);
+    expect(calls.firstOpen).toBe(0);
+  });
+
   it("perfil consulta vê a conversa completa e nenhuma ação de escrita", async () => {
     renderDrawer({ ...base, historicoInicial: CONVERSA }, true);
     const sec = await screen.findByRole("region", { name: "Conversa do primeiro contato" });

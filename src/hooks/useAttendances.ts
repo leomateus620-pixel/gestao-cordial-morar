@@ -152,7 +152,11 @@ export function useAttendances(
               status: updated.status,
               atualizadoEm: updated.atualizadoEm,
             };
-          return updated;
+          // A transfer creates a new assignment in the database. Wait for the
+          // authorized list below rather than moving the card to its creation date.
+          if (item.corretorId !== updated.corretorId || item.imobiliaria !== updated.imobiliaria)
+            return item;
+          return { ...updated, encaminhadoEm: item.encaminhadoEm };
         }),
       );
       void qc.invalidateQueries({ queryKey: attendanceHistoryQueryKey(updated.id) });
@@ -160,7 +164,7 @@ export function useAttendances(
       if (onlyReturn) {
         void qc.invalidateQueries({ queryKey: context.queryKey, exact: true, refetchType: "none" });
         void qc.invalidateQueries({ queryKey: ["equipe-performance"] });
-      } else void invalidate();
+      } else return invalidate();
     },
     onError: (_error, _vars, context) => {
       if (context) void qc.invalidateQueries({ queryKey: context.queryKey, exact: true });
