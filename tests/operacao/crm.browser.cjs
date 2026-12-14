@@ -133,6 +133,43 @@ for (const w of [1363, 820, 390, 360])
       await recording.saveAs(output + "/videos/funil.webm");
     }
   });
+for (const width of [1363, 360]) {
+  test("Encaminhamentos recentes e cadastro original · " + width, async (t) => {
+    const p = await scenario(t, width, "&forwarded&role=corretor");
+    const checkOrder = async (rows) => {
+      await rows.first().getByText("Davi Moreira", { exact: true }).waitFor();
+      await rows.nth(1).getByText("Laura Nunes", { exact: true }).waitFor();
+      await rows.first().getByText("Cadastro · 12/08/2026 às 09:35").waitFor();
+    };
+    const firstStage = move(p, "primeiro_contato");
+    const cards = firstStage.locator("[data-attendance-card]");
+    await checkOrder(cards);
+    assert.equal(await p.evaluate(() => window.metrics.crm.firstOpens), 0);
+    await tap(p, btn(cards.first(), /Abrir atendimento de Davi/));
+    const detail = p.getByRole("dialog");
+    await detail.getByText("Cadastrado em 12/08/2026 às 09:35").waitFor();
+    await tap(p, btn(detail, "Fechar atendimento"));
+    await detail.waitFor({ state: "hidden" });
+    await checkOrder(cards);
+    await tap(p, btn(firstStage, "Expandir etapa Primeiro contato"));
+    await checkOrder(p.locator(".att-expanded [data-attendance-card]"));
+    assert.match(await p.locator("#attendance-stage-sort").innerText(), /Encaminhamento recente/);
+    await tap(p, btn(p, "Voltar ao funil"));
+    await tap(p, btn(p, "Lista"));
+    const rows = p.locator("[data-attendance-row]");
+    await checkOrder(rows);
+    const sort = p.getByLabel("Ordenar lista de atendimentos");
+    await sort.selectOption("criacao");
+    assert.doesNotMatch(await rows.first().innerText(), /Davi Moreira/);
+    await sort.selectOption("encaminhamento");
+    await checkOrder(rows);
+    await tap(p, btn(p, "Funil"));
+    await tap(p, p.getByRole("tab", { name: /Aluguéis/ }));
+    await checkOrder(cards);
+    assert.equal((await metrics(p)).overflow, 0);
+  });
+}
+
 test("Rolagem e foco voltam à coluna e ao recorte corretos", async (t) => {
   const p = await scenario(t, 1363);
   await ready(p);
@@ -213,7 +250,7 @@ test("Agenda exige confirmação e mantém a visita após recarregar", async (t)
   const p = await scenario(t, 1363, "&persist&run=visita");
   await ready(p);
   const visit = move(p, "visita");
-  const card = visit.locator("[data-attendance-card]").first(),
+  const card = visit.locator('[data-attendance-card]:has(.att-next[data-kind="late"])').first(),
     id = await card.getAttribute("id");
   await btn(card, "Regularizar visita").click();
   const dialog = p.getByRole("dialog", { name: "Agendar visita" });

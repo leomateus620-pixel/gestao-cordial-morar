@@ -103,6 +103,45 @@ test("local normalized search returns X of Y while preserving global counts and 
   );
 });
 
+test("o último encaminhamento vem primeiro mesmo após abertura, nota, novo contato ou retorno", () => {
+  const antigo = contact("antigo", {
+    criadoEm: "2026-10-25T09:00:00-03:00",
+    encaminhadoEm: "2026-10-25T09:00:00-03:00",
+    atualizadoEm: "2026-10-29T01:00:00Z",
+    ultimoContato: "2026-10-28T22:00:00Z",
+    proximoRetorno: "2026-10-26T08:00:00-03:00",
+  });
+  const primeiro = contact("primeiro", {
+    criadoEm: "2026-10-28T08:40:00-03:00",
+    encaminhadoEm: "2026-10-28T08:40:00-03:00",
+  });
+  const transferido = contact("transferido", {
+    criadoEm: "2026-08-01T10:00:00Z",
+    encaminhadoEm: "2026-10-28T11:41:00Z",
+    openedAt: "2026-10-28T11:42:00Z",
+  });
+  const items = [antigo, primeiro, transferido];
+  assert.deepEqual(selectStageAttendances(items, ""), [transferido, primeiro, antigo]);
+  assert.deepEqual(selectStageAttendances(items, "", "criacao"), [primeiro, antigo, transferido]);
+  assert.equal(selectStageAttendances(items, "", "retorno", now)[0], antigo);
+  assert.deepEqual(items, [antigo, primeiro, transferido]);
+});
+
+test("ordem padrão usa o cadastro sem encaminhamento e desempata por cadastro e id", () => {
+  const mesmaHora = "2026-10-28T11:00:00Z";
+  const items = [
+    contact("invalido", { criadoEm: "inválido", encaminhadoEm: "inválido" }),
+    contact("b", { encaminhadoEm: mesmaHora }),
+    contact("a", { encaminhadoEm: mesmaHora }),
+    contact("sem-corretor", { criadoEm: mesmaHora }),
+    contact("legado", { criadoEm: "2026-10-28T12:00:00Z", encaminhadoEm: "inválido" }),
+  ];
+  assert.deepEqual(
+    selectStageAttendances(items, "").map((item) => item.id),
+    ["legado", "sem-corretor", "a", "b", "invalido"],
+  );
+});
+
 test("follow-up sorting prioritizes actual overdue dates, then appointments, then absent/invalid dates", () => {
   const sorted = selectStageAttendances(
     [

@@ -237,6 +237,7 @@ export function normalizeAtendimento(
             },
           ],
     criadoEm,
+    encaminhadoEm: dateValue(raw.encaminhadoEm),
     atualizadoEm: dateValue(raw.atualizadoEm ?? raw.updatedAt) ?? criadoEm,
   };
 }

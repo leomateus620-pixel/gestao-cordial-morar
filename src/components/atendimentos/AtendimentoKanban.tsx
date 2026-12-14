@@ -2,7 +2,10 @@ import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Archive, ArrowLeft } from "lucide-react";
 import { useStageDrag } from "./useStageDrag";
 import { StageHeading, StageIcon } from "./StageHeading";
-import { selectStageAttendances } from "@/lib/atendimentos/stage-workspace";
+import {
+  groupAttendancesByStage,
+  selectStageAttendances,
+} from "@/lib/atendimentos/stage-workspace";
 import { AtendimentoCard } from "@/components/atendimentos/AtendimentoCard";
 import { useAttendanceReadOnly } from "./attendance-read-only";
 import type { AtendimentoActionPayload } from "@/components/atendimentos/AtendimentoActionsDialog";
@@ -45,39 +48,26 @@ export function AtendimentoKanban(props: Props) {
   const isDesktop = useIsDesktopViewport();
   const [showArchived, setShowArchived] = useState(false);
 
-  const grouped = useMemo(() => groupByStage(props.atendimentos), [props.atendimentos]);
-  const lostItems = useMemo(
-    () => props.atendimentos.filter((item) => item.pipelineStage === "perdido"),
+  const grouped = useMemo(
+    () => groupAttendancesByStage(selectStageAttendances(props.atendimentos, "")).byStage,
     [props.atendimentos],
   );
-  const waitingItems = useMemo(
-    () => props.atendimentos.filter((item) => item.pipelineStage === WAITING_PIPELINE_STAGE),
-    [props.atendimentos],
-  );
-  const archivedItems = useMemo(
-    () => props.atendimentos.filter((item) => item.pipelineStage === "arquivado"),
-    [props.atendimentos],
-  );
-  const activeItemCount = useMemo(
-    () =>
-      props.atendimentos.filter((item) => ACTIVE_PIPELINE_STAGES.includes(item.pipelineStage))
-        .length,
-    [props.atendimentos],
-  );
+  const archivedItems = grouped.arquivado;
+  const hasActiveItems = ACTIVE_PIPELINE_STAGES.some((stage) => grouped[stage].length > 0);
 
   if (props.selectedStage === "perdido") {
-    return <LostBoard {...props} items={lostItems} />;
+    return <LostBoard {...props} items={grouped.perdido} />;
   }
 
   if (props.selectedStage === WAITING_PIPELINE_STAGE) {
-    return <WaitingBoard {...props} items={waitingItems} />;
+    return <WaitingBoard {...props} items={grouped[WAITING_PIPELINE_STAGE]} />;
   }
 
   return (
     <div className="space-y-4">
       <Board {...props} grouped={grouped} desktop={isDesktop} />
 
-      {archivedItems.length > 0 && (activeItemCount === 0 || showArchived) ? (
+      {archivedItems.length > 0 && (!hasActiveItems || showArchived) ? (
         <TerminalResults {...props} items={archivedItems} />
       ) : archivedItems.length > 0 ? (
         <div className="flex items-center justify-between rounded-xl border border-[var(--att-border)] bg-[var(--att-surface)] px-3.5 py-2.5 text-xs text-[var(--att-ink-secondary)]">
@@ -265,18 +255,6 @@ function WaitingBoard({
   );
 }
 
-function groupByStage(items: Atendimento[]) {
-  const map = new Map<PipelineStage, Atendimento[]>(
-    ACTIVE_PIPELINE_STAGES.map((stage) => [stage, []]),
-  );
-  for (const atendimento of items) {
-    const current = map.get(atendimento.pipelineStage);
-    if (current) current.push(atendimento);
-  }
-  for (const [key, stage] of map) map.set(key, selectStageAttendances(stage, "", "retorno"));
-  return map;
-}
-
 type Position = { top: number; limit: number };
 type Memory = React.MutableRefObject<Map<string, Position>>;
 function Board({
@@ -289,7 +267,7 @@ function Board({
   desktop,
   ...props
 }: Props & {
-  grouped: Map<PipelineStage, Atendimento[]>;
+  grouped: Record<PipelineStage, Atendimento[]>;
   desktop: boolean;
   positions: Memory;
   scope: string;
@@ -341,7 +319,7 @@ function Board({
       {...(desktop && !readOnly ? bind : {})}
     >
       {stages.map((stage) => {
-        const items = grouped.get(stage) ?? [];
+        const items = grouped[stage];
         return (
           <Column
             key={stage}
@@ -419,11 +397,9 @@ function Column({
   const overdue = items.filter((item) => isAtendimentoOverdue(item)).length;
   const missing = items.filter((item) => !item.proximoRetorno && !item.visita).length;
   const index = drop
-    ? selectStageAttendances(
-        [...items, { ...drop, pipelineStage: stage }],
-        "",
-        "retorno",
-      ).findIndex((item) => item.id === drop.id)
+    ? selectStageAttendances([...items, { ...drop, pipelineStage: stage }], "").findIndex(
+        (item) => item.id === drop.id,
+      )
     : -1;
   const hint = drop && (
     <div className="att-drop" role="status">
@@ -431,7 +407,7 @@ function Column({
         ? "Solte para agendar a visita"
         : stage === "fechamento"
           ? "Solte para revisar o fechamento"
-          : pipelineStageLabel(stage) + " · posição " + (index + 1) + " por retorno"}
+          : pipelineStageLabel(stage) + " · posição " + (index + 1) + " por encaminhamento"}
     </div>
   );
   useLayoutEffect(() => {

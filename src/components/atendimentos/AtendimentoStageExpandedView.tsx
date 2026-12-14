@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  DEFAULT_ATTENDANCE_SORT,
   selectStageAttendances,
   type StageAttendanceSort,
 } from "@/lib/atendimentos/stage-workspace";
@@ -68,7 +69,7 @@ export function AtendimentoStageExpandedView({
   globalEmptyState,
 }: Props) {
   const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<StageAttendanceSort>("retorno");
+  const [sort, setSort] = useState<StageAttendanceSort>(DEFAULT_ATTENDANCE_SORT);
   const [limit, setLimit] = useState(INITIAL_STAGE_PAGE);
   const visible = useMemo(
     () => selectStageAttendances(atendimentos, query, sort),
@@ -182,6 +183,7 @@ export function AtendimentoStageExpandedView({
                 </div>
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value="encaminhamento">Encaminhamento recente</SelectItem>
                 <SelectItem value="retorno">Próximo retorno</SelectItem>
                 <SelectItem value="atualizacao">Atualização recente</SelectItem>
                 <SelectItem value="criacao">Criação recente</SelectItem>

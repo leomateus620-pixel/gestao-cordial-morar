@@ -241,6 +241,8 @@ export interface Atendimento {
   criadoPorId?: string;
   historico: AtendimentoHistorico[];
   criadoEm: string;
+  /** Instante da atribuição vigente ao corretor, mesmo após a primeira abertura. */
+  encaminhadoEm?: string;
   atualizadoEm: string;
 }
 
@@ -258,6 +260,7 @@ export type AtendimentoCreateInput = Omit<
   | "id"
   | "historico"
   | "criadoEm"
+  | "encaminhadoEm"
   | "atualizadoEm"
   | "convertidoEmCliente"
   | "clienteConvertidoId"

@@ -3,12 +3,14 @@ import { ArrowUpDown, MessageCircle, PhoneOff, UserRound } from "lucide-react";
 import { AtendimentoCardMenu } from "@/components/atendimentos/AtendimentoCardMenu";
 import { AttendancePriority } from "./AttendancePriority";
 import { AtendimentoCard } from "./AtendimentoCard";
+import { AtendimentoRegistrationDate } from "./AtendimentoRegistrationDate";
 import { StageIcon } from "./StageHeading";
 import { useAttendanceReadOnly } from "@/components/atendimentos/attendance-read-only";
 import type { AtendimentoCardDensity } from "@/components/atendimentos/AtendimentoCompactCard";
 import { pipelineStageUi } from "@/components/atendimentos/pipeline-ui";
 import { formatAttendanceInterestSummary } from "@/lib/atendimentos/commitment";
 import {
+  DEFAULT_ATTENDANCE_SORT,
   selectStageAttendances,
   type StageAttendanceSort,
 } from "@/lib/atendimentos/stage-workspace";
@@ -21,8 +23,6 @@ import {
   type PipelineStage,
 } from "@/types/atendimento";
 import { cn } from "@/lib/utils";
-
-export type ListSortMode = "padrao" | StageAttendanceSort;
 
 const INITIAL_LIST_PAGE = 50;
 const LIST_PAGE_STEP = 50;
@@ -56,13 +56,13 @@ export function AtendimentoListView({
 }: Props) {
   const isDesktop = useIsDesktopViewport();
   const readOnly = useAttendanceReadOnly();
-  const [sort, setSort] = useState<ListSortMode>("padrao");
+  const [sort, setSort] = useState<StageAttendanceSort>(DEFAULT_ATTENDANCE_SORT);
   const [limit, setLimit] = useState(INITIAL_LIST_PAGE);
 
-  const ordered = useMemo(() => {
-    if (sort === "padrao") return atendimentos;
-    return selectStageAttendances(atendimentos, "", sort);
-  }, [atendimentos, sort]);
+  const ordered = useMemo(
+    () => selectStageAttendances(atendimentos, "", sort),
+    [atendimentos, sort],
+  );
 
   const pinnedId = highlightId ?? activeDetailId;
   const shownCount = useMemo(() => {
@@ -82,17 +82,17 @@ export function AtendimentoListView({
           atendimento{ordered.length === 1 ? "" : "s"} · {scopeLabel}
         </p>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex items-center gap-1.5 text-[var(--att-ink-secondary)]">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <label className="inline-flex min-w-0 flex-wrap items-center gap-1.5 text-[var(--att-ink-secondary)]">
             <ArrowUpDown className="size-3.5 shrink-0" aria-hidden="true" />
             <span className="font-medium">Ordem:</span>
             <select
               aria-label="Ordenar lista de atendimentos"
               value={sort}
-              onChange={(event) => setSort(event.target.value as ListSortMode)}
+              onChange={(event) => setSort(event.target.value as StageAttendanceSort)}
               className="min-h-8 rounded-lg border border-[var(--att-border)] bg-[var(--att-surface)] px-2 text-xs font-semibold text-[var(--att-ink)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--att-primary)]"
             >
-              <option value="padrao">Padrão atual</option>
+              <option value="encaminhamento">Encaminhamento recente</option>
               <option value="retorno">Próximo retorno</option>
               <option value="atualizacao">Atualização recente</option>
               <option value="criacao">Criação recente</option>
@@ -144,7 +144,9 @@ export function AtendimentoListView({
                   <button
                     type="button"
                     onClick={() =>
-                      setSort((current) => (current === "retorno" ? "padrao" : "retorno"))
+                      setSort((current) =>
+                        current === "retorno" ? DEFAULT_ATTENDANCE_SORT : "retorno",
+                      )
                     }
                     className="inline-flex items-center gap-1 font-semibold text-[var(--att-ink)] hover:text-[var(--att-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--att-primary)]"
                   >
@@ -194,6 +196,7 @@ export function AtendimentoListView({
                       >
                         {name}
                       </button>
+                      <AtendimentoRegistrationDate criadoEm={atendimento.criadoEm} />
                       <p
                         title={interest}
                         className="mt-0.5 truncate text-[13px] text-[var(--att-ink-secondary)]"
