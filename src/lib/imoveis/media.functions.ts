@@ -10,6 +10,7 @@ import {
   type WatermarkVariant,
 } from "@/lib/imoveis/watermark-config";
 import type { PropertyImage } from "@/types/property";
+import { safeUploadFileName } from "@/lib/imoveis/media-path-rule";
 import { workerCallerSecret } from "@/lib/workers/hook-auth";
 import { rebaseGalleryMove, type GalleryMove } from "@/lib/imoveis/gallery-move";
 import {
@@ -269,7 +270,7 @@ export const createPropertyImageUploadUrl = createServerFn({ method: "POST" })
       processed: { path: string; token: string };
       thumbnail: { path: string; token: string };
     }> => {
-      const safe = data.fileName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-80);
+      const safe = safeUploadFileName(data.fileName);
       const id = crypto.randomUUID();
       if (data.uploadKey && !GALLERY_KEY_PATTERN.test(data.uploadKey))
         throw new Error("Identificador de foto inválido.");

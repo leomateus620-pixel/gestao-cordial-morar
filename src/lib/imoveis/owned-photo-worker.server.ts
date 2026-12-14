@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isUnsafeStoragePath } from "./media-path-rule";
 import { z } from "zod";
 import { checksum } from "@/lib/cordial-site/media-derivatives.server";
 import { WATERMARK_LIMITS } from "./watermark-config";
@@ -51,7 +52,7 @@ const message = (error: unknown) =>
   error instanceof Error ? error.message.slice(0, 200) : "O tratamento não foi concluído.";
 
 async function prepareOriginal(db: SupabaseClient, photo: Analysis) {
-  if (!photo.source_path || /(^https?:|\.\.|^\/)/i.test(photo.source_path))
+  if (!photo.source_path || photo.source_path.startsWith("/") || isUnsafeStoragePath(photo.source_path))
     throw new InvalidPublicationPhoto(
       "Original indisponível. Substitua a foto pelo arquivo sem marca-d’água.",
     );
