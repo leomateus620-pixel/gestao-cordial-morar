@@ -11,10 +11,11 @@ import {
   useState,
   type ReactElement,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Link } from "@tanstack/react-router";
-import { findDuplicateRentalContracts } from "@/lib/rentals/rentals.functions";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { startRentalInspection } from "@/lib/vistoria/vistoria.functions";
+import { findDuplicateRentalContracts, saveRentalForInspection } from "@/lib/rentals/rentals.functions";
 import { supabase } from "@/integrations/supabase/client";
 import {
   Home,
@@ -440,6 +441,11 @@ export function RentalFormModal({
   const [obs, setObs] = useState("");
   const [brand, setBrand] = useState<RentalBrand>("cordial");
   const [error, setError] = useState<string | null>(null);
+  const navigate = useNavigate();
+  const cache = useQueryClient();
+  const prepareEntry = useServerFn(saveRentalForInspection);
+  const startEntry = useServerFn(startRentalInspection);
+  const [openingEntry, setOpeningEntry] = useState(false);
   const checkDuplicates = useServerFn(findDuplicateRentalContracts);
   const [duplicates, setDuplicates] = useState<{ id: string; status: string }[] | null>(null);
   const duplicateAcknowledged = useRef(false);
@@ -731,6 +737,45 @@ export function RentalFormModal({
     }
   }
 
+  async function openDraftEntry() {
+    if (openingEntry || !isDraft || saveLock.current) return;
+    setError(null);
+    const issue = workspaceBaseIssues(input)[0];
+    if (issue) {
+      focusFieldInForm(issue.field);
+      setError(issue.label);
+      return;
+    }
+    if (brand === "ambas" && !template.modelBrand) {
+      focusFieldInForm("template-brand");
+      setError("Selecione a imobiliária do contrato para iniciar a vistoria.");
+      return;
+    }
+    setOpeningEntry(true);
+    try {
+      const found = await possibleDuplicates();
+      if (found.length) {
+        setDuplicates(found);
+        return;
+      }
+      const revision = await persistDraft();
+      const { contractId } = await prepareEntry({ data: { id: workspaceId, revision } });
+      void cache.invalidateQueries({ queryKey: ["rentals", "workspace-drafts"] });
+      await onConfirmed();
+      const result = await startEntry({ data: { contractId, kind: "entrada", suggestRooms: false } });
+      void cache.invalidateQueries({ queryKey: ["rental-entry-inspection", contractId] });
+      await navigate({
+        to: "/vistorias/$vistoriaId",
+        params: { vistoriaId: result.id },
+        search: { formulario: true },
+      });
+    } catch (cause) {
+      setError(friendlyWorkflowError(cause, "salvar"));
+    } finally {
+      setOpeningEntry(false);
+    }
+  }
+
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
@@ -812,6 +857,7 @@ export function RentalFormModal({
         >
           <div
             ref={content}
+            inert={openingEntry}
             className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-7 sm:py-6"
           >
             <div className="mx-auto grid max-w-[1120px] items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.9fr)]">
@@ -1500,13 +1546,31 @@ export function RentalFormModal({
                 </div>
                 <div data-rental-flow-step="vistorias" className="space-y-3 scroll-mt-4">
                   <h2 className="text-lg font-semibold">Vistorias</h2>
-                  <RentalEntryInspection
-                    contractId={initial?.id ?? null}
-                    sectionId="form-vistoria-entrada"
-                    rentalLabel={initial?.property.apelido}
-                    returnToForm={resumeForm}
-                    preventStart={dirty && isEdit}
-                  />
+                  {isDraft ? (
+                    <section className="space-y-3 rounded-xl border bg-card p-4">
+                      <h3 className="font-semibold">Vistoria de entrada</h3>
+                      <p className="text-sm text-muted-foreground">
+                        Salve a locação como pendente de assinatura e faça a vistoria agora.
+                        Você poderá gerar o contrato depois.
+                      </p>
+                      <Button
+                        type="button"
+                        className="min-h-11"
+                        disabled={openingEntry || isSaving || saveState === "saving"}
+                        onClick={() => void openDraftEntry()}
+                      >
+                        {openingEntry ? "Abrindo…" : "Salvar e iniciar vistoria de entrada"}
+                      </Button>
+                    </section>
+                  ) : (
+                    <RentalEntryInspection
+                      contractId={initial.id}
+                      sectionId="form-vistoria-entrada"
+                      rentalLabel={initial?.property.apelido}
+                      returnToForm={resumeForm}
+                      preventStart={dirty && isEdit}
+                    />
+                  )}
                   <RentalEntryInspection
                     contractId={initial?.id ?? null}
                     sectionId="form-vistoria-saida"
@@ -1582,7 +1646,7 @@ export function RentalFormModal({
               <Button
                 type="submit"
                 variant="outline"
-                disabled={isSaving || saveState === "saving"}
+                disabled={openingEntry || isSaving || saveState === "saving"}
                 className="min-h-11"
               >
                 {isDraft ? "Salvar rascunho" : "Salvar alterações"}

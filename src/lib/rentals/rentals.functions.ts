@@ -2074,6 +2074,41 @@ function materializeWorkspace(input: RentalWorkspaceInput) {
   };
 }
 
+/** Salva a pasta de entrada sem gerar, registrar ou conferir um documento de locação. */
+export const saveRentalForInspection = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ id: z.uuid(), revision: z.number().int().positive() }))
+  .handler(async ({ data, context }) => {
+    const draft = await loadWorkspaceDraft(context.supabase, data.id);
+    if (!draft) {
+      // A resposta da primeira tentativa pode ter se perdido depois do commit.
+      await assertRentalWorkflowAccess(context.supabase, data.id);
+      return { contractId: data.id };
+    }
+    if (draft.revision !== data.revision)
+      throw new Error("O rascunho mudou em outra tela. Reabra a pasta e confira os dados.");
+    if (draft.input.brand === "ambas" && !draft.input.template.modelBrand)
+      throw new Error("Selecione a imobiliária do contrato antes de iniciar a vistoria.");
+    const payload = materializeWorkspace(draft.input);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const result = requireResult(
+      await supabaseAdmin.rpc(
+        "rental_confirm_workflow_file" as never,
+        {
+          p_actor: context.userId,
+          p_id: data.id,
+          p_revision: String(data.revision),
+          p_document: null,
+          p_reviewed: false,
+          p_materialize: { ...payload, purpose: "inspection" },
+        } as never,
+      ),
+    ) as unknown as { contractId: string; reviewedAt: null };
+    if (result?.contractId !== data.id || result.reviewedAt !== null)
+      throw new Error("Não foi possível confirmar a pasta da locação.");
+    return { contractId: result.contractId };
+  });
+
 async function confirmWorkflowFile(
   actor: string,
   id: string,

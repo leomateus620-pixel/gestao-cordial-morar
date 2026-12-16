@@ -1,3 +1,4 @@
+import type { ReportData } from "./report";
 import type {
   InspectionKind,
   InspectionStatus,
@@ -20,7 +21,7 @@ export type InspectionRow = {
   property_id: string | null;
   rental_contract_id?: string | null;
   rental_property_id?: string | null;
-  term_conditions?: Record<string, string>;
+  term_conditions?: ReportData;
   term_purpose?: "residencial" | "comercial" | null;
   term_address?: string | null;
   term_city?: string | null;

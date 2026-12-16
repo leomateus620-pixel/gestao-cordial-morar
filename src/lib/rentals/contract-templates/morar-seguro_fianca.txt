@@ -86,7 +86,7 @@ CLÁUSULA SÉTIMA – DAS OBRIGAÇÕES
 
 7.7 Qualquer acidente que porventura venha a ocorrer no imóvel por culpa ou dolo do(a) LOCATÁRIO(A), o mesmo ficará obrigado a pagar todas as despesas por danos causados ao imóvel, além da multa prevista na Cláusula Oitava, devendo restituir o imóvel no estado em que o encontrou no momento da vistoria.
 
-7.8 Caso o imóvel seja colocado à venda, e o(a) LOCATÁRIO(A) não exerça o direito de preferência, fica o(a) LOCATÁRIO(A) obrigada a permitir a visitação de terceiros interessados na compra do imóvel ora locado, desde que com hora marcada, sendo que em caso de apresentar qualquer empecilho às visitações poderá ser rescindido o presente contrato, nos termos da Cláusula Oitava.
+{{clausula_venda}}
 
 CLÁUSULA OITAVA – DA INFRAÇÃO CONTRATUAL
 

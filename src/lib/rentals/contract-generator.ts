@@ -1,3 +1,4 @@
+import { SALE_CLAUSES } from "./contract-templates/sale";
 /**
  * Montagem pura da minuta de contrato de locação a partir dos modelos
  * aprovados (Cordial/Morar × fiador/caução/seguro-fiança) e da cláusula
@@ -32,7 +33,8 @@ export type ContractData = {
   locatarios: ContractParty[];
   fiadores: ContractParty[];
   imovelEndereco: string;
-  matricula: string;
+  matricula?: string;
+  forSale?: boolean;
   bensFiadores: string;
   dataInicio: string; // ISO yyyy-mm-dd
   dataAssinatura: string; // ISO
@@ -173,7 +175,12 @@ export function fillContract(template: string, d: ContractData): string {
     locatarios: partyBlock(d.locatarios, "LOCATÁRIO(A)", "LOCATÁRIO(A)"),
     fiadores: partyBlock(d.fiadores, "FIADOR(ES)/PRINCIPAL(IS) PAGADOR(ES)", "FIADOR(ES)"),
     imovel_endereco: orNeed(endereco, "endereço do imóvel"),
-    matricula: orNeed(d.matricula, "matrícula do imóvel"),
+    matricula: d.matricula?.trim()
+      ? `, registrado na Matrícula nº ${d.matricula.trim()}, do Cartório de Registro de Imóveis de Santa Rosa, RS`
+      : "",
+    clausula_venda: d.forSale === undefined
+      ? need("disponibilidade para venda")
+      : d.forSale ? SALE_CLAUSES.available : SALE_CLAUSES.future,
     bens_fiadores: orNeed(d.bensFiadores, "bens oferecidos pelos fiadores"),
     data_inicio: dateExtenso(d.dataInicio) || need("data de início"),
     data_assinatura: dateExtenso(d.dataAssinatura) || need("data de assinatura"),

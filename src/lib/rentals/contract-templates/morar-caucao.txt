@@ -8,7 +8,7 @@ As partes acima qualificadas têm justo e acertado celebrar o presente Contrato 
 
 CLÁUSULA PRIMEIRA – DO OBJETO
 
-1.1 O presente instrumento tem por finalidade a locação do imóvel localizado na {{imovel_endereco}}, registrado na Matrícula nº {{matricula}}, do Cartório de Registro de Imóveis de Santa Rosa, RS, livre e desonerado, de propriedade do(a) LOCADOR(A), para fim exclusivamente residencial/comercial.
+1.1 O presente instrumento tem por finalidade a locação do imóvel localizado na {{imovel_endereco}}{{matricula}}, livre e desonerado, de propriedade do(a) LOCADOR(A), para fim exclusivamente residencial/comercial.
 
 1.2 O imóvel locado possui instalações elétricas e hidráulicas em perfeito estado de funcionamento, bem como as portas e acessórios funcionando, conforme especificado no termo de vistoria que integra o presente contrato, devendo o(a) LOCATÁRIO(A) mantê-lo desta forma.
 
@@ -88,9 +88,7 @@ CLÁUSULA SÉTIMA – DAS OBRIGAÇÕES
 
 7.7 Qualquer acidente que porventura venha a ocorrer no imóvel por culpa ou dolo do(a) LOCATÁRIO(A), o mesmo ficará obrigado a pagar todas as despesas por danos causados ao imóvel, além da multa prevista na Cláusula Oitava, devendo restituir o imóvel no estado em que o encontrou no momento da vistoria.
 
-7.8 Caso o imóvel seja colocado à venda, e o(a) LOCATÁRIO(A) não exerça o direito de preferência, fica o(a) LOCATÁRIO(A) obrigado(a) a permitir a visitação de terceiros interessados na compra do imóvel ora locado, desde que com hora marcada, sendo que em caso de apresentar qualquer empecilho às visitações poderá ser rescindido o presente contrato, nos termos da Cláusula Oitava.
-
-7.8 O(A) LOCATÁRIO(A) tem pleno conhecimento de que o imóvel locado está disponível para venda, sendo o(a) LOCATÁRIO(A) obrigado(a) a permitir a visitação de terceiros interessados na compra do imóvel, desde que com hora marcada, sendo que em caso de apresentar qualquer empecilho às visitações poderá ser rescindido o presente contrato, nos termos da Cláusula Oitava.
+{{clausula_venda}}
 
 CLÁUSULA OITAVA – DA INFRAÇÃO CONTRATUAL
 

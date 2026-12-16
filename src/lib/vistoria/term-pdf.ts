@@ -20,7 +20,7 @@ import {
   type PdfPhoto,
   type PdfRoom,
 } from "./pdf";
-import { CONDITIONS, CONDITION_KEYS, type InspectionTerm } from "./term";
+import type { InspectionTerm } from "./term";
 import logos from "./term-logos.json";
 import { TERM_BRANDS } from "./term-brands";
 
@@ -255,8 +255,11 @@ export async function renderInspectionTerm(
   else if (model.property.endereco) paragraph(`Imóvel vistoriado: ${model.property.endereco}.`);
   heading("RELATÓRIO");
   if (term.purpose) paragraph(`Destinação do imóvel: ${term.purpose}.`);
-  for (const k of CONDITION_KEYS)
-    if (term.conditions[k]?.trim()) labelled(CONDITIONS[k].toUpperCase() + ":", term.conditions[k]);
+  for (const topic of term.topics) {
+    ensure(leading * 2 + 6);
+    labelled(topic.title.trim().toUpperCase() + ":", topic.body.trim());
+    if (topic.observation.trim()) labelled("OBS:", topic.observation.trim());
+  }
   if (model.furnished && model.furnished !== "Não informado")
     paragraph(`Mobiliado: ${model.furnished}.`);
   if (model.cleaning && model.cleaning !== "Não informado")

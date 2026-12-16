@@ -1,4 +1,6 @@
-import { CONDITIONS, CONDITION_KEYS, isRentalTerm } from "@/lib/vistoria/term";
+import { InspectionKeys } from "./inspection-keys";
+import { InspectionReport } from "./inspection-report";
+import { isRentalTerm } from "@/lib/vistoria/term";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useDraftRow, useDrafts } from "@/lib/vistoria/drafts";
@@ -14,8 +16,7 @@ import {
 } from "@/lib/vistoria/model";
 import { inspectionPropertyCodes } from "@/lib/vistoria/ui";
 import { useLocalQueue, useSaver } from "@/lib/vistoria/use-inspection";
-import { updateInspectionBasics, type InspectionFull } from "@/lib/vistoria/vistoria.functions";
-import { useServerFn } from "@tanstack/react-start";
+import type { InspectionFull } from "@/lib/vistoria/vistoria.functions";
 import { X } from "lucide-react";
 
 type Saver = ReturnType<typeof useSaver>;
@@ -30,7 +31,6 @@ export function DataTab({
   saver: Saver;
 }) {
   const i = data.inspection;
-  const upd = useServerFn(updateInspectionBasics);
   const toLocal = (iso: string | null) => {
     if (!iso) return "";
     const d = new Date(iso);
@@ -147,25 +147,11 @@ export function DataTab({
                 maxLength={160}
               />
             </label>
-            <details className="rounded-md border p-3">
-              <summary className="cursor-pointer text-sm font-semibold">
-                Condições gerais do imóvel
-              </summary>
-              {CONDITION_KEYS.map((k) => (
-                <label key={k} className="mt-3 block text-sm">
-                  {CONDITIONS[k]}
-                  <Textarea
-                    maxLength={2000}
-                    value={current.term_conditions?.[k] ?? ""}
-                    onChange={(e) =>
-                      draft.set({
-                        term_conditions: { ...current.term_conditions, [k]: e.target.value },
-                      })
-                    }
-                  />
-                </label>
-              ))}
-            </details>
+            <InspectionReport
+              value={current.term_conditions}
+              readOnly={readOnly}
+              onChange={(term_conditions) => draft.set({ term_conditions })}
+            />
           </>
         )}
         <div className="grid grid-cols-2 gap-2">
@@ -309,60 +295,7 @@ export function DataTab({
             + Participante
           </button>
         </div>
-        <div>
-          <span className="mb-1 block text-xs font-semibold text-foreground/60">
-            Chaves e controles
-          </span>
-          {form.keys.map((k, idx) => (
-            <div key={idx} className="mb-2 flex gap-2">
-              <Input
-                aria-label="Quantidade"
-                type="number"
-                min={0}
-                className="h-11 w-20"
-                value={k.quantidade}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    keys: form.keys.map((x, j) =>
-                      j === idx ? { ...x, quantidade: Number(e.target.value) || 0 } : x,
-                    ),
-                  })
-                }
-              />
-              <Input
-                aria-label="Descrição"
-                className="h-11"
-                value={k.descricao}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    keys: form.keys.map((x, j) =>
-                      j === idx ? { ...x, descricao: e.target.value } : x,
-                    ),
-                  })
-                }
-              />
-              <button
-                type="button"
-                aria-label="Remover"
-                className="grid size-11 shrink-0 place-items-center"
-                onClick={() => setForm({ ...form, keys: form.keys.filter((_, j) => j !== idx) })}
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-          ))}
-          <button
-            type="button"
-            className="min-h-11 text-sm font-medium text-primary"
-            onClick={() =>
-              setForm({ ...form, keys: [...form.keys, { descricao: "", quantidade: 1 }] })
-            }
-          >
-            + Chave/controle
-          </button>
-        </div>
+        <InspectionKeys value={form.keys} onChange={(keys) => setForm({ ...form, keys })} />
         <label className="block">
           <span className="mb-1 block text-xs font-semibold text-foreground/60">
             Observações gerais

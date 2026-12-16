@@ -13,6 +13,7 @@ import {
   useSyncExternalStore,
   type PropsWithChildren,
 } from "react";
+import { inspectionKeyProblem } from "./inspection-keys";
 import { DraftController } from "./draft-controller";
 import { conflictingFields, draftKey, type DraftEntity } from "./draft-model";
 import { listDrafts, putDraft, removeDraft } from "./local-store";
@@ -51,6 +52,10 @@ export function InspectionDraftProvider({
       new DraftController({ put: putDraft, remove: removeDraft }, async (entry) => {
         if (!userId || entry.userId !== userId)
           throw new Error("Conta alterada. Abra a vistoria novamente.");
+        if (entry.entity === "inspection" && "keys" in entry.patch) {
+          const problem = inspectionKeyProblem(entry.patch.keys);
+          if (problem) throw new Error(problem.message);
+        }
         const full = await get({ data: { id: inspectionId } });
         qc.setQueryData(inspectionKey(inspectionId, userId), full);
         const remote =

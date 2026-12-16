@@ -18,7 +18,7 @@ import { STATUS_LABEL, type InspectionStatus } from "@/lib/vistoria/model";
 
 /**
  * Termo de vistoria de entrada ou de saída de um aluguel. Regras puras em
- * entry-inspection.ts: entrada exige contrato salvo e conferido; saída exige a
+ * entry-inspection.ts: entrada exige pasta salva; saída exige a
  * entrada concluída com o termo registrado. Uma vistoria por tipo e contrato.
  */
 export function RentalEntryInspection({
@@ -73,12 +73,6 @@ export function RentalEntryInspection({
           })
         : entryInspectionAction({
             contractId,
-            gate: {
-              unlocked: state.unlocked,
-              reviewedDocumentId: null,
-              reviewedAt: state.reviewedAt,
-              missing: state.missing,
-            },
             existingInspectionId: state.existingInspectionId,
           });
 
@@ -87,11 +81,11 @@ export function RentalEntryInspection({
   const external = isExit ? state?.exitExternalTerm : state?.entryExternalTerm;
   const target = isExit ? state?.exitImport : state?.entryImport;
   const attachmentBlocked = !contractId
-    ? "No Checklist do contrato, use Confirmar e salvar contrato. Depois volte a Vistorias."
+    ? "Salve a pasta de locação para iniciar a vistoria."
     : preventStart
-      ? "Use Salvar alterações e depois confira a revisão atual no Checklist do contrato."
+      ? "Para anexar um PDF externo, salve as alterações e confira o contrato atualizado."
       : !state?.unlocked
-        ? "No Checklist do contrato, use Marcar como conferido no documento da revisão atual."
+        ? "Para anexar um PDF externo, confira o contrato da revisão atual no checklist."
         : isExit && !state.exitUnlocked
           ? "Conclua ou confira o termo de entrada para liberar a saída."
           : target?.finalized
@@ -243,7 +237,7 @@ export function RentalEntryInspection({
           )}
           {preventStart && action?.kind === "start" && (
             <p className="text-sm text-muted-foreground">
-              Salve os dados e confira a versão atual para iniciar a vistoria.
+              Salve as alterações para iniciar a vistoria.
             </p>
           )}
           {!external && (
@@ -262,7 +256,7 @@ export function RentalEntryInspection({
           {!external && attachmentBlocked && (
             <p className="w-full text-xs text-muted-foreground">{attachmentBlocked}</p>
           )}
-          {!external && !attachmentBlocked && action?.kind === "blocked" && (
+          {!external && action?.kind === "blocked" && (
             <p className="flex min-w-0 items-start gap-2 rounded-2xl border border-dashed border-foreground/12 px-3.5 py-3 text-xs font-medium leading-5 text-foreground/55">
               <ShieldCheck className="mt-0.5 size-4 shrink-0" />
               {action.reason}

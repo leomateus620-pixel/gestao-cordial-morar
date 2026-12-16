@@ -82,7 +82,7 @@ Qualquer acidente que porventura venha a ocorrer no imóvel por culpa ou dolo do
 
 Quando ocorrer a devolução do imóvel para o(a) LOCADOR(A), a pintura nova (se for o caso) e eventuais reparos de obrigação do(a) LOCATÁRIO(A) devem ser realizados por meio de profissionais indicados pela imobiliária CORDIAL IMÓVEIS LTDA.
 
-Caso o imóvel seja colocado à venda, e o(a) LOCATÁRIO(A) não exerça o direito de preferência, fica o(a) LOCATÁRIO(A) obrigado a permitir a visitação de terceiros interessados na compra do imóvel ora locado, desde que com hora marcada, sendo que em caso de apresentar qualquer empecilho às visitações poderá ser rescindido o presente contrato, nos termos da Cláusula Oitava.
+{{clausula_venda}}
 
 CLÁUSULA OITAVA – DA INFRAÇÃO CONTRATUAL
 

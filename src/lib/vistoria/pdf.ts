@@ -46,6 +46,7 @@ export type PdfRoom = {
 };
 export type PdfModel = {
   term?: InspectionTerm;
+  report?: Pick<InspectionTerm, "topics" | "purpose">;
   brand: "cordial" | "morar";
   numero: number;
   kind: InspectionKind;
@@ -110,10 +111,22 @@ export function wrapText(text: string, font: PDFFont, size: number, width: numbe
     let line = "";
     for (const word of para.split(/\s+/).filter(Boolean)) {
       let w = word;
-      // Palavras longas (URLs, códigos) são quebradas por caractere para não cortar.
-      while (font.widthOfTextAtSize(w, size) > width) {
-        let cut = w.length - 1;
-        while (cut > 1 && font.widthOfTextAtSize(w.slice(0, cut), size) > width) cut--;
+      // Limite a medição a um trecho próximo da largura da linha, mesmo em códigos
+      // com milhares de caracteres sem espaços.
+      while (w.length > 1) {
+        let cut = 1;
+        let end = Math.min(64, w.length);
+        while (font.widthOfTextAtSize(w.slice(0, end), size) <= width) {
+          cut = end;
+          if (cut === w.length) break;
+          end = Math.min(end * 2, w.length);
+        }
+        if (cut === w.length) break;
+        while (end - cut > 1) {
+          const mid = Math.floor((cut + end) / 2);
+          if (font.widthOfTextAtSize(w.slice(0, mid), size) <= width) cut = mid;
+          else end = mid;
+        }
         if (line) {
           out.push(line);
           line = "";
@@ -273,6 +286,16 @@ export async function buildInspectionPdf(
   );
   kv("Mobiliado", model.furnished);
   kv("Limpeza", model.cleaning);
+  if (model.report) {
+    heading("Relatório");
+    if (model.report.purpose) kv("Destinação do imóvel", model.report.purpose);
+    for (const topic of model.report.topics) {
+      ensure(40);
+      para(topic.title.trim().toUpperCase(), { f: bold });
+      para(topic.body.trim());
+      if (topic.observation.trim()) kv("OBS", topic.observation.trim());
+    }
+  }
   heading("Medidores e chaves");
   for (const k of Object.keys(METER_LABEL) as Array<keyof Meters>) {
     const m = model.meters[k];
