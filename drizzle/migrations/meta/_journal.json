@@ -1114,6 +1114,13 @@
       "when": 1797277591624,
       "tag": "0158_site_photo_path_rule",
       "breakpoints": true
+    },
+    {
+      "idx": 159,
+      "version": "7",
+      "when": 1797430025685,
+      "tag": "0159_rental_inspection_before_contract",
+      "breakpoints": true
     }
   ]
 }
