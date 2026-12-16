@@ -1,3 +1,4 @@
+import { reportTopics, reportProblem } from "@/lib/vistoria/report";
 import { TERM_BRANDS } from "@/lib/vistoria/term-brands";
 import {
   institutionalTerm,
@@ -52,7 +53,9 @@ export function ReviewTab({
   const i = data.inspection;
   const term = useMemo(() => institutionalTerm(data) ?? null, [data]);
   const standardReport = isRentalTerm(i.kind) && !term;
-  const termIssues = term?.issues.length ?? 0;
+  const topics = isRentalTerm(i.kind) ? reportTopics(i.term_conditions) : [];
+  const reportError = reportProblem(topics);
+  const termIssues = (term?.issues.length ?? 0) + Number(Boolean(reportError));
   const drafts = useDrafts();
   const [reviewed, setReviewed] = useState(false);
   const summary = assessmentSummary(data.items),
@@ -207,6 +210,21 @@ export function ReviewTab({
               )}
             </div>
           )}
+          {isRentalTerm(i.kind) && (
+            <section className="my-3 space-y-2 rounded-xl border p-3 text-sm">
+              <h3 className="font-semibold">Relatório do imóvel</h3>
+              {topics.map((topic, index) => (
+                <div key={index} className="whitespace-pre-wrap break-words">
+                  <strong>{topic.title}: </strong>{topic.body}
+                  {topic.observation.trim() && <p><strong>OBS: </strong>{topic.observation}</p>}
+                </div>
+              ))}
+              {reportError && <p className="text-destructive">{reportError}</p>}
+              <button type="button" className="min-h-11 font-semibold text-primary" onClick={() => onJump()}>
+                {topics.length ? "Editar relatório" : "Adicionar tópicos ou usar o modelo"}
+              </button>
+            </section>
+          )}
           {rental ? (
             <ul className="mt-3 grid gap-2 sm:grid-cols-2" aria-label="Cômodos no termo">
               {data.rooms.map((room) => {
@@ -310,7 +328,7 @@ export function ReviewTab({
                               .filter(([k]) => k !== "clientKey")
                               .map(
                                 ([k, value]) =>
-                                  `${draftFieldLabel(k)}: ${typeof value === "string" ? value : JSON.stringify(value)}`,
+                                  `${draftFieldLabel(k)}: ${typeof value === "string" ? value : draftValue(value)}`,
                               )
                               .join("\n")}
                           </p>
@@ -389,7 +407,7 @@ export function ReviewTab({
               className="mt-1 size-5 shrink-0 accent-primary"
             />
             {rental
-              ? "Revisei os cômodos, as fotos e as descrições do termo."
+              ? "Revisei o relatório, os cômodos e as fotos. Confirmo que os textos correspondem ao que observei."
               : "Revisei os dados, a aplicabilidade dos itens e os alertas de qualidade. Confirmo o que foi observado."}
           </label>
 
@@ -667,6 +685,14 @@ function draftFieldLabel(field: string) {
   return (
     (
       {
+        term_conditions: "Relatório do imóvel",
+        topics: "Tópicos",
+        title: "Título",
+        body: "Descrição",
+        observation: "Observações",
+        keys: "Chaves e controles",
+        descricao: "Descrição",
+        quantidade: "Quantidade",
         material: "Material",
         color: "Cor",
         damage: "Avaria",

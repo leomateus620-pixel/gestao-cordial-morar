@@ -44,6 +44,7 @@ const base = (over: Partial<ContractData> = {}): ContractData => ({
   locatarios: [party],
   fiadores: [],
   imovelEndereco: "Rua A, n° 1",
+  forSale: false,
   matricula: "123",
   bensFiadores: "",
   dataInicio: "2026-12-01",
@@ -124,4 +125,15 @@ describe("geração de contrato", () => {
     expect(reaisPorExtenso(935)).toBe("novecentos e trinta e cinco reais");
     expect(reaisPorExtenso(1001)).toBe("mil e um reais");
   });
+});
+
+it("cada modelo gera uma única cláusula 7.8 conforme a disponibilidade", () => {
+  for (const brand of ["cordial", "morar"] as const)
+    for (const guarantee of ["caucao", "fiador", "seguro_fianca"] as const)
+      for (const forSale of [true, false]) {
+        const text = fillContract(tpl(`${brand}-${guarantee}`), base({ brand, guarantee, forSale }));
+        expect(text.match(/^7\.8 /gm)).toHaveLength(1);
+        expect(text.includes("está disponível para venda")).toBe(forSale);
+        expect(text.includes("Caso o imóvel seja colocado à venda")).toBe(!forSale);
+      }
 });

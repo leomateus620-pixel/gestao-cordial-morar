@@ -1,4 +1,5 @@
-import { institutionalTerm, reviewedTermText } from "./term";
+import { reportProblem } from "./report";
+import { institutionalTerm, isRentalTerm, reviewedTermText, inspectionTerm } from "./term";
 import {
   pathBelongsTo,
   emptyMeters,
@@ -34,6 +35,9 @@ export function toPdfModel(
   const conf = i.property_snapshot?.confirmado ?? {};
   const codes = inspectionPropertyCodes(cad) || "Sem código";
   const term = institutionalTerm(full);
+  const report = !term && isRentalTerm(i.kind) ? inspectionTerm(full) : undefined;
+  const problem = reportProblem(term?.topics ?? report?.topics ?? []);
+  if (problem && !opts.draft) throw new Error(problem);
   if (term && !term.brand) throw new Error(term.issues[0]);
   if (i.agency !== "cordial" && i.agency !== "morar")
     throw new Error("Confirme a imobiliária da vistoria.");
@@ -59,6 +63,7 @@ export function toPdfModel(
   }
   return {
     term,
+    report: report && { topics: report.topics, purpose: report.purpose },
     brand: i.agency,
     numero: i.numero,
     kind: i.kind,

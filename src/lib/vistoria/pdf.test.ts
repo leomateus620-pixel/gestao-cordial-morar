@@ -168,3 +168,11 @@ test("todas as colunas, legendas extensas e assinaturas ficam nas margens", asyn
     PDFPage.prototype.drawImage = drawImage;
   }
 });
+
+test("a descrição de 4000 caracteres sem espaços não perde trechos nem sai da página", async () => {
+  const f = await (await PDFDocument.create()).embedFont(StandardFonts.TimesRoman);
+  const description = "A".repeat(4000);
+  const lines = wrapText(description, f, 11, 482);
+  assert.equal(lines.join(""), description);
+  assert.ok(lines.every((line) => f.widthOfTextAtSize(line, 11) <= 482));
+});

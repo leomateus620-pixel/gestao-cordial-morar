@@ -1,18 +1,6 @@
+import { reportTopics } from "./report";
 import { propertyFamily, type Meters } from "./model";
 import type { InspectionData, NoteRow, RentalTermParty } from "./types";
-
-export const CONDITIONS = {
-  pintura: "Pintura",
-  fechaduras: "Trincos e fechaduras",
-  eletrica: "Parte elétrica",
-  hidraulica: "Parte hidráulica",
-  pisos: "Pisos e azulejos",
-  janelas: "Vidraças e janelas",
-} as const;
-export const CONDITION_KEYS = Object.keys(CONDITIONS) as [
-  keyof typeof CONDITIONS,
-  ...(keyof typeof CONDITIONS)[],
-];
 
 export type TermParty = { role: "Locador" | "Locatário"; name: string; qualification: string };
 export type TermBrand = "cordial" | "morar";
@@ -140,7 +128,7 @@ export function inspectionTerm(full: InspectionData) {
         `Cômodos → ${r.name}: registre a descrição do ambiente ou o motivo que impediu a vistoria e revise o relato.`,
       );
   }
-  return { brand, address, purpose, city, parties, issues, conditions: i.term_conditions ?? {} };
+  return { brand, address, purpose, city, parties, issues, topics: reportTopics(i.term_conditions) };
 }
 /** Approved institutional wording exists only for residential entry; other combinations use the standard report. */
 export function institutionalTerm(full: InspectionData) {

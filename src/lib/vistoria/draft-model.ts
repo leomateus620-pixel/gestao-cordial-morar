@@ -1,3 +1,4 @@
+import { keysSchema } from "./inspection-keys";
 /** Text drafts belong to a user, inspection, room, entity and field set. */
 export type DraftEntity =
   | "item"
@@ -42,6 +43,11 @@ export function displacedDraft(previous: DraftEntry | undefined, incoming: Draft
 export function conflictingFields(entry: DraftEntry, remote: Record<string, unknown>) {
   return Object.keys(entry.patch).filter((k) => {
     const base = entry.base[k];
+    // O servidor remove espaços das extremidades ao confirmar uma geração.
+    if (entry.entity === "inspection" && k === "keys") {
+      const normalized = keysSchema.safeParse(base);
+      if (normalized.success && equalDraftValue(remote[k], normalized.data)) return false;
+    }
     // Versões anteriores removiam espaços nas extremidades de cada salvamento do relato.
     if (
       entry.entity === "note" &&

@@ -107,3 +107,33 @@ for (const brand of ["cordial", "morar"] as const)
     assert.notEqual(next.path, output.path);
     assert.deepEqual((await f.download(1)).bytes, stored.bytes);
   });
+
+test("relatório editado e chave longa chegam ao termo, à saída e ao arquivo versionado", async (t) => {
+  const db = await rentalDatabase(t);
+  const f = await seedTerm(db, "cordial");
+  const legacy = inspectionTerm(await f.snapshot());
+  assert.equal(legacy.topics.length, 6);
+  assert.match(legacy.topics[0].body, /Pintura fosca/);
+  const topics = [
+    { body: "Teste de abertura", title: "Portão", observation: "Controle substituído" },
+  ];
+  const keys = [{ quantidade: 1, descricao: "A".repeat(4000) }];
+  await db.query("update inspections set term_conditions=$2, keys=$3 where id=$1", [
+    inspectionId,
+    { topics },
+    JSON.stringify(keys),
+  ]);
+  const snapshot = await f.snapshot();
+  const model = toPdfModel(snapshot, { draft: false, version: 1 });
+  assert.deepEqual(model.term?.topics, topics);
+  assert.deepEqual(model.keys, keys);
+  const exit = structuredClone(snapshot);
+  exit.inspection.kind = exit.inspection.rental_kind = "saida";
+  assert.deepEqual(toPdfModel(exit, { draft: false, version: 1 }).report?.topics, topics);
+  const invalid = structuredClone(snapshot);
+  invalid.inspection.term_conditions = { topics: [{ ...topics[0], body: " " }] };
+  await assert.rejects(f.emit(invalid), /tópico 1/);
+  const result = await f.emit(snapshot);
+  assert.deepEqual((await f.download(1)).bytes, result.bytes);
+  assert.equal(result.version, 1);
+});

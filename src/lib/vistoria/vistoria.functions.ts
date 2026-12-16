@@ -1,4 +1,6 @@
-import { CONDITION_KEYS } from "./term";
+import { keysSchema, parseInspectionInput } from "./inspection-keys";
+import { isRentalTerm } from "./term";
+import { defaultReport, reportSchema } from "./report";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   assertContractEntryInspectionStart,
@@ -282,15 +284,6 @@ const participantsSchema = z
     }),
   )
   .max(10);
-const keysSchema = z
-  .array(
-    z.object({
-      descricao: z.string().trim().min(1).max(120),
-      quantidade: z.number().int().min(0).max(99),
-    }),
-  )
-  .max(30);
-
 const createSchema = z.object({
   id: uuid,
   propertyId: uuid,
@@ -414,6 +407,7 @@ async function createInspectionRecord(
         : contractLink.brand
       : data.agency,
     kind: contractLink ? rentalKind : data.kind,
+    term_conditions: isRentalTerm(contractLink ? rentalKind : data.kind) ? defaultReport() : {},
     responsible_id: responsibleId,
     responsible_name: profile?.nome ?? null,
     created_by: context.userId,
@@ -457,7 +451,7 @@ async function createInspectionRecord(
 
 export const createInspection = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => createSchema.parse(d))
+  .inputValidator((d: unknown) => parseInspectionInput(createSchema, d))
   .handler(({ data, context }) => createInspectionRecord(data, context));
 
 export const startRentalInspection = createServerFn({ method: "POST" })
@@ -570,8 +564,8 @@ async function casUpdate(
 export const updateInspectionBasics = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z
-      .object({
+    parseInspectionInput(
+      z.object({
         id: uuid,
         expectedRevision: z.number().int(),
         patch: z
@@ -585,7 +579,7 @@ export const updateInspectionBasics = createServerFn({ method: "POST" })
             keys: keysSchema,
             meters: metersSchema,
             plan_confirmed: z.boolean(),
-            term_conditions: z.partialRecord(z.enum(CONDITION_KEYS), z.string().trim().max(2000)),
+            term_conditions: reportSchema,
             term_purpose: z.enum(["residencial", "comercial"]).nullable(),
             term_city: text(160),
             term_address: text(450),
@@ -595,8 +589,9 @@ export const updateInspectionBasics = createServerFn({ method: "POST" })
           })
           .partial()
           .strict(),
-      })
-      .parse(d),
+      }),
+      d,
+    ),
   )
   .handler(async ({ data, context }) => {
     const sb = context.supabase as any;

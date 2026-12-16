@@ -105,3 +105,23 @@ test("Word incorpora a logo e o rodapé oficiais em toda a seção e mantém a v
   globalThis.fetch = async () => new Response("<html>Ausente</html>", { status: 404 });
   await assert.rejects(loadContractLetterhead("morar"), /logo institucional/);
 });
+
+test("a matrícula pode ficar vazia e a escolha da cláusula é explícita", () => {
+  const input = rentalExample("morar");
+  input.template.registration = " ";
+  delete input.template.forSale;
+  const missing = contractWorkflowReview(input, templates, []);
+  assert.deepEqual(
+    missing.issues.map((i) => i.field),
+    ["template-sale"],
+  );
+  input.template.forSale = false;
+  const ready = contractWorkflowReview(input, templates, []);
+  assert.deepEqual(ready.issues, []);
+  assert.doesNotMatch(ready.text!, /Matrícula|Cartório de Registro de Imóveis|PREENCHER|,\s*,/);
+  assert.match(ready.text!, /7\.8 Caso o imóvel seja colocado à venda/);
+  input.template.forSale = true;
+  const available = contractWorkflowReview(input, templates, []);
+  assert.match(available.text!, /7\.8 .*está disponível para venda/);
+  assert.doesNotMatch(available.text!, /Caso o imóvel seja colocado à venda/);
+});

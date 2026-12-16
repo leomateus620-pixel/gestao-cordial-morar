@@ -150,9 +150,25 @@ function TemplateFields({
               }}
             />
           </label>
+          <label className="space-y-1 text-xs font-medium">
+            <span>Imóvel disponível para venda? (cláusula 7.8)</span>
+            <select
+              data-rental-field="template-sale"
+              className="h-11 w-full rounded-md border bg-background px-2 text-sm"
+              value={template.forSale === undefined ? "" : String(template.forSale)}
+              onChange={(e) => onChange({
+                ...template,
+                forSale: e.target.value === "" ? undefined : e.target.value === "true",
+              })}
+            >
+              <option value="">Selecione</option>
+              <option value="true">Sim, já está à venda</option>
+              <option value="false">Não, prever eventual venda futura</option>
+            </select>
+          </label>
           {model.includes("{{matricula}}") && (
             <label className="space-y-1 text-xs font-medium">
-              <span>Matrícula do imóvel</span>
+              <span>Matrícula do imóvel (opcional)</span>
               <Input
                 data-rental-field="template-registration"
                 value={template.registration ?? ""}

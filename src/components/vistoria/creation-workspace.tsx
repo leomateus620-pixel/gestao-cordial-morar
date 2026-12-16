@@ -1,3 +1,5 @@
+import { InspectionKeys } from "./inspection-keys";
+import { inspectionKeyProblem } from "@/lib/vistoria/inspection-keys";
 import { parseMobiliado } from "@/lib/imoveis/mobiliado";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -39,7 +41,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { ArrowDown, ArrowLeft, ArrowUp, Loader2, Plus, Search, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 const field = "h-11 w-full rounded-md border border-input bg-background px-3 text-sm";
@@ -196,12 +198,6 @@ export function CreationWorkspace({
           })
         : entryInspectionAction({
             contractId,
-            gate: {
-              unlocked: agreement.unlocked,
-              reviewedDocumentId: null,
-              reviewedAt: agreement.reviewedAt,
-              missing: agreement.missing,
-            },
             existingInspectionId: agreement.existingInspectionId,
           });
   const existingId = rentalAction?.kind === "open" ? rentalAction.inspectionId : undefined;
@@ -329,6 +325,9 @@ export function CreationWorkspace({
     setPlanConfirmed(false);
   }
 
+  const keyProblem = inspectionKeyProblem(keys);
+  const extraFields = useRef<HTMLDetailsElement>(null);
+
   async function submit() {
     if (!prop || !session) return;
     if (!when) return toast.error("Informe data e hora.");
@@ -351,7 +350,7 @@ export function CreationWorkspace({
           participants: participants.filter((p) => p.nome.trim()),
           furnished,
           cleaning,
-          keys: keys.filter((k) => k.descricao.trim()),
+          keys,
           meters,
           confirmed,
           rooms,
@@ -711,7 +710,7 @@ export function CreationWorkspace({
               ) : (
                 <p className="text-xs text-foreground/55">Responsável: {session?.nome}</p>
               )}
-              <details>
+              <details ref={extraFields}>
                 <summary className="min-h-11 cursor-pointer text-sm font-semibold text-primary">
                   Informações complementares (opcional)
                 </summary>
@@ -831,53 +830,7 @@ export function CreationWorkspace({
                     </div>
                   ))}
                 </div>
-                <div>
-                  <span className={label}>Chaves e controles</span>
-                  {keys.map((k, i) => (
-                    <div key={i} className="mb-2 flex gap-2">
-                      <Input
-                        aria-label="Quantidade"
-                        type="number"
-                        min={0}
-                        value={k.quantidade}
-                        onChange={(e) =>
-                          setKeys((l) =>
-                            l.map((x, j) =>
-                              j === i ? { ...x, quantidade: Number(e.target.value) || 0 } : x,
-                            ),
-                          )
-                        }
-                        className="h-11 w-20"
-                      />
-                      <Input
-                        aria-label="Descrição"
-                        placeholder="Ex.: chave porta principal"
-                        value={k.descricao}
-                        onChange={(e) =>
-                          setKeys((l) =>
-                            l.map((x, j) => (j === i ? { ...x, descricao: e.target.value } : x)),
-                          )
-                        }
-                        className="h-11"
-                      />
-                      <button
-                        type="button"
-                        aria-label="Remover"
-                        onClick={() => setKeys((l) => l.filter((_, j) => j !== i))}
-                        className="grid size-11 shrink-0 place-items-center rounded-xl"
-                      >
-                        <Trash2 className="size-4" />
-                      </button>
-                    </div>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => setKeys((l) => [...l, { descricao: "", quantidade: 1 }])}
-                    className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary"
-                  >
-                    <Plus className="size-4" /> Chave/controle
-                  </button>
-                </div>
+                <InspectionKeys value={keys} onChange={setKeys} />
               </details>
             </section>
           )}
@@ -1074,6 +1027,16 @@ export function CreationWorkspace({
                 (step >= 2 && (!planConfirmed || !rooms.length))
               }
               onClick={() => {
+                if (step >= 1 && keyProblem) {
+                  setStep(1);
+                  requestAnimationFrame(() => {
+                    if (!extraFields.current) return;
+                    extraFields.current.open = true;
+                    extraFields.current.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+                  });
+                  toast.error(keyProblem.message);
+                  return;
+                }
                 if (step < 3) {
                   setStep(step + 1);
                   window.scrollTo({ top: 0 });

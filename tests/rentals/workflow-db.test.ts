@@ -126,16 +126,16 @@ test("rascunho, retomada, conferência idempotente e saída com termo na revisã
   await db.exec("reset role");
   await db.query("update rental_contracts set valor_mensal=1200 where id=$1", [rentalId]);
   await db.exec("set role authenticated");
-  await assert.rejects(create(entryId, "entrada"), /Confirme e salve/);
+  await create(entryId, "entrada");
   await db.exec("reset role");
 
-  // A legacy checklist cannot enable the entry. A separately attached and reviewed contract can.
+  // A entrada nativa independe da revisão. Anexos e conferência continuam separados.
   await db.query(
     `insert into rental_contract_documents(contract_id,file_path,file_name,category)
     values($1,$1::uuid::text||'/legacy.pdf','Checklist antigo','checklist_aluguel')`,
     [rentalId],
   );
-  await assert.rejects(create(entryId, "entrada"), /Confirme e salve/);
+  await create(entryId, "entrada");
   const extPath = `${rentalId}/ext.pdf`;
   await db.query("insert into storage.objects values('rental-documents',$1)", [extPath]);
   const rev = (
@@ -287,4 +287,80 @@ test("conferência materializa rascunho com seguro-fiança, caução, sem garant
   }
   const { res } = await run([{ tipo: "fiador", person: null }], "fiador");
   await assert.rejects(res, /Informe o fiador\./);
+});
+
+test("secretaria salva a pasta e inicia a entrada sem contrato, sem conferir nem duplicar", async (t) => {
+  const db = await rentalDatabase(t);
+  await db.exec("set role service_role");
+  await db.query("select rental_save_workspace_draft($1,$2,0,$3)", [
+    userId,
+    rentalId,
+    { brand: "cordial" },
+  ]);
+  const payload = {
+    purpose: "inspection",
+    property: { apelido: "Teste", tipo: "casa", logradouro: "Rua Teste", status: "alugado" },
+    tenants: [{ nome: "Locatário", telefone: "55999999999" }],
+    guarantees: [{ tipo: "caucao", valor_caucao: 1000 }],
+    contract: {
+      valor_mensal: 1000,
+      data_inicio: "2026-12-01",
+      data_fim: "2027-12-01",
+      dia_vencimento: 10,
+      status: "ativo",
+      payment_status: "pendente",
+      garantia_tipo: "caucao",
+      template_options: { forSale: false },
+    },
+  };
+  const save = (revision: string, actor = userId) =>
+    db.query("select rental_confirm_workflow_file($1,$2,null,$3,false,$4)", [
+      actor,
+      rentalId,
+      revision,
+      payload,
+    ]);
+  await assert.rejects(save("1", otherId), /sem acesso/);
+  await assert.rejects(save("2"), /revisão atual/);
+  await save("1");
+  await save("1");
+  const rows = (
+    await db.query<{ property_id: string; status: string }>(
+      "select property_id,status from rental_contracts",
+    )
+  ).rows;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].status, "pendente_assinatura");
+  assert.equal((await db.query("select id from rental_contract_documents")).rows.length, 0);
+  assert.equal((await db.query("select id from rental_workspace_drafts")).rows.length, 0);
+  await db.exec("reset role; set role authenticated");
+  await assert.rejects(save("1"), /permission denied/);
+  const term_conditions = { topics: [{ title: "Pintura", body: "Cor branca", observation: "" }] };
+  const create = (id: string, kind: string) =>
+    db.query("select inspection_create($1,'[]')", [
+      {
+        id,
+        rental_property_id: rows[0].property_id,
+        rental_contract_id: rentalId,
+        rental_kind: kind,
+        kind,
+        agency: "cordial",
+        responsible_id: userId,
+        inspected_at: "2026-12-01T12:00:00Z",
+        participants: [],
+        furnished: "nao_informado",
+        cleaning: "nao_informado",
+        keys: [],
+        meters: {},
+        property_snapshot: {},
+        plan_confirmed: true,
+        term_conditions,
+      },
+    ]);
+  await create(entryId, "entrada");
+  const [row] = (await db.query("select term_conditions from inspections where id=$1", [entryId]))
+    .rows;
+  assert.deepEqual(row.term_conditions, term_conditions);
+  await assert.rejects(create(exitId, "entrada"), /duplicate key/);
+  await assert.rejects(create(exitId, "saida"), /termo registrado/);
 });

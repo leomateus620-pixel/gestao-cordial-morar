@@ -37,6 +37,7 @@ export function rentalExample(brand: "cordial" | "morar"): RentalWorkspaceInput 
     valorMensal: 1400,
     status: "pendente_assinatura",
     template: {
+      forSale: false,
       registration: "DEMO-184",
       signedOn: "2026-11-24",
       owner: { ...party, profession: "Professora", address: "Rua Fictícia, 2, Santa Rosa/RS" },

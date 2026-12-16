@@ -362,7 +362,7 @@ export function RentalDocuments({
                   </p>
                   {category.id === "contrato_aluguel" && (
                     <p className="mt-1 break-words text-[11px] font-semibold leading-4 text-primary/80 [overflow-wrap:anywhere]">
-                      Marque o contrato anexado como conferido para liberar a vistoria de entrada.
+                      Confira o contrato anexado para habilitar a vinculação de termos externos.
                     </p>
                   )}
                 </div>

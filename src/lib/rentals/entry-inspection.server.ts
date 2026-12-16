@@ -199,7 +199,7 @@ export async function loadContractEntryInspectionState(
     modelBrand: (
       contract as typeof contract & { template_options?: { modelBrand?: "cordial" | "morar" } }
     ).template_options?.modelBrand,
-    unlocked: gate.unlocked,
+    unlocked: gate.unlocked, // Uso exclusivo do vínculo de PDF externo.
     reviewedAt: gate.reviewedAt,
     missing: gate.missing,
     existingInspectionId: existing ? String(existing.id) : null,
@@ -214,11 +214,7 @@ export async function loadContractEntryInspectionState(
   };
 }
 
-/**
- * Guard used when a vistoria is created from a contract: the contract must be
- * visible to the caller, its attached contract document must be reviewed, and no
- * entry inspection may exist yet.
- */
+/** Abertura nativa requer acesso à pasta. A saída requer também a entrada registrada. */
 export async function assertContractEntryInspectionStart(
   supabase: Client,
   contractId: string,
@@ -233,14 +229,7 @@ export async function assertContractEntryInspectionStart(
       );
     return state;
   }
-  if (state.existingInspectionId) return state;
-  if (!state.unlocked) {
-    throw new Error(
-      state.missing === "no_contract_document"
-        ? "Anexe o contrato de aluguel e marque como conferido antes de iniciar a vistoria de entrada."
-        : "Marque o contrato anexado como conferido antes de iniciar a vistoria de entrada.",
-    );
-  }
+
   return state;
 }
 

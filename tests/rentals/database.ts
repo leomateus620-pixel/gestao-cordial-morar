@@ -55,6 +55,7 @@ export async function rentalDatabase(t?: import("node:test").TestContext) {
     "0114_rental_confirm_workflow_file_null_person",
     "0123_inspection_term_snapshot",
     "0124_rental_external_inspection_receipt",
+    "0159_rental_inspection_before_contract",
   ]) {
     await db.exec(
       await readFile(new URL(`../../drizzle/migrations/${name}.sql`, import.meta.url), "utf8"),

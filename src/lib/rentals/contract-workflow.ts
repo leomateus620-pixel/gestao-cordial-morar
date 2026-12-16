@@ -37,6 +37,7 @@ const partyDetails = z.object({
 export const templateOptionsSchema = z.object({
   modelBrand: z.enum(["cordial", "morar"]).optional(),
   registration: short.optional(),
+  forSale: z.boolean().optional(),
   guarantorAssets: z.string().max(5000).optional(),
   signedOn: optionalCalendarDateSchema,
   insuranceInstallments: z.number().int().min(1).max(120).optional(),
@@ -334,8 +335,8 @@ export function contractWorkflowReview(
   if (!p.uf?.trim()) add("Imóvel", "property-state", "UF do imóvel");
   if (!validDate(extra.signedOn ?? ""))
     add("Condições", "template-date", "Data prevista para assinatura");
-  if (approved?.includes("{{matricula}}") && !extra.registration?.trim())
-    add("Imóvel", "template-registration", "Matrícula do imóvel");
+  if (approved?.includes("{{clausula_venda}}") && extra.forSale === undefined)
+    add("Imóvel", "template-sale", "Imóvel disponível para venda? (cláusula 7.8)");
   if (approved?.includes("{{bens_fiadores}}") && !extra.guarantorAssets?.trim())
     add("Garantias", "template-assets", "Bens oferecidos pelos fiadores");
   const primary = guarantees[0];
@@ -373,7 +374,8 @@ export function contractWorkflowReview(
           ]
             .filter(Boolean)
             .join(", "),
-          matricula: extra.registration ?? "",
+          matricula: extra.registration,
+          forSale: extra.forSale,
           bensFiadores: extra.guarantorAssets ?? "",
           dataInicio: input.dataInicio,
           dataAssinatura: extra.signedOn ?? "",

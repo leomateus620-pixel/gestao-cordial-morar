@@ -1,14 +1,5 @@
-/**
- * Pure rules for the entry inspection (vistoria de entrada) of a rental contract.
- *
- * A contract unlocks the entry inspection once an attached rental-contract
- * document has been reviewed ("conferido"). That covers a contract generated
- * here as well as an older contract that was attached and checked by hand.
- * Only one entry inspection may exist per contract; the database enforces that
- * with a partial unique index on inspections (rental_contract_id) WHERE
- * rental_kind = 'entrada'.
- */
-
+// A vistoria nativa usa a pasta de locação salva. A conferência do contrato
+// continua necessária para vincular um termo externo.
 export const CONTRACT_DOCUMENT_CATEGORY = "contrato_aluguel";
 
 export type EntryInspectionDocument = {
@@ -62,11 +53,6 @@ export function entryInspectionGate(
   };
 }
 
-export const ENTRY_INSPECTION_BLOCKED_REASON: Record<EntryInspectionMissing, string> = {
-  no_contract_document: "Confirme e salve o contrato para iniciar a vistoria.",
-  not_reviewed: "Confira o contrato da revisão atual para iniciar a vistoria.",
-};
-
 export type EntryInspectionAction =
   | { kind: "open"; inspectionId: string }
   | { kind: "start"; contractId: string }
@@ -75,17 +61,12 @@ export type EntryInspectionAction =
 /** An existing entry inspection always wins: the operator must not start a second one. */
 export function entryInspectionAction(input: {
   contractId: string;
-  gate: EntryInspectionGate;
   existingInspectionId: string | null;
 }): EntryInspectionAction {
   if (input.existingInspectionId) {
     return { kind: "open", inspectionId: input.existingInspectionId };
   }
-  if (input.gate.unlocked) return { kind: "start", contractId: input.contractId };
-  return {
-    kind: "blocked",
-    reason: ENTRY_INSPECTION_BLOCKED_REASON[input.gate.missing ?? "not_reviewed"],
-  };
+  return { kind: "start", contractId: input.contractId };
 }
 
 // ============================ VISTORIA DE SAÍDA ============================
