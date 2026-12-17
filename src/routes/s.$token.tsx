@@ -6,6 +6,7 @@ import { PhotoLightbox } from "@/components/imoveis/PhotoLightbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { getSiteBrand } from "@/lib/cordial-site/brand";
 import { brl } from "@/lib/format";
+import { formatArea } from "@/lib/imoveis/area-unit";
 import { buildClientWhatsappText, whatsappUrl } from "@/lib/selecoes/rules";
 import {
   getPublicSelection,
@@ -79,7 +80,7 @@ function Specs({ item }: { item: Available }) {
     item.bedrooms != null ? { icon: Bed, t: `${item.bedrooms} ${item.bedrooms === 1 ? "dormitório" : "dormitórios"}` } : null,
     item.bathrooms != null ? { icon: Bath, t: `${item.bathrooms} ${item.bathrooms === 1 ? "banheiro" : "banheiros"}` } : null,
     item.parking != null ? { icon: Car, t: `${item.parking} ${item.parking === 1 ? "vaga" : "vagas"}` } : null,
-    item.area != null ? { icon: Maximize2, t: `${item.area.toLocaleString("pt-BR")} m²` } : null,
+    item.area != null ? { icon: Maximize2, t: formatArea(item.area, item.areaUnit) ?? "" } : null,
   ].filter(Boolean) as Array<{ icon: typeof Bed; t: string }>;
   if (!list.length) return null;
   return (

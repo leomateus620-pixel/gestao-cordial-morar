@@ -31,8 +31,7 @@ function button(text: string, label: string, onClick: () => void) {
 }
 
 export function contact(p: PublicProperty, props: RecommendationProps) {
-  const official = `https://${SITE_PUBLIC_HOSTS[props.brand]}`;
-  const origin = props.canonicalOrigin === official ? props.canonicalOrigin : official;
+  const origin = `https://${SITE_PUBLIC_HOSTS[props.brand]}`;
   return propertyWhatsapp(p, props.whatsapp, propertyUrl(p, origin, props.brand));
 }
 
@@ -42,7 +41,7 @@ function attributes(p: PublicProperty, { filters }: RecommendationProfile) {
   const area = displayArea(p);
   const measurement =
     basis && (filters.areaMin != null || filters.areaMax != null) && p.areas[basis]
-      ? `${areaLabels[basis]} ${areaLabel(p.areas[basis]!)}`
+      ? `${areaLabels[basis]} ${areaLabel(p.areas[basis]!, p.areaUnits?.[basis])}`
       : area && `${area.label} ${area.text}`;
   return [
     count(p.bedrooms, "quarto"),
@@ -55,7 +54,8 @@ function attributes(p: PublicProperty, { filters }: RecommendationProfile) {
   ]
     .filter(Boolean)
     .slice(0, 2)
-    .join(" · ");
+    .join(" · ")
+    .replace(" m²", "\u00a0m²");
 }
 
 function reason(p: PublicProperty, { filters, inferredBudget }: RecommendationProfile) {
@@ -176,6 +176,10 @@ export function createPanel(
     "Com sua permissão, salvamos nesta marca os critérios e códigos por até 30 dias para manter a lista e evitar repetições.",
   );
   hint.setAttribute("role", "status");
+  if (!props.authorized && typeof navigator.locks?.request !== "function") {
+    optIn.disabled = true;
+    hint.textContent = "Este navegador permite apenas a abertura manual.";
+  }
   optIn.onchange = async () => {
     optIn.disabled = true;
     const wanted = optIn.checked;

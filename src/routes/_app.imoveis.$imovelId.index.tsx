@@ -150,8 +150,8 @@ function DetalhePage() {
     imovel.dormitorios ? { icon: Bed, text: `${imovel.dormitorios} dorm.` } : null,
     imovel.banheiros ? { icon: Bath, text: `${imovel.banheiros} banh.` } : null,
     imovel.vagas ? { icon: Car, text: `${imovel.vagas} vagas` } : null,
-    formatArea(imovel.areaPrincipal)
-      ? { icon: Maximize2, text: formatArea(imovel.areaPrincipal) }
+    formatArea(imovel.areaPrincipal, imovel.areaPrincipalUnidade)
+      ? { icon: Maximize2, text: formatArea(imovel.areaPrincipal, imovel.areaPrincipalUnidade) }
       : null,
   ].filter(Boolean) as Array<{ icon: typeof Bed; text: string }>;
 
@@ -413,10 +413,10 @@ function DetalhePage() {
                 <Field label="Suítes" value={imovel.suites} />
                 <Field label="Salas" value={imovel.salas} />
                 <Field label="Mobiliado" value={mobiliadoLabel(imovel.mobiliado)} />
-                <Field label="Área total" value={formatArea(imovel.areaTotal)} />
-                <Field label="Área útil" value={formatArea(imovel.areaUtil)} />
-                <Field label="Área construída" value={formatArea(imovel.areaConstruida)} />
-                <Field label="Área do terreno" value={formatArea(imovel.areaTerreno)} />
+                <Field label="Área total" value={formatArea(imovel.areaTotal, imovel.areaTotalUnidade)} />
+                <Field label="Área útil" value={formatArea(imovel.areaUtil, imovel.areaUtilUnidade)} />
+                <Field label="Área construída" value={formatArea(imovel.areaConstruida, imovel.areaConstruidaUnidade)} />
+                <Field label="Área do terreno" value={formatArea(imovel.areaTerreno, imovel.areaTerrenoUnidade)} />
               </div>
             </Section>
           )}
@@ -535,7 +535,16 @@ function DetalhePage() {
           />
 
 
-          <PropertyHistoryTimeline propertyId={imovel.id} />
+          <PropertyHistoryTimeline
+            propertyId={imovel.id}
+            areaUnits={{
+              area_principal: imovel.areaPrincipalUnidade,
+              area_total: imovel.areaTotalUnidade,
+              area_util: imovel.areaUtilUnidade,
+              area_construida: imovel.areaConstruidaUnidade,
+              area_terreno: imovel.areaTerrenoUnidade,
+            }}
+          />
 
           {isAdmin && (
             <details className="rounded-2xl px-2 text-xs text-foreground/40">

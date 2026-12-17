@@ -3,6 +3,7 @@ import { plainText } from "@/lib/cordial-site/presentation";
 import { stripInternalSiteNotes } from "@/lib/imobibrasil/serializers";
 import type { PropertyWriteInput } from "@/types/property";
 import { normalizeDestinations, type OwnedDestination } from "./destinations";
+import { AREA_UNITS, formatArea, normalizeAreaUnit } from "./area-unit";
 
 export const PROPERTY_TYPES = [
   "Casa",
@@ -61,6 +62,8 @@ const shortText = z.string().max(240).nullable().optional();
 const count = z.number().int().min(0).max(999).nullable().optional();
 const amount = z.number().nonnegative().max(1e12).nullable().optional();
 const flag = z.boolean().nullable().optional();
+/** Unidade de exibição; as áreas chegam sempre em m². */
+const areaUnit = z.enum(AREA_UNITS).nullable().optional();
 
 export const adFactsInputSchema = z.object({
   operacao: z.enum(["venda", "aluguel"]),
@@ -80,6 +83,11 @@ export const adFactsInputSchema = z.object({
   areaUtil: amount,
   areaConstruida: amount,
   areaTerreno: amount,
+  areaPrincipalUnidade: areaUnit,
+  areaTotalUnidade: areaUnit,
+  areaUtilUnidade: areaUnit,
+  areaConstruidaUnidade: areaUnit,
+  areaTerrenoUnidade: areaUnit,
   mobiliado: flag,
   aceitaFinanciamento: flag,
   permuta: flag,
@@ -111,6 +119,11 @@ export function adFactsInput(
     areaUtil: v.areaUtil,
     areaConstruida: v.areaConstruida,
     areaTerreno: v.areaTerreno,
+    areaPrincipalUnidade: v.areaPrincipalUnidade,
+    areaTotalUnidade: v.areaTotalUnidade,
+    areaUtilUnidade: v.areaUtilUnidade,
+    areaConstruidaUnidade: v.areaConstruidaUnidade,
+    areaTerrenoUnidade: v.areaTerrenoUnidade,
     mobiliado: v.mobiliado,
     aceitaFinanciamento: v.aceitaFinanciamento,
     permuta: v.permuta,
@@ -120,7 +133,6 @@ export function adFactsInput(
   };
 }
 
-const number = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const line = (value: string | null | undefined) => plainText(value).replace(/\s+/gu, " ").trim();
 const para = (value: string | null | undefined) => plainText(value).replace(/\r\n?/g, "\n").trim();
@@ -133,6 +145,9 @@ const folded = (s: string) =>
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "")
     .toLowerCase();
+
+/** Só "ha" entra nos fatos: áreas em m² mantêm o formato dos anúncios já revisados. */
+const haOnly = (unit: unknown) => (normalizeAreaUnit(unit) === "ha" ? ("ha" as const) : undefined);
 
 function areasOf(v: AdFactsInput) {
   const recordedType = line(v.areaTipo);
@@ -149,16 +164,21 @@ function areasOf(v: AdFactsInput) {
     knownTypes[name as keyof typeof knownTypes] ??
     (recordedType ? `Área principal (${recordedType})` : "Área principal");
   const measures = [
-    { id: "principal", label: typed, value: area(v.areaPrincipal) },
-    { id: "total", label: "Área total", value: area(v.areaTotal) },
-    { id: "util", label: "Área útil", value: area(v.areaUtil) },
-    { id: "construida", label: "Área construída", value: area(v.areaConstruida) },
-    { id: "terreno", label: "Área do terreno", value: area(v.areaTerreno) },
+    { id: "principal", label: typed, value: area(v.areaPrincipal), unit: haOnly(v.areaPrincipalUnidade) },
+    { id: "total", label: "Área total", value: area(v.areaTotal), unit: haOnly(v.areaTotalUnidade) },
+    { id: "util", label: "Área útil", value: area(v.areaUtil), unit: haOnly(v.areaUtilUnidade) },
+    {
+      id: "construida",
+      label: "Área construída",
+      value: area(v.areaConstruida),
+      unit: haOnly(v.areaConstruidaUnidade),
+    },
+    { id: "terreno", label: "Área do terreno", value: area(v.areaTerreno), unit: haOnly(v.areaTerrenoUnidade) },
   ];
   return measures.filter(
     (m, i) =>
       m.value !== null &&
-      !measures.slice(0, i).some((a) => a.label === m.label && a.value === m.value),
+      !measures.slice(0, i).some((a) => a.label === m.label && a.value === m.value && a.unit === m.unit),
   );
 }
 
@@ -211,7 +231,7 @@ function featuresOf(f: PublicAdFacts) {
   if (banheiros) add("banheiros", `${banheiros} ${banheiros === 1 ? "banheiro" : "banheiros"}`);
   if (vagas) add("vagas", `${vagas} ${vagas === 1 ? "vaga" : "vagas"} de garagem`);
   if (salas) add("salas", `${salas} ${salas === 1 ? "sala" : "salas"}`);
-  for (const m of f.areas) add(`area_${m.id}`, `${m.label}: ${number.format(m.value!)} m²`);
+  for (const m of f.areas) add(`area_${m.id}`, `${m.label}: ${formatArea(m.value, m.unit)}`);
   return features;
 }
 

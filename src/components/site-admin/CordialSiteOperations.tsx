@@ -216,7 +216,6 @@ function Publication({
           ["available", "Disponibilidade comercial confirmada"],
           ["content", "Descrição, endereço e características revisados para exposição pública"],
           ["media", "Fotos revisadas: associação, ordem, capa, direitos e marca-d’água"],
-          ["areas", "Áreas cadastradas conferidas em metros quadrados"],
         ].map(([k, label]) => (
           <label className="flex items-start gap-2 text-xs" key={k}>
             <input
@@ -229,8 +228,8 @@ function Publication({
         ))}
       </div>
       <p className="text-xs text-muted-foreground">
-        Sem revisão de fotos ou áreas, esses dados permanecem ocultos. Alterar conteúdo ou mídia
-        exige nova revisão.
+        Sem revisão de fotos, elas permanecem ocultas. As áreas saem do cadastro, em m² ou ha,
+        conforme a unidade escolhida. Alterar conteúdo ou mídia exige nova revisão.
       </p>
       <p className="text-xs text-muted-foreground">
         Endereço exato e mapa do imóvel ficam no Gestão. Revise também textos e fotos que possam

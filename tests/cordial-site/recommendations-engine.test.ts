@@ -142,6 +142,11 @@ test("Sinais distintos, conflitos e intervalo conservador dependem da força e c
   assert.equal(resolved.profile.inferredBudget, true);
   assert.equal(resolved.profile.filters.precoMin, 237500);
   assert.equal(resolved.profile.filters.precoMax, 283500);
+  for (const min of [100000, 245000]) {
+    const partial = resolveIntent(intent({ precoMin: min }, [a, b]), [a, b], 1.3)!;
+    assert.equal(partial.profile.filters.precoMin, Math.max(237500, min));
+    assert.equal(partial.profile.filters.precoMax, 283500);
+  }
   assert.equal(resolved.profile.filters.bairro, "Centro");
   assert.equal(resolved.bedrooms, 2);
   assert.equal(resolved.area?.kind, "util");

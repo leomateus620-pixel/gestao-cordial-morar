@@ -10,6 +10,7 @@ type Session = {
   signal: AbortSignal;
   mode: "auto" | "manual";
   latest: () => RecommendationProps;
+  waitForActive: () => Promise<void>;
   memory?: Selection;
   remember: (list?: Selection) => void;
   close: (returnFocus?: boolean) => void;
@@ -21,6 +22,7 @@ export async function open({
   signal,
   mode,
   latest,
+  waitForActive,
   memory,
   remember,
   close,
@@ -47,7 +49,7 @@ export async function open({
     if (!permitted() || !(await store.reserve(id, intent.version))) return false;
   } else if (persistent) {
     try {
-      saved = (await store.saved()) ?? memory;
+      saved = await store.saved();
     } catch {
       persistent = false;
     }
@@ -87,15 +89,7 @@ export async function open({
           // Remove saved filters before revoking access, retaining only the cooldown.
           if (latest().authorized) await store.clear().catch(() => {});
         }
-        const enabled = latest().setAuthorized(allow);
-        if (!allow && enabled) {
-          // A full quota can still permit removing the grant. Missing is denied.
-          localStorage.removeItem(`${brand}:recommendations:preference:v1`);
-          latest().setAuthorized(false);
-          close(true);
-          return false;
-        }
-        return enabled;
+        return latest().setAuthorized(allow);
       },
     });
     if (!automatic) {
@@ -123,8 +117,7 @@ export async function open({
         signal,
       )
       .catch(() => null);
-    if (signal.aborted || (automatic && (!permitted() || response?.autoEnabled !== true)))
-      return false;
+    if (signal.aborted || (automatic && response?.autoEnabled !== true)) return false;
     const profile = recommendationProfileSchema.safeParse(
       existing ? existing.profile : response?.profile,
     );
@@ -152,6 +145,8 @@ export async function open({
     };
 
     if (automatic) {
+      if (!permitted()) await waitForActive();
+      if (!permitted()) return false;
       shown = await store.present(
         list,
         () => {

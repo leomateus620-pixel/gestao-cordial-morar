@@ -559,7 +559,7 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
                       .map(([k, v]) => (
                         <div key={k}>
                           <dt>{areaLabels[k as keyof typeof areaLabels]}</dt>
-                          <dd>{areaLabel(v!)}</dd>
+                          <dd>{areaLabel(v!, p.areaUnits?.[k as keyof typeof areaLabels])}</dd>
                         </div>
                       ))}
                   </dl>

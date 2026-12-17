@@ -19,6 +19,7 @@ export function mountRecommendations(container: HTMLElement, props: Recommendati
   let request: AbortController | undefined;
   let tried: string | undefined;
   let memory: Selection | undefined;
+  let resume: (() => void) | undefined;
 
   function collapse(returnFocus = false) {
     request?.abort();
@@ -51,12 +52,30 @@ export function mountRecommendations(container: HTMLElement, props: Recommendati
         mode,
         latest: () => props,
         memory,
+        waitForActive: () =>
+          new Promise<void>((resolve) => {
+            // The parent notifies us when active use resumes. Never poll the catalogue.
+            const done = () => {
+              clearTimeout(timer);
+              signal.removeEventListener("abort", done);
+              if (resume === done) resume = undefined;
+              resolve();
+            };
+            const timer = window.setTimeout(done, 12_000);
+            resume = done;
+            signal.addEventListener("abort", done, { once: true });
+          }),
         remember: (list) => {
           memory = list;
         },
         close: collapse,
         revealed: (count) => {
+          const keyboard = mode === "manual" && trigger.matches(":focus-visible");
           trigger.hidden = true;
+          if (keyboard)
+            container
+              .querySelector<HTMLButtonElement>("[data-recommendations-close]")
+              ?.focus({ preventScroll: true });
           trigger.setAttribute("aria-expanded", "true");
           trigger.removeAttribute("aria-busy");
           container.dataset.state = "presenting";
@@ -83,6 +102,7 @@ export function mountRecommendations(container: HTMLElement, props: Recommendati
     if (changed || revoked || (props.autoEnabled && !next.autoEnabled)) collapse();
     if (revoked) memory = undefined;
     props = next;
+    if (props.eligible) resume?.();
     if (request || tried === props.intent.version || lifetime.signal.aborted) return;
     container.dataset.state = "observing";
     if (props.eligible && props.authorized && props.autoEnabled && props.canShow())

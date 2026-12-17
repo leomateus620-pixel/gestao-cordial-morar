@@ -461,6 +461,9 @@ export function PropertyFiltersPanel({
                 onChange={(raw) => patch({ areaMax: parseDigits(raw) })}
               />
             </div>
+            <p className="mt-1.5 text-[11px] text-muted-foreground">
+              Sempre em m², também para áreas cadastradas em hectares (1 ha = 10.000 m²).
+            </p>
           </Section>
 
           <Section icon={Globe} title="Publicação e catálogo">

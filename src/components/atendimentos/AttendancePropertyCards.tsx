@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Building2, ExternalLink } from "lucide-react";
+import { formatArea } from "@/lib/imoveis/area-unit";
 import { useSession } from "@/lib/auth-mock";
 import {
   getAttendancePropertyLinks,
@@ -101,7 +102,7 @@ export function PropertyCard({
           <p>{[property.district, property.city].filter(Boolean).join(" · ")}</p>
           <p className="text-muted-foreground">
             {[
-              property.area != null && `${number.format(property.area)} ${property.unit}`,
+              formatArea(property.area, property.unit),
               property.rooms != null && `${property.rooms} quarto${property.rooms === 1 ? "" : "s"}`,
               property.parking != null && `${property.parking} vaga${property.parking === 1 ? "" : "s"}`,
             ].filter(Boolean).join(" · ")}

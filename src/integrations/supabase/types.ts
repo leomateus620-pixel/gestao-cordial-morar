@@ -7579,6 +7579,7 @@ export type Database = {
           area_construida: number | null
           area_construida_unidade: string | null
           area_principal: number | null
+          area_principal_unidade: string | null
           area_privativa: number | null
           area_privativa_unidade: string | null
           area_terreno: number | null
@@ -7587,6 +7588,7 @@ export type Database = {
           area_total: number | null
           area_total_unidade: string | null
           area_util: number | null
+          area_util_unidade: string | null
           autorizacao: boolean | null
           averbada: boolean | null
           bairro: string | null
@@ -7726,6 +7728,7 @@ export type Database = {
           area_construida?: number | null
           area_construida_unidade?: string | null
           area_principal?: number | null
+          area_principal_unidade?: string | null
           area_privativa?: number | null
           area_privativa_unidade?: string | null
           area_terreno?: number | null
@@ -7734,6 +7737,7 @@ export type Database = {
           area_total?: number | null
           area_total_unidade?: string | null
           area_util?: number | null
+          area_util_unidade?: string | null
           autorizacao?: boolean | null
           averbada?: boolean | null
           bairro?: string | null
@@ -7858,6 +7862,7 @@ export type Database = {
           area_construida?: number | null
           area_construida_unidade?: string | null
           area_principal?: number | null
+          area_principal_unidade?: string | null
           area_privativa?: number | null
           area_privativa_unidade?: string | null
           area_terreno?: number | null
@@ -7866,6 +7871,7 @@ export type Database = {
           area_total?: number | null
           area_total_unidade?: string | null
           area_util?: number | null
+          area_util_unidade?: string | null
           autorizacao?: boolean | null
           averbada?: boolean | null
           bairro?: string | null
@@ -13787,6 +13793,7 @@ export type Database = {
           area_construida: number | null
           area_construida_unidade: string | null
           area_principal: number | null
+          area_principal_unidade: string | null
           area_privativa: number | null
           area_privativa_unidade: string | null
           area_terreno: number | null
@@ -13795,6 +13802,7 @@ export type Database = {
           area_total: number | null
           area_total_unidade: string | null
           area_util: number | null
+          area_util_unidade: string | null
           autorizacao: boolean | null
           averbada: boolean | null
           bairro: string | null
@@ -17158,6 +17166,27 @@ export type Database = {
       }
       show_limit: { Args: Record<PropertyKey, never>; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
+      site_area_slot: { Args: { _tipo: string }; Returns: string }
+      site_area_unit: {
+        Args: {
+          _slot: string
+          p: Omit<
+            Database["public"]["Tables"]["properties"]["Row"],
+            Database["public"]["Tables"]["properties"]["ComputedFields"]
+          >
+        }
+        Returns: string
+      }
+      site_area_value: {
+        Args: {
+          _slot: string
+          p: Omit<
+            Database["public"]["Tables"]["properties"]["Row"],
+            Database["public"]["Tables"]["properties"]["ComputedFields"]
+          >
+        }
+        Returns: number
+      }
       site_audience_allowed_brands: {
         Args: Record<PropertyKey, never>
         Returns: string[]

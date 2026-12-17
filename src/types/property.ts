@@ -1,4 +1,7 @@
 import type { PropertySituacao } from "@/lib/imoveis/situacao";
+import { formatArea as formatAreaWithUnit, type AreaUnit } from "@/lib/imoveis/area-unit";
+
+export type { AreaUnit };
 
 export type PropertyCarteira = "cordial" | "morar";
 export type PropertyOperacao = "venda" | "aluguel";
@@ -38,6 +41,12 @@ export type Property = {
   areaUtil: number | null;
   areaConstruida: number | null;
   areaTerreno: number | null;
+  /** Unidade de exibição de cada área; o valor fica sempre em m². Vazio = m². */
+  areaPrincipalUnidade: AreaUnit | null;
+  areaTotalUnidade: AreaUnit | null;
+  areaUtilUnidade: AreaUnit | null;
+  areaConstruidaUnidade: AreaUnit | null;
+  areaTerrenoUnidade: AreaUnit | null;
   codigo: string | null;
   /** Código externo da publicação Cordial. */
   codigoCordial: string | null;
@@ -126,6 +135,12 @@ export type PropertyWriteInput = {
   areaUtil: number | null;
   areaConstruida: number | null;
   areaTerreno: number | null;
+  /** Unidade de exibição de cada área; o valor fica sempre em m². Vazio = m². */
+  areaPrincipalUnidade: AreaUnit | null;
+  areaTotalUnidade: AreaUnit | null;
+  areaUtilUnidade: AreaUnit | null;
+  areaConstruidaUnidade: AreaUnit | null;
+  areaTerrenoUnidade: AreaUnit | null;
   mobiliado: boolean | null;
   valor: number | null;
   valorModo: PropertyValorModo;
@@ -192,8 +207,7 @@ export function propertyLocalidade(p: Property): string | null {
   return parts.length ? parts.join(" · ") : null;
 }
 
-export function formatArea(value: number | null): string | null {
-  if (value === null || value === undefined) return null;
-  const formatted = value.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
-  return `${formatted} m²`;
+/** Área em m² exibida na unidade gravada ("1.400 m²" ou "2,5 ha"). */
+export function formatArea(value: number | null, unit?: string | null): string | null {
+  return formatAreaWithUnit(value, unit);
 }

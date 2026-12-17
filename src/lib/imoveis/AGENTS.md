@@ -7,3 +7,5 @@
 - `properties.mobiliado` (texto) só é lido/gravado por `src/lib/imoveis/mobiliado.ts` ('true'/'false'/null), nunca por truthiness — why: o texto 'false' é truthy e mostrava «Mobiliado: Sim».
 
 - Photo/video storage paths are judged only by `isUnsafeStoragePath` (media-path-rule.ts), mirrored in the site views and functions: absolute URL or `..` as a path segment; upload names come from `safeUploadFileName` — why: a file named `full...jpg` hid a whole gallery on both sites.
+
+- Property areas are stored in m² only; `area_*_unidade` (`m2`/`ha`, empty = m²) is display-only and every conversion/format goes through `area-unit.ts` (the form converts in `AreaInput`, the sites read `site_area_value`/`site_area_unit` and never multiply) — why: a second conversion turned hectares into 10,000× areas and "m²" was hard-coded in each screen.

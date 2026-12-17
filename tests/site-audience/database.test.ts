@@ -417,7 +417,7 @@ test("audience migration records known journeys and gives only authorized aggreg
     }
     await db.exec(
       await readFile(
-        new URL("../../drizzle/migrations/0160_site_recommendations.sql", import.meta.url),
+        new URL("../../drizzle/migrations/0162_site_recommendations.sql", import.meta.url),
         "utf8",
       ),
     );

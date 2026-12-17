@@ -1,4 +1,6 @@
 /** Rótulos e formatação da linha do tempo do imóvel (puro, sem servidor). */
+import { areaUnitLabels, formatArea, normalizeAreaUnit } from "./area-unit";
+
 export type HistoryValue = string | number | boolean | null | HistoryValue[];
 export type HistoryChange = { field: string; from?: HistoryValue; to?: HistoryValue; sensitive?: boolean };
 
@@ -23,7 +25,10 @@ const FIELD_LABEL: Record<string, string> = {
   tipo: "Tipo", dormitorios: "Dormitórios", suites: "Suítes", banheiros: "Banheiros", vagas: "Vagas",
   salas: "Salas", acomodacoes: "Acomodações", area_principal: "Área principal", area_tipo: "Tipo de área",
   area_total: "Área total", area_util: "Área útil", area_construida: "Área construída", area_terreno: "Área do terreno",
-  area_privativa: "Área privativa", terreno_frente: "Frente", terreno_fundo: "Fundos", terreno_esquerda: "Lateral esquerda",
+  area_privativa: "Área privativa", area_principal_unidade: "Unidade da área principal",
+  area_total_unidade: "Unidade da área total", area_util_unidade: "Unidade da área útil",
+  area_construida_unidade: "Unidade da área construída", area_terreno_unidade: "Unidade da área do terreno",
+  area_privativa_unidade: "Unidade da área privativa", terreno_frente: "Frente", terreno_fundo: "Fundos", terreno_esquerda: "Lateral esquerda",
   terreno_direita: "Lateral direita", pavimento: "Pavimento", numero_andar: "Andar", mobiliado: "Mobiliado",
   ano_construcao: "Ano de construção", caracteristicas: "Características", em_condominio: "Em condomínio",
   nome_condominio: "Condomínio", valor: "Valor", valor_modo: "Modo do valor", valor_exibido: "Valor exibido",
@@ -71,20 +76,41 @@ export function formatHistoryValue(field: string, value: unknown): string {
     const n = Number(value);
     if (Number.isFinite(n)) {
       if (MONEY.has(field)) return n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-      if (AREA.has(field)) return `${n.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} m²`;
+      if (AREA.has(field)) return formatArea(n) ?? "vazio";
       return n.toLocaleString("pt-BR");
     }
   }
   const s = String(value);
+  if (field.startsWith("area_") && field.endsWith("_unidade")) return areaUnitLabels[normalizeAreaUnit(s)];
   if (ENUM[s]) return ENUM[s];
   return s.length > 140 ? `${s.slice(0, 140)}…` : s;
 }
 
 /** Linha legível "Campo: antes → depois". Sem valores quando o dado é privado e oculto. */
-export function describeHistoryChange(c: HistoryChange): string {
+export function describeHistoryChange(
+  c: HistoryChange,
+  siblings: HistoryChange[] = [],
+  /** Unidade atual de cada área do imóvel (ex.: `{ area_terreno: "ha" }`). */
+  currentUnits: Record<string, string | null | undefined> = {},
+): string {
   const label = historyFieldLabel(c.field);
   if (c.sensitive && !("from" in c) && !("to" in c)) return `${label}: alterado`;
   if (c.field.startsWith("fotos_")) return `${label}: ${formatHistoryValue(c.field, c.to)}`;
+  // Área gravada em m²: quando a unidade mudou na mesma alteração, cada lado usa a sua.
+  const unit = AREA.has(c.field) ? siblings.find((s) => s.field === `${c.field}_unidade`) : undefined;
+  if (unit) {
+    const side = (value: HistoryValue | undefined, u: HistoryValue | undefined) =>
+      typeof value === "number" ? (formatArea(value, u) ?? "vazio") : formatHistoryValue(c.field, value);
+    return `${label}: ${side(c.from, unit.from)} → ${side(c.to, unit.to)}`;
+  }
+  // Sem mudança de unidade no evento: vale a unidade atual do imóvel.
+  if (AREA.has(c.field) && currentUnits[c.field]) {
+    const side = (value: HistoryValue | undefined) =>
+      typeof value === "number"
+        ? (formatArea(value, currentUnits[c.field]) ?? "vazio")
+        : formatHistoryValue(c.field, value);
+    return `${label}: ${side(c.from)} → ${side(c.to)}`;
+  }
   return `${label}: ${formatHistoryValue(c.field, c.from)} → ${formatHistoryValue(c.field, c.to)}`;
 }
 

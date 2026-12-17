@@ -119,6 +119,11 @@ test("cada tipo de área mantém sua base e preço ausente é diferente de consu
       label,
     });
   assert.equal(
+    displayArea({ areas: { ...areas, terreno: 25000 }, areaUnits: { terreno: "ha" } })?.text,
+    "2,5 ha",
+  );
+  assert.equal(displayArea({ areas: { ...areas, terreno: 1400 }, areaUnits: { terreno: "m2" } })?.text, "1.400 m²");
+  assert.equal(
     priceLabel({ operation: "aluguel", price: null, priceMode: "consulte" }),
     "Valor sob consulta",
   );

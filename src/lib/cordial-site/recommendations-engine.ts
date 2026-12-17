@@ -117,7 +117,7 @@ export function resolveIntent(
     fotos: "sim",
     valorModo: f.valorModo ?? "fixo",
     pagina: 1,
-    ...(infer ? { precoMin: f.precoMin ?? range.min, precoMax: range.max } : {}),
+    ...(infer ? { precoMin: Math.max(f.precoMin ?? 0, range.min), precoMax: range.max } : {}),
   };
   const result: ResolvedIntent = {
     profile: { filters, inferredBudget: infer },

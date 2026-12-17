@@ -20,7 +20,17 @@ const ICON: Record<string, LucideIcon> = {
 /** Data em que o histórico começou a ser registrado. */
 const HISTORY_START = "23/10/2026";
 
-function EventRow({ event, last }: { event: PropertyHistoryEvent; last: boolean }) {
+type AreaUnits = Record<string, string | null | undefined>;
+
+function EventRow({
+  event,
+  last,
+  areaUnits,
+}: {
+  event: PropertyHistoryEvent;
+  last: boolean;
+  areaUnits: AreaUnits;
+}) {
   const [open, setOpen] = useState(false);
   const Icon = ICON[event.category] ?? FileText;
   const hasDetail = event.changes.length > 0 || event.privateHidden;
@@ -57,7 +67,7 @@ function EventRow({ event, last }: { event: PropertyHistoryEvent; last: boolean 
               <li>Dados privados alterados (valores visíveis só para administração e secretaria).</li>
             )}
             {event.changes.map((c, i) => (
-              <li key={`${c.field}-${i}`} className="break-words">{describeHistoryChange(c)}</li>
+              <li key={`${c.field}-${i}`} className="break-words">{describeHistoryChange(c, event.changes, areaUnits)}</li>
             ))}
           </ul>
         )}
@@ -66,7 +76,14 @@ function EventRow({ event, last }: { event: PropertyHistoryEvent; last: boolean 
   );
 }
 
-export function PropertyHistoryTimeline({ propertyId }: { propertyId: string }) {
+export function PropertyHistoryTimeline({
+  propertyId,
+  areaUnits = {},
+}: {
+  propertyId: string;
+  /** Unidade atual de cada área, para o histórico mostrar "ha" quando for o caso. */
+  areaUnits?: AreaUnits;
+}) {
   const list = useServerFn(listPropertyHistory);
   const [category, setCategory] = useState("");
   const query = useInfiniteQuery({
@@ -111,7 +128,7 @@ export function PropertyHistoryTimeline({ propertyId }: { propertyId: string }) 
         <>
           <ol>
             {events.map((e, i) => (
-              <EventRow key={e.id} event={e} last={i === events.length - 1} />
+              <EventRow key={e.id} event={e} last={i === events.length - 1} areaUnits={areaUnits} />
             ))}
           </ol>
           {query.hasNextPage && (
