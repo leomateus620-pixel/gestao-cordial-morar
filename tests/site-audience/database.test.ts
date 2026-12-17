@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import { PGlite } from "@electric-sql/pglite";
 import { saoPauloKeyOf } from "../../src/lib/dates";
 import type { AudienceReport, AudienceView } from "../../src/lib/site-audience/report";
@@ -415,12 +416,20 @@ test("audience migration records known journeys and gives only authorized aggreg
         [listingB],
       );
     }
-    await db.exec(
-      await readFile(
-        new URL("../../drizzle/migrations/0162_site_recommendations.sql", import.meta.url),
-        "utf8",
-      ),
+    // Exercise the real Drizzle journal. Reading the SQL file directly would miss
+    // a timestamp collision that silently skips this change in an upgraded database.
+    const folder = new URL("../../drizzle/migrations/", import.meta.url);
+    const journal = JSON.parse(await readFile(new URL("meta/_journal.json", folder), "utf8"));
+    const migrations = readMigrationFiles({ migrationsFolder: folder.pathname });
+    const entries = journal.entries.filter((entry: { tag: string }) =>
+      entry.tag.endsWith("_site_recommendations"),
     );
+    assert.equal(entries.length, 1);
+    const { idx, tag } = entries[0];
+    assert.equal(journal.entries[idx].tag, tag);
+    const change = migrations[idx];
+    assert.ok(migrations.slice(0, idx).every((prior) => prior.folderMillis < change.folderMillis));
+    for (const statement of change.sql) await db.exec(statement);
     const auto = { placement: "suggestion_auto" };
     const manual = { placement: "suggestion_manual" };
     const impressions = [
