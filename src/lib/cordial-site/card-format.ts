@@ -1,5 +1,6 @@
 import type { PublicProperty, PublicMedia } from "./contract";
 import { getSiteBrand, type SiteBrand } from "./brand";
+import { formatArea } from "@/lib/imoveis/area-unit";
 export { SITE_BASE, sitePath, propertyPath } from "./site-path";
 export const mediaPath = (
   m: PublicMedia,
@@ -25,12 +26,16 @@ export const areaLabels = {
   terreno: "Área do terreno",
 };
 /** The first positive public measurement always travels with its basis. */
-export function displayArea(p: Pick<PublicProperty, "areas">) {
+export function displayArea(p: Pick<PublicProperty, "areas"> & Partial<Pick<PublicProperty, "areaUnits">>) {
   const key = (["construida", "util", "terreno", "total"] as const).find(
     (k) => (p.areas[k] ?? 0) > 0,
   );
   if (!key) return null;
-  return { label: areaLabels[key], value: p.areas[key]!, text: areaLabel(p.areas[key]!) };
+  return {
+    label: areaLabels[key],
+    value: p.areas[key]!,
+    text: areaLabel(p.areas[key]!, p.areaUnits?.[key]),
+  };
 }
-export const areaLabel = (n: number) =>
-  `${n.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} m²`;
+/** Área pública (sempre em m²) na unidade de exibição: "1.400 m²" ou "2,5 ha". */
+export const areaLabel = (n: number, unit?: string | null) => formatArea(n, unit) ?? "";

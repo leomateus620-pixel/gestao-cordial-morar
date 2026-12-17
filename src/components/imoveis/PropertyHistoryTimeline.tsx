@@ -57,7 +57,7 @@ function EventRow({ event, last }: { event: PropertyHistoryEvent; last: boolean 
               <li>Dados privados alterados (valores visíveis só para administração e secretaria).</li>
             )}
             {event.changes.map((c, i) => (
-              <li key={`${c.field}-${i}`} className="break-words">{describeHistoryChange(c)}</li>
+              <li key={`${c.field}-${i}`} className="break-words">{describeHistoryChange(c, event.changes)}</li>
             ))}
           </ul>
         )}

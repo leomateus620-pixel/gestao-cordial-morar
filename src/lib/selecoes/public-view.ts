@@ -18,6 +18,8 @@ export type PublicSelectionItem =
       bathrooms: number | null;
       parking: number | null;
       area: number | null;
+      /** Unidade de exibição; a área vem sempre em m². */
+      areaUnit: "m2" | "ha";
       sitePublicId: string | null;
       siteBrand: "cordial" | "morar" | null;
       photos: string[];
@@ -71,6 +73,7 @@ export function toPublicSelection(raw: any, signed: Map<string, string>): Public
         bathrooms: num(i.bathrooms),
         parking: num(i.parking),
         area: num(i.area),
+        areaUnit: i.areaUnit === "ha" ? "ha" : "m2",
         sitePublicId: str(i.site_public_id),
         siteBrand: i.site_brand === "morar" ? "morar" : i.site_brand === "cordial" ? "cordial" : null,
         photos: (Array.isArray(i.photos) ? i.photos : [])

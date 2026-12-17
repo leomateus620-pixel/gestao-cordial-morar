@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { parseMobiliado, serializeMobiliado } from "./mobiliado";
+import { normalizeAreaUnit, parseAreaUnit, pickMainArea, type AreaUnit } from "./area-unit";
 import { validateAddressNumber } from "@/lib/imoveis/address-rules";
 import { codeColumnsFor, normalizePropertyCode, otherBrandFor } from "./code-search";
 import {
@@ -49,6 +50,11 @@ const WRITE_COLUMNS: Record<keyof PropertyWriteInput, string> = {
   areaUtil: "area_util",
   areaConstruida: "area_construida",
   areaTerreno: "area_terreno",
+  areaPrincipalUnidade: "area_principal_unidade",
+  areaTotalUnidade: "area_total_unidade",
+  areaUtilUnidade: "area_util_unidade",
+  areaConstruidaUnidade: "area_construida_unidade",
+  areaTerrenoUnidade: "area_terreno_unidade",
   mobiliado: "mobiliado",
   valor: "valor",
   valorModo: "valor_modo",
@@ -96,10 +102,50 @@ function toDbPayload(input: Partial<PropertyWriteInput>): Record<string, unknown
       next = null;
     }
     if (column === "mobiliado") next = serializeMobiliado(next);
+    if (column.endsWith("_unidade")) next = parseAreaUnit(next);
     payload[column] = next;
   }
+  applyAreaRules(payload);
   return payload;
 }
+
+const AREA_COLUMNS = ["area_principal", "area_total", "area_util", "area_construida", "area_terreno"] as const;
+
+/**
+ * Áreas ficam em m² e a unidade só acompanha um valor. Com a área principal
+ * vazia, ela recebe a primeira área informada (útil, total, construída,
+ * terreno) com a mesma unidade, para o catálogo filtrar e ordenar.
+ */
+function applyAreaRules(payload: Record<string, unknown>) {
+  for (const column of AREA_COLUMNS) {
+    const unit = `${column}_unidade`;
+    if (!(column in payload) || !(unit in payload)) continue;
+    const value = payload[column];
+    if (value === null) payload[unit] = null;
+    else if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+      throw new Error("Informe a área como um número válido.");
+    }
+  }
+  if (payload["area_principal"] !== null || !("area_principal" in payload)) return;
+  const num = (column: string) => (typeof payload[column] === "number" ? (payload[column] as number) : null);
+  const main = pickMainArea({
+    util: num("area_util"),
+    total: num("area_total"),
+    construida: num("area_construida"),
+    terreno: num("area_terreno"),
+    utilUnit: payload["area_util_unidade"],
+    totalUnit: payload["area_total_unidade"],
+    construidaUnit: payload["area_construida_unidade"],
+    terrenoUnit: payload["area_terreno_unidade"],
+  });
+  if (!main) return;
+  payload["area_principal"] = main.value;
+  if ("area_principal_unidade" in payload) payload["area_principal_unidade"] = main.unit;
+  if ("area_tipo" in payload && !payload["area_tipo"]) payload["area_tipo"] = main.tipo;
+}
+
+const storedUnit = (value: unknown): AreaUnit | null =>
+  value === null || value === undefined || value === "" ? null : normalizeAreaUnit(value);
 
 /** Recusa código Cordial/Morar já usado por outro imóvel ou reservado para outro. */
 async function assertCodesFree(propertyId: string | null, payload: Record<string, unknown>) {
@@ -174,6 +220,11 @@ function mapRow(
     areaConstruida:
       r.area_construida === null || r.area_construida === undefined ? null : Number(r.area_construida),
     areaTerreno: r.area_terreno === null || r.area_terreno === undefined ? null : Number(r.area_terreno),
+    areaPrincipalUnidade: storedUnit(r.area_principal_unidade),
+    areaTotalUnidade: storedUnit(r.area_total_unidade),
+    areaUtilUnidade: storedUnit(r.area_util_unidade),
+    areaConstruidaUnidade: storedUnit(r.area_construida_unidade),
+    areaTerrenoUnidade: storedUnit(r.area_terreno_unidade),
     codigo: r.codigo ?? null,
     codigoCordial: r.codigo_cordial ?? null,
     codigoMorar: r.codigo_morar ?? null,

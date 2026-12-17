@@ -122,6 +122,7 @@ export const publicResponsibleSchema = z.object({
 });
 export type PublicResponsible = z.infer<typeof publicResponsibleSchema>;
 // This allowlist is also parsed on the server. Internal data cannot survive serialization.
+const areaUnitSchema = z.enum(["m2", "ha"]).nullable().optional().catch(null);
 export const publicPropertySchema = z.object({
   id: z.string().uuid(),
   reference: z.string().max(80),
@@ -143,6 +144,15 @@ export const publicPropertySchema = z.object({
     construida: nullableNumber,
     terreno: nullableNumber,
   }),
+  /** Unidade de exibição de cada área; os valores de `areas` vêm sempre em m². */
+  areaUnits: z
+    .object({
+      util: areaUnitSchema,
+      total: areaUnitSchema,
+      construida: areaUnitSchema,
+      terreno: areaUnitSchema,
+    })
+    .optional(),
   furnished: z.boolean().nullable(),
   exchange: z.boolean().nullable(),
   financing: z.boolean().nullable(),

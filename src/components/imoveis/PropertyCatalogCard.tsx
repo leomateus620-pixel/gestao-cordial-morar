@@ -154,7 +154,7 @@ function PublicationBadges({
 }
 
 function Specs({ property, className }: { property: Property; className?: string }) {
-  const area = formatArea(property.areaPrincipal);
+  const area = formatArea(property.areaPrincipal, property.areaPrincipalUnidade);
   const items = [
     property.dormitorios
       ? { icon: Bed, text: String(property.dormitorios), title: "Dormitórios" }

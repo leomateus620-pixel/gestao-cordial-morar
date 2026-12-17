@@ -12,6 +12,14 @@ import type { PropertyCarteira, PropertyOperacao, PropertyWriteInput } from "@/t
 import { usePropertyCodeReservation } from "@/hooks/usePropertyCode";
 import { isGoogleMapsUrl } from "@/lib/imoveis/maps-link";
 import {
+  AREA_UNITS,
+  areaFromM2,
+  areaToM2,
+  areaUnitLabels,
+  normalizeAreaUnit,
+  type AreaUnit,
+} from "@/lib/imoveis/area-unit";
+import {
   IMOBI_DESCRICAO_MAX,
   hasInternalSiteNotes,
   sanitizedLength,
@@ -247,6 +255,11 @@ export function emptyPropertyValues(): PropertyFormValues {
     areaUtil: null,
     areaConstruida: null,
     areaTerreno: null,
+    areaPrincipalUnidade: "m2",
+    areaTotalUnidade: "m2",
+    areaUtilUnidade: "m2",
+    areaConstruidaUnidade: "m2",
+    areaTerrenoUnidade: "m2",
     mobiliado: false,
     valor: null,
     valorModo: "fixo",
@@ -331,10 +344,12 @@ function DecimalInput({
   onCommit,
   className,
   disabled,
+  id,
 }: {
   value: number | null | undefined;
   onCommit: (next: number | null) => void;
   className?: string;
+  id?: string;
   disabled?: boolean;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
@@ -352,6 +367,7 @@ function DecimalInput({
 
   return (
     <input
+      id={id}
       inputMode="decimal"
       value={shown}
       disabled={disabled}
@@ -362,6 +378,60 @@ function DecimalInput({
       }}
       className={className}
     />
+  );
+}
+
+type AreaValueKey = "areaPrincipal" | "areaTotal" | "areaUtil" | "areaConstruida" | "areaTerreno";
+type AreaUnitKey = `${AreaValueKey}Unidade`;
+
+/**
+ * Área com unidade: o formulário guarda sempre m²; o campo mostra e recebe o
+ * número na unidade escolhida. Trocar a unidade mantém o número digitado.
+ */
+function AreaInput({
+  label,
+  valueM2,
+  unit,
+  onChange,
+}: {
+  label: string;
+  valueM2: number | null;
+  unit: AreaUnit;
+  onChange: (valueM2: number | null, unit: AreaUnit) => void;
+}) {
+  const id = useId();
+  return (
+    <div>
+      <label
+        htmlFor={id}
+        className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-foreground/50"
+      >
+        {label}
+      </label>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5">
+        <DecimalInput
+          id={id}
+          value={areaFromM2(valueM2, unit)}
+          onCommit={(next) => onChange(areaToM2(next, unit), unit)}
+          className={inputCls}
+        />
+        <select
+          aria-label={`Unidade de ${label.toLowerCase()}`}
+          value={unit}
+          onChange={(e) => {
+            const next = normalizeAreaUnit(e.target.value);
+            onChange(areaToM2(areaFromM2(valueM2, unit), next), next);
+          }}
+          className={`${inputCls} w-auto shrink-0 px-2`}
+        >
+          {AREA_UNITS.map((u) => (
+            <option key={u} value={u}>
+              {areaUnitLabels[u]}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
   );
 }
 
@@ -964,20 +1034,22 @@ export function PropertyForm({
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {(
                 [
-                  ["Área principal (m²)", "areaPrincipal"],
-                  ["Área total (m²)", "areaTotal"],
-                  ["Área útil (m²)", "areaUtil"],
-                  ["Área construída (m²)", "areaConstruida"],
-                  ["Área do terreno (m²)", "areaTerreno"],
-                ] as Array<[string, keyof PropertyFormValues]>
-              ).map(([label, key]) => (
-                <Field key={key} label={label}>
-                  <DecimalInput
-                    value={values[key] as number | null}
-                    onCommit={(next) => set(key, next as never)}
-                    className={inputCls}
-                  />
-                </Field>
+                  ["Área principal", "areaPrincipal", "areaPrincipalUnidade"],
+                  ["Área total", "areaTotal", "areaTotalUnidade"],
+                  ["Área útil", "areaUtil", "areaUtilUnidade"],
+                  ["Área construída", "areaConstruida", "areaConstruidaUnidade"],
+                  ["Área do terreno", "areaTerreno", "areaTerrenoUnidade"],
+                ] as Array<[string, AreaValueKey, AreaUnitKey]>
+              ).map(([label, key, unitKey]) => (
+                <AreaInput
+                  key={key}
+                  label={label}
+                  valueM2={values[key]}
+                  unit={normalizeAreaUnit(values[unitKey])}
+                  onChange={(valueM2, unit) =>
+                    setValues((prev) => ({ ...prev, [key]: valueM2, [unitKey]: unit }))
+                  }
+                />
               ))}
               <Field label="Tipo de área">
                 <input

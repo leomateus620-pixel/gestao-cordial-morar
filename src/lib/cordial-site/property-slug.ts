@@ -1,3 +1,4 @@
+import { formatArea } from "@/lib/imoveis/area-unit";
 // Endereço amigável e SEO automático do imóvel (puro, usado no site, sitemap e redirecionamentos).
 // Formato: /imovel/<tipo>-<finalidade>-<n>-quartos-<bairro>-<cidade>-ref-<referência>-<id público>.
 // O id público (uuid) no final garante unicidade por marca; o texto antes dele é só descritivo.
@@ -53,6 +54,7 @@ export type SeoInput = SlugInput & {
   price?: number | null;
   priceMode?: string | null;
   areas?: { util?: number | null; total?: number | null; construida?: number | null } | null;
+  areaUnits?: { util?: string | null; total?: string | null; construida?: string | null } | null;
 };
 
 /** Título e descrição automáticos; nunca inventam dados ausentes. */
@@ -65,7 +67,8 @@ export function autoPropertySeo(p: SeoInput): { title: string; description: stri
   // Título curto o bastante para o Google: tira o bairro (e depois a cidade) antes de cortar palavras.
   const candidates = [where, p.city ?? "", ""].map((w) => (w ? `${head} em ${w}` : head));
   const title = candidates.find((t) => t.length <= 70) ?? head.slice(0, 70);
-  const area = p.areas?.util ?? p.areas?.construida ?? p.areas?.total ?? null;
+  const areaKey = (["util", "construida", "total"] as const).find((k) => p.areas?.[k] != null);
+  const area = areaKey ? formatArea(p.areas?.[areaKey], p.areaUnits?.[areaKey]) : null;
   const price =
     p.priceMode === "fixo" && p.price
       ? `${money(p.price)}${p.operation === "aluguel" ? "/mês" : ""}`
@@ -73,7 +76,7 @@ export function autoPropertySeo(p: SeoInput): { title: string; description: stri
   const description = [
     `${type}${op ? ` ${op}` : ""}${where ? ` em ${where}` : ""}`,
     rooms,
-    area ? `${area.toLocaleString("pt-BR")} m²` : "",
+    area ?? "",
     price,
     p.reference ? `Ref. ${p.reference}` : "",
   ]

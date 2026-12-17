@@ -298,7 +298,7 @@ export function QuickView({
                   {p.bedrooms != null && p.bedrooms > 0 && <span>{p.bedrooms} dormitórios</span>}
                   {area && (
                     <span>
-                      {areaLabel(p.areas[area]!)} · {areaLabels[area]}
+                      {areaLabel(p.areas[area]!, p.areaUnits?.[area])} · {areaLabels[area]}
                     </span>
                   )}
                   {p.financing === true && <span>Aceita financiamento</span>}
