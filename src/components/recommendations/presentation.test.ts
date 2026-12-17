@@ -83,7 +83,8 @@ for (const brand of ["cordial", "morar"] as const) {
     env.at(display + 30 * day);
     assert.equal(await tab.saved(), undefined);
     assert.equal(await tab.reserve(next.id, chosen.version), false);
-    assert.equal(await tab.reserve(next.id, next.version), true);
+    assert.equal(await tab.reserve(next.id, next.version, display + cooldown - 20_000), false);
+    assert.equal(await tab.reserve(next.id, next.version, display + cooldown), true);
   });
 }
 

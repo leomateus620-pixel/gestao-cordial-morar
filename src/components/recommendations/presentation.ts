@@ -80,9 +80,14 @@ export function createPresentationStore(
 
   return {
     saved: () => exclusive(({ list }) => list),
-    reserve: (id: string, version: string) =>
+    reserve: (id: string, version: string, intentAt?: number) =>
       exclusive((state, now, write) => {
-        if (blocked(state, now, version) || (state.reservation && now < state.reservation.until))
+        // A search still in the visit cache from just before expiry is not new evidence.
+        if (
+          blocked(state, now, version) ||
+          (state.shown && (intentAt ?? now) < state.shown.at + cooldown) ||
+          (state.reservation && now < state.reservation.until)
+        )
           return false;
         write({ ...state, reservation: { id, until: now + reservationLifetime } });
         return true;

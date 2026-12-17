@@ -193,9 +193,9 @@ export function EditorialPage({ slug, content }: { slug: string; content: SitePa
               <h2>Recomendações pra ti</h2>
               <p>
                 Você pode consultar sugestões sem ativar a apresentação automática. Se permitir essa
-                opção, usamos filtros, favoritos e imóveis vistos nesta visita para escolher até três
-                opções. Um modelo pode ordenar as opções com dados estruturados dos imóveis, sem
-                receber seu contato ou o texto que você digita.
+                opção, usamos filtros, favoritos e imóveis vistos nesta visita para escolher até
+                três opções. Um modelo pode ordenar as opções com dados estruturados dos imóveis,
+                sem receber seu contato ou o texto que você digita.
               </p>
               <p>
                 A escolha fica neste navegador e vale só para este site. Guardamos os critérios e

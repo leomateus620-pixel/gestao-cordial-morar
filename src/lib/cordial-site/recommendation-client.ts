@@ -22,6 +22,7 @@ export type RecommendationProps = {
   whatsapp: string;
   canonicalOrigin: string;
   intent: RecommendationIntent;
+  intentAt: number;
   currentId?: string;
   eligible: boolean;
   canShow: () => boolean;
@@ -92,6 +93,7 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
   }
   let authorized = allowed();
   let intent = fresh();
+  let intentAt = Date.now();
   let active = 0;
   let lastActive = Date.now();
   let blocked = false;
@@ -115,6 +117,7 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
   const discard = () => {
     abort();
     intent = fresh();
+    intentAt = Date.now();
     active = 0;
     blocked = false;
     stableSince = performance.now();
@@ -127,7 +130,10 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
   const save = () => {
     if (!authorized || !allowed()) return;
     try {
-      sessionStorage.setItem(visit, JSON.stringify({ intent, active, lastActive, blocked }));
+      sessionStorage.setItem(
+        visit,
+        JSON.stringify({ intent, intentAt, active, lastActive, blocked }),
+      );
     } catch {
       /* in-memory evidence still works for this document */
     }
@@ -140,6 +146,8 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
         !v ||
         !(Date.now() >= v.lastActive && Date.now() - v.lastActive < ttl) ||
         !(v.active >= 0 && v.active <= 11000) ||
+        !Number.isSafeInteger(v.intentAt) ||
+        v.intentAt > Date.now() ||
         !uuid.test(v.intent.version) ||
         !v.intent.filters ||
         v.intent.filters.q ||
@@ -150,6 +158,7 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
       )
         return;
       intent = v.intent;
+      intentAt = v.intentAt;
       active = v.active;
       lastActive = v.lastActive;
       blocked = !!v.blocked;
@@ -169,7 +178,7 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
       signals: [...intent.signals.filter((s) => s.id !== id).slice(-11), { id, kind }],
     };
     stableSince = performance.now();
-    lastActive = Date.now();
+    intentAt = lastActive = Date.now();
     save();
   }
 
@@ -268,6 +277,7 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
       whatsapp: root!.dataset.whatsapp ?? "",
       canonicalOrigin: root!.dataset.origin || location.origin,
       intent,
+      intentAt,
       currentId,
       eligible,
       canShow,
@@ -331,6 +341,7 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
       const applied = JSON.parse(filters ?? "null");
       if (!applied || blocked || JSON.stringify(applied) !== JSON.stringify(intent.filters)) {
         intent = fresh(applied ?? {});
+        intentAt = Date.now();
         blocked = !applied;
         active = 0;
       }
@@ -528,6 +539,8 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
       observer?.disconnect();
       clearInterval(timer);
       ui?.destroy();
+      delete root.dataset.state;
+      root.hidden = false;
     },
     { once: true },
   );

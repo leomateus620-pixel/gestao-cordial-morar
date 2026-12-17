@@ -1,4 +1,8 @@
 .cordial-site .rec-panel {
+  /* Keep the trigger's containing block stationary while content is mounted. */
+  position: absolute;
+  bottom: 0;
+  inset-inline: 0;
   width: min(100%, 400px);
   max-height: 64vh;
   max-height: min(64dvh, 100dvh - var(--rec-offset) - 106px);

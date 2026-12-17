@@ -71,9 +71,10 @@ export function ResultsPage({
   const hydrated = useHydrated();
   const [filters, setFilters] = useState(false);
   const [referenceOpen, setReferenceOpen] = useState(!!search.referencia);
-  const refreshing = useRouterState({
+  const loading = useRouterState({
     select: (state) => state.isLoading && state.location.pathname.endsWith("/buscar"),
   });
+  const refreshing = hydrated && loading;
   // A slow loader keeps the last confirmed cards on screen. Reopening the drawer
   // during that request must start from the latest applied URL, not the old list.
   const pending = useRouterState({

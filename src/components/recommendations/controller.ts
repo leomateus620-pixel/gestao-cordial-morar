@@ -46,7 +46,7 @@ export async function open({
   const id = crypto.randomUUID();
 
   if (automatic) {
-    if (!permitted() || !(await store.reserve(id, intent.version))) return false;
+    if (!permitted() || !(await store.reserve(id, intent.version, props.intentAt))) return false;
   } else if (persistent) {
     try {
       saved = await store.saved();

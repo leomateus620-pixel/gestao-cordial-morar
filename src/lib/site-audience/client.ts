@@ -464,6 +464,13 @@ function createAudience(brand: SiteBrand, config: AudienceConfig, onDisabled: ()
       id: crypto.randomUUID(),
       page: view.page,
     });
+    // Native document navigation can discard a pending timer. Start the existing
+    // keepalive batch now, without waiting on it or intercepting the link.
+    if (
+      value.kind === "property_click" &&
+      (value.placement === "suggestion_auto" || value.placement === "suggestion_manual")
+    )
+      flush(true);
   }
 
   function updateView(next: AudienceView | null) {
