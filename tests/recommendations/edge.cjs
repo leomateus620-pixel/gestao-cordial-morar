@@ -99,7 +99,7 @@ const scenarios = {
     );
   },
 
-  async race({ context, page, open, active, calls, visible, read }) {
+  async race({ context, page, open, active, calls, visible, read }, brand) {
     // Keep two candidates focused to model two simultaneously eligible tabs. Locks and
     // storage stay native and shared. Real browsers often blur one before this point.
     const other = await context.newPage();
@@ -107,8 +107,32 @@ const scenarios = {
       await p.addInitScript(() =>
         Object.defineProperty(document, "hasFocus", { value: () => true }),
       );
+    // Hold the response in flight so the loser cannot depend on the winner
+    // having already displayed its panel or having written the cooldown.
+    let release;
+    const pending = new Promise((resolve) => {
+      release = resolve;
+    });
+    let attempts = 0;
+    await context.route("**/recommendations", async (route) => {
+      attempts++;
+      await pending;
+      await route.fallback();
+    });
     await Promise.all([open(sale), open(sale, other)]);
-    await active(12, [page, other]);
+    try {
+      await active(12, [page, other]);
+      for (let i = 0; !attempts && i < 120; i++) await delay(50);
+      await delay(350);
+      const held = await page.evaluate(async () =>
+        (await navigator.locks.query()).held.map((lock) => lock.name),
+      );
+      assert.ok(held.includes(brand + ":recommendations:state:v1:auto"));
+      assert.equal(attempts, 1);
+      assert.ok(!(await read())?.shown);
+    } finally {
+      release();
+    }
     await delay(1000);
     assert.equal(calls.length, 1);
     assert.equal(Number(await visible("panel")) + Number(await visible("panel", other)), 1);

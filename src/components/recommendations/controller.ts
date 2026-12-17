@@ -2,7 +2,7 @@ import type { RecommendationProps } from "@/lib/cordial-site/recommendation-clie
 import { publicPropertySchema } from "@/lib/cordial-site/contract";
 import { recommendationProfileSchema } from "@/lib/cordial-site/recommendations";
 import { eligible } from "@/lib/cordial-site/recommendations-engine";
-import { createPresentationStore, type Selection } from "./presentation";
+import { createPresentationStore, stateKey, type Selection } from "./presentation";
 import { createPanel, contact } from "./panel";
 
 type Session = {
@@ -17,7 +17,20 @@ type Session = {
   revealed: (count: number) => void;
 };
 
-export async function open({
+export async function open(session: Session) {
+  if (session.mode === "manual") return openPanel(session);
+  if (!navigator.locks?.request || session.signal.aborted) return false;
+  // Keep competing renderers out of the entire request, including the interval
+  // before another tab observes localStorage writes. Do not queue a second attempt.
+  // Manual access and privacy controls still use only the short record lock.
+  return navigator.locks.request(
+    stateKey(session.latest().brand) + ":auto",
+    { mode: "exclusive", ifAvailable: true },
+    (lock) => (lock && !session.signal.aborted ? openPanel(session) : false),
+  );
+}
+
+async function openPanel({
   container,
   signal,
   mode,

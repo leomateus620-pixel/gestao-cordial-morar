@@ -129,8 +129,23 @@ async function check(brand) {
     assert.equal((await post(brand, invalid)).status, 400);
   console.log(brand, "catálogo HTTP e fallback sem chave OK");
 }
+async function checkSwitch(disabled) {
+  assert.ok(["cordial", "morar"].includes(disabled));
+  for (const brand of ["cordial", "morar"]) {
+    const enabled = brand !== disabled;
+    const intent = { version: randomUUID(), filters: sale, signals: [] };
+    for (const mode of ["auto", "manual"]) {
+      const result = await post(brand, { mode, intent });
+      assert.equal(result.status, 200);
+      assert.equal(result.data.autoEnabled, enabled);
+      assert.equal(result.data.items.length, !enabled && mode === "auto" ? 0 : 3);
+    }
+    console.log(brand, "apresentação automática", enabled, "abertura manual OK");
+  }
+}
 if (require.main === module)
   (async () => {
+    if (process.env.QA_DISABLE) return checkSwitch(process.env.QA_DISABLE);
     for (const b of ["cordial", "morar"]) await check(b);
   })().catch((e) => {
     console.error(e);
