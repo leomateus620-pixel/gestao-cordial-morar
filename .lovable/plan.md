@@ -7,7 +7,6 @@
 - Ao abrir a revisão, o rascunho salvo tem prioridade sobre a descrição atual do imóvel, e a aprovação grava o rascunho por cima (caso do M 3479).
 - "Mobiliado" é gravado como texto ("true"/"false"); os sites só mostram "Mobiliado" quando o valor é "true". Não há trava no banco que impeça um terceiro valor.
 - Nos sites, a descrição é quebrada linha a linha e as linhas em branco são descartadas; no site da Morar os parágrafos não têm espaço entre si.
-- A revisão do anúncio existe só no cadastro novo; a ficha do imóvel mostra a descrição sem botão de cópia.
 
 ## O que muda
 
@@ -87,13 +86,7 @@ A etapa "Descrição" passa a se chamar "Texto do anúncio" e mostra os campos n
 - Botão "Copiar legenda" na ficha do imóvel: copia o texto completo com emojis e linhas em branco. Com as duas marcas publicadas, permite escolher Cordial ou Morar; o texto é o mesmo que o site mostra, com a rua oculta quando for o caso.
 
 ## Ordem de execução
-1. Gerador novo e conferência da resposta da IA, com testes.
-2. Ajuste no banco para o convite por marca (item técnico abaixo), com teste.
-3. Campo de sugestão, três opções de mobília, etapa numerada e aviso de permanência.
-4. Proteção na abertura e na aprovação.
-5. Exibição nos sites e "Copiar legenda".
-6. Teste completo pela tela com um imóvel identificado como teste, publicado nas duas marcas, conferência nos dois sites, cópia da legenda e proteção de texto editado; depois retirada e remoção do imóvel, dos códigos reservados e do agenciamento automático de teste, com confirmação.
-7. Relatório com o resultado de cada teste e a migração criada. O aplicativo não é publicado por mim.
+Gerador e conferência da IA com testes; ajuste do convite por marca no banco; tela do cadastro; proteção; sites e "Copiar legenda"; teste completo pela tela com um imóvel identificado como teste, publicado nas duas marcas e depois retirado e removido (com códigos reservados e agenciamento automático de teste); relatório de cada teste e da migração. O aplicativo não é publicado por mim.
 
 ## Detalhes técnicos
 - `src/lib/imoveis/registration-ad.ts`: `adExtrasSchema` ganha `impact` (padrão vazio, rascunhos antigos continuam válidos); `adAmenities` separado em cômodos e diferenciais; `adBody(facts, opening?)` no modelo novo; `adSuggestionSchema` vira `{ headline, paragraph }`; `validateAdOpening(facts, raw)` e `fallbackOpening(facts)` puros; `canonicalAd` com detecção de convite, valor e aviso já presentes; novas constantes `AD_VISIT` ("📲 Entre em contato com a nossa equipe e agende sua visita."), `AD_NOTICE` oficial; detector de permanência exportado para a tela.
@@ -104,7 +97,6 @@ A etapa "Descrição" passa a se chamar "Texto do anúncio" e mostra os campos n
 - Migração 0162 (aditiva): `CREATE OR REPLACE` de `property_ad_description` para trocar também o novo convite neutro por "📲 Entre em contato com a equipe da [marca] e agende sua visita.", mantendo a troca antiga para os textos já aprovados e os mesmos privilégios. A prévia por marca usa essa função, então passa a refletir o novo convite. Sem alteração de dados.
 - `DetailPage.tsx`: divisão por `/\n\s*\n/`; espaçamento entre parágrafos no bloco final de `site.css` e `morar.css`. Teste de renderização para texto novo e antigo.
 - Testes: `registration-ad.test.ts` reescrito (ordem, separação dos blocos, permanência, maiúsculas, duplicatas, emojis, linhas em branco, três estados de mobília, blocos vazios, rodapé sem duplicar, texto alternativo), validação da IA (com sugestão, sem sugestão, número não cadastrado), teste de banco da troca por marca nos dois convites, teste de renderização dos sites e `mobiliado.test.ts`.
-- Regra nova no guia de `src/lib/imoveis` sobre o modelo oficial e a montagem do rodapé.
 
 ## Pontos de atenção
 - Os textos digitados pelo corretor (sugestão e pontos fortes) passam a ser enviados à IA; hoje só vão números e indicadores. Se um ponto forte citar a rua de um imóvel com endereço oculto, a proteção do site continua removendo a rua do texto publicado.
