@@ -40,7 +40,7 @@ Parágrafo introdutório
 ```
 
 - Suítes ficam em linha própria logo após dormitórios, como no modelo.
-- O título "Casa à venda no bairro ..." deixa de existir, o que elimina "bairro Bairro". O cadastro dos bairros não é tocado.
+- O título "Casa à venda no bairro ..." deixa de existir, o que elimina "bairro Bairro".
 - A ordem das características é fixa; a IA não reordena mais nada.
 - Sala integrada, cozinha planejada, espaço gourmet, churrasqueira e lavanderia passam para Características.
 - Cada item digitado ganha inicial maiúscula; itens repetidos ou iguais a uma comodidade marcada aparecem uma vez só.
@@ -58,7 +58,7 @@ Parágrafo introdutório
 ### 3. "Semi mobiliado"
 - O campo passa de marcar/desmarcar para três opções: Não mobiliado, Semi mobiliado, Mobiliado.
 - Sem mudança no banco: "Semi mobiliado" é gravado como um terceiro valor no mesmo campo. Os 17 imóveis mobiliados e os 138 não mobiliados continuam exatamente como estão.
-- Nos sites e nos filtros, semi mobiliado não é tratado como "Mobiliado" (o selo e o filtro "Mobiliado" seguem valendo só para mobiliado). Na ficha do Gestão aparece "Semi mobiliado". A vistoria já reconhece esse valor.
+- Nos sites e nos filtros, semi mobiliado não é tratado como "Mobiliado" (o selo e o filtro "Mobiliado" seguem valendo só para mobiliado). Na ficha do Gestão aparece "Semi mobiliado".
 
 ### 4. Tela do cadastro
 A etapa "Descrição" passa a se chamar "Texto do anúncio" e mostra os campos numerados na ordem do texto:
@@ -69,7 +69,7 @@ A etapa "Descrição" passa a se chamar "Texto do anúncio" e mostra os campos n
 4. Diferenciais e pontos fortes: resumo de mobília, financiamento e permuta (com atalho), marcações de climatizado, monitorado, portão, piscina, salão de festas e elevador, e o campo "Pontos fortes"
 5. Itens que permanecem no imóvel, em destaque
 
-- Cada item indica "você preenche" ou "preenchido pelo sistema".
+- Cada item indica se é preenchido pelo corretor ou pelo sistema.
 - Os campos de contagem, área, mobília e valores continuam nas etapas onde estão hoje; aqui aparecem como resumo, para não duplicar digitação.
 - Aviso leve quando "Pontos fortes" parecer ter itens que permanecem, com o botão "Mover para Itens que permanecem".
 - A prévia por destino mostra o texto final com emojis e espaçamento, e ganha o botão "Copiar legenda" em cada marca.
@@ -95,7 +95,6 @@ Gerador e conferência da IA com testes; ajuste do convite por marca no banco; t
 - `useRegistrationAd.ts`: texto inicial compara `descricao_imovel` com `approval.text`; remove a reordenação por destaques; chave da geração inclui sugestão e pontos fortes.
 - `mobiliado.ts`: leitura e gravação de três estados (`'true' | 'semi' | 'false' | null`); `PropertyWriteInput.mobiliado` e os pontos que hoje assumem booleano (formulário, edição, ficha, histórico) ajustados. As views dos sites já devolvem vazio para qualquer valor que não seja sim/não, então nada muda nelas.
 - Migração 0162 (aditiva): `CREATE OR REPLACE` de `property_ad_description` para trocar também o novo convite neutro por "📲 Entre em contato com a equipe da [marca] e agende sua visita.", mantendo a troca antiga para os textos já aprovados e os mesmos privilégios. A prévia por marca usa essa função, então passa a refletir o novo convite. Sem alteração de dados.
-- `DetailPage.tsx`: divisão por `/\n\s*\n/`; espaçamento entre parágrafos no bloco final de `site.css` e `morar.css`. Teste de renderização para texto novo e antigo.
 - Testes: `registration-ad.test.ts` reescrito (ordem, separação dos blocos, permanência, maiúsculas, duplicatas, emojis, linhas em branco, três estados de mobília, blocos vazios, rodapé sem duplicar, texto alternativo), validação da IA (com sugestão, sem sugestão, número não cadastrado), teste de banco da troca por marca nos dois convites, teste de renderização dos sites e `mobiliado.test.ts`.
 
 ## Pontos de atenção
