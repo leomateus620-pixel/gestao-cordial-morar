@@ -87,7 +87,12 @@ export function formatHistoryValue(field: string, value: unknown): string {
 }
 
 /** Linha legível "Campo: antes → depois". Sem valores quando o dado é privado e oculto. */
-export function describeHistoryChange(c: HistoryChange, siblings: HistoryChange[] = []): string {
+export function describeHistoryChange(
+  c: HistoryChange,
+  siblings: HistoryChange[] = [],
+  /** Unidade atual de cada área do imóvel (ex.: `{ area_terreno: "ha" }`). */
+  currentUnits: Record<string, string | null | undefined> = {},
+): string {
   const label = historyFieldLabel(c.field);
   if (c.sensitive && !("from" in c) && !("to" in c)) return `${label}: alterado`;
   if (c.field.startsWith("fotos_")) return `${label}: ${formatHistoryValue(c.field, c.to)}`;
@@ -97,6 +102,14 @@ export function describeHistoryChange(c: HistoryChange, siblings: HistoryChange[
     const side = (value: HistoryValue | undefined, u: HistoryValue | undefined) =>
       typeof value === "number" ? (formatArea(value, u) ?? "vazio") : formatHistoryValue(c.field, value);
     return `${label}: ${side(c.from, unit.from)} → ${side(c.to, unit.to)}`;
+  }
+  // Sem mudança de unidade no evento: vale a unidade atual do imóvel.
+  if (AREA.has(c.field) && currentUnits[c.field]) {
+    const side = (value: HistoryValue | undefined) =>
+      typeof value === "number"
+        ? (formatArea(value, currentUnits[c.field]) ?? "vazio")
+        : formatHistoryValue(c.field, value);
+    return `${label}: ${side(c.from)} → ${side(c.to)}`;
   }
   return `${label}: ${formatHistoryValue(c.field, c.from)} → ${formatHistoryValue(c.field, c.to)}`;
 }

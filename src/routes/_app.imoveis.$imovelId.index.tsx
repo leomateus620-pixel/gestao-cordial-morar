@@ -535,7 +535,16 @@ function DetalhePage() {
           />
 
 
-          <PropertyHistoryTimeline propertyId={imovel.id} />
+          <PropertyHistoryTimeline
+            propertyId={imovel.id}
+            areaUnits={{
+              area_principal: imovel.areaPrincipalUnidade,
+              area_total: imovel.areaTotalUnidade,
+              area_util: imovel.areaUtilUnidade,
+              area_construida: imovel.areaConstruidaUnidade,
+              area_terreno: imovel.areaTerrenoUnidade,
+            }}
+          />
 
           {isAdmin && (
             <details className="rounded-2xl px-2 text-xs text-foreground/40">

@@ -9,3 +9,5 @@
 - [x] 1C0 vínculo contrato↔imóvel: a vistoria de entrada usa o imóvel do próprio contrato (cadastro de aluguel), sem depender do catálogo; vistorias avulsas continuam no catálogo (0105)
 - [ ] Entrega 2 mensagens — aguarda canal/número oficial
 - [ ] Entrega 3 Marketing Morar — aguarda aprovação da etapa
+- [x] Unidade de área (m²/ha): cadastro, exibição e sites; teste de publicação nos dois sites feito com imóveis de teste e removido (17/12)
+- [ ] Unidade de área: decidir a correção dos imóveis cuja área parece estar em hectares (lista entregue em 17/12) — aguarda decisão
