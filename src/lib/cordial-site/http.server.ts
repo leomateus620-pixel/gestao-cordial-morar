@@ -389,7 +389,7 @@ export async function handleSiteRequest(
         ),
       );
     }
-    if (request.method !== "POST" || route !== "leads")
+    if (request.method !== "POST" || (route !== "leads" && route !== "recommendations"))
       return json({ error: "Método não permitido." }, 405);
     const origin = request.headers.get("Origin");
     if (!origin || origin !== url.origin) return json({ error: "Origem inválida." }, 403);
@@ -399,6 +399,11 @@ export async function handleSiteRequest(
       return json({ error: "Mensagem muito longa." }, 413);
     const body = await readBoundedBody(request);
     if (body.length > 10000) return json({ error: "Mensagem muito longa." }, 413);
+    if (route === "recommendations") {
+      const { recommend } = await import("./recommendations.server");
+      const result = await recommend(JSON.parse(body), brand, request.signal);
+      return result ? json(result) : json({ error: "Aguarde um minuto." }, 429);
+    }
     let lead = leadSchema.parse(JSON.parse(body));
     if (!(await limit(request, "lead", 5, brand)))
       return json({ error: "Aguarde um minuto antes de tentar novamente." }, 429);

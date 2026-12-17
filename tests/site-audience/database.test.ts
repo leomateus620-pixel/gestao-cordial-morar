@@ -415,6 +415,35 @@ test("audience migration records known journeys and gives only authorized aggreg
         [listingB],
       );
     }
+    await db.exec(
+      await readFile(
+        new URL("../../drizzle/migrations/0160_site_recommendations.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    const auto = { placement: "suggestion_auto" };
+    const manual = { placement: "suggestion_manual" };
+    const impressions = [
+      event("recommendation_shown", "search", auto),
+      event("recommendation_dismiss", "search", auto),
+      event("recommendation_open", "search", manual),
+      event("recommendation_shown", "search", manual),
+      event("whatsapp_click", "search", { ...manual, propertyId: listingB }),
+      event("property_click", "search", { ...manual, propertyId: listingB }),
+      page("property"),
+      view(listingB),
+      event("property_click", "search", { ...manual, propertyId: listingC }),
+      view(listingC, "reload"),
+    ];
+    for (let i = 0; i < 2; i++)
+      assert.equal(await ingest(impressions, actionSession, actionVisitor, "", "production"), "ok");
+    await db.query("SELECT pg_sleep(0.01)");
+    const summary = await report("cordial", "pages", "day", 0, "production");
+    assert.ok(summary.status === "ready" && summary.view === "pages");
+    assert.deepEqual(summary.suggestions, {
+      suggestion_auto: { shown: 1, opens: 0, dismissed: 1, whatsapp: 0, details: 0 },
+      suggestion_manual: { shown: 1, opens: 1, dismissed: 0, whatsapp: 1, details: 1 },
+    });
     await db.exec(await readFile(rollback, "utf8"));
     const { rows } = await db.query<{ target: string | null }>(
       "SELECT to_regnamespace('site_audience') AS target",

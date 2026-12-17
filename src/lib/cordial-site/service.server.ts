@@ -19,6 +19,7 @@ import {
 import { plainText } from "./presentation";
 import type { SiteBrand } from "./brand";
 import { siteChannel, siteDefaultSettings } from "./channel.server";
+import { recommendationsEnabled } from "./recommendations-config.server";
 import { sitePublicHost } from "./domains";
 
 export class SiteUnavailable extends Error {
@@ -94,6 +95,7 @@ export async function bootstrap(
       settings: settingsSchema.parse({ ...siteDefaultSettings(brand), ...settings.data.content }),
       facets: publicFacetsSchema.parse(facets.data),
       available: true,
+      recommendationsAuto: recommendationsEnabled(brand),
       ...siteEnvironment(brand),
     };
   } catch {

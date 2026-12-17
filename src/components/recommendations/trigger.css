@@ -1,0 +1,46 @@
+.cordial-site [data-recommendations] {
+  --rec-offset: calc(12px + env(safe-area-inset-bottom));
+  position: fixed;
+  bottom: var(--rec-offset);
+  inset-inline: 12px;
+  z-index: 24;
+  pointer-events: none;
+}
+.cordial-site [data-recommendations] > :is(button, section) {
+  pointer-events: auto;
+}
+.cordial-site [data-recommendations-trigger] {
+  min-height: 44px;
+  padding: 9px 17px;
+  border: 1px solid var(--cs-highlight);
+  border-radius: 24px;
+  background: var(--cs-dark);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: 0 4px 15px #17292c30;
+}
+.morar-site [data-recommendations-trigger] {
+  border-radius: 12px;
+  background: var(--ms-surface);
+  color: var(--cs-ink);
+  box-shadow: var(--ms-shadow);
+}
+.cordial-site [data-recommendations-trigger]:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cordial-site [data-recommendations] [hidden] {
+  display: none;
+}
+.cordial-site:has(> .ms-wa-float, > .cs-whatsapp) [data-recommendations] {
+  --rec-offset: calc(90px + env(safe-area-inset-bottom));
+}
+@media (max-width: 760px) {
+  .cordial-site:has(.cs-mobile-contact) [data-recommendations] {
+    --rec-offset: calc(84px + env(safe-area-inset-bottom));
+  }
+}
+.cordial-site:has(dialog[open], form:focus-within, .cs-menu[open]) [data-recommendations] {
+  visibility: hidden;
+}

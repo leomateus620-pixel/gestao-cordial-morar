@@ -41,6 +41,8 @@ const audiencePlacementSchema = z.enum([
   "card",
   "hero",
   "recommendations",
+  "suggestion_auto",
+  "suggestion_manual",
   "quick_view",
   "detail",
   "header",
@@ -93,6 +95,11 @@ export const audienceEventSchema = z.discriminatedUnion("kind", [
   z.strictObject({ ...action, kind: z.literal("phone_click") }),
   z.strictObject({ ...action, kind: z.literal("email_click") }),
   z.strictObject({ ...action, kind: z.literal("search") }),
+  z.strictObject({
+    ...base,
+    kind: z.enum(["recommendation_shown", "recommendation_open", "recommendation_dismiss"]),
+    placement: z.enum(["suggestion_auto", "suggestion_manual"]),
+  }),
   z.strictObject({ ...contactAction, kind: z.literal("whatsapp_click") }),
   z.strictObject({
     ...contactAction,

@@ -565,6 +565,62 @@ function PagesDialog({
         <ReportMessage resource={resource} compact />
         {report?.status === "ready" && report.view === "pages" && (
           <>
+            {(["suggestion_auto", "suggestion_manual"] as const).map((mode) => {
+              const stats = report.suggestions?.[mode];
+              if (!stats) return null;
+              const rate = (count: number) =>
+                stats.shown
+                  ? (count / stats.shown).toLocaleString("pt-BR", {
+                      style: "percent",
+                      maximumFractionDigits: 1,
+                    })
+                  : "—";
+              const title =
+                mode === "suggestion_auto" ? "Recomendações automáticas" : "Recomendações manuais";
+              return (
+                <div key={mode} className="sa-rank-list">
+                  <h4>{title}</h4>
+                  <ol aria-label={title}>
+                    {mode === "suggestion_manual" && (
+                      <li>
+                        <div>
+                          <span>Aberturas do atalho</span>
+                          <strong>{n(stats.opens)}</strong>
+                        </div>
+                      </li>
+                    )}
+                    <li>
+                      <div>
+                        <span>Exibições com imóveis</span>
+                        <strong>{n(stats.shown)}</strong>
+                      </div>
+                    </li>
+                    <li>
+                      <div>
+                        <span>Fichas abertas</span>
+                        <strong>{n(stats.details)}</strong>
+                      </div>
+                    </li>
+                    <li>
+                      <div>
+                        <span>Cliques no WhatsApp por exibição</span>
+                        <strong>
+                          {n(stats.whatsapp)} · {rate(stats.whatsapp)}
+                        </strong>
+                      </div>
+                    </li>
+                    <li>
+                      <div>
+                        <span>Fechamentos sem ação</span>
+                        <strong>
+                          {n(stats.dismissed)} · {rate(stats.dismissed)}
+                        </strong>
+                      </div>
+                    </li>
+                  </ol>
+                </div>
+              );
+            })}
             {report.actions && report.actions.length > 0 && (
               <div className="sa-rank-list">
                 <h4>Ações no site</h4>

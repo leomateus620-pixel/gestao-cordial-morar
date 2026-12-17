@@ -1,3 +1,4 @@
+import { recommendationFilters } from "@/lib/cordial-site/recommendation-filters";
 import { measureAudienceAction } from "@/lib/site-audience/client";
 import { siteOrderLabels } from "@/lib/cordial-site/search-settings";
 import { useEffect, useRef, useState } from "react";
@@ -51,7 +52,7 @@ export function ResultsPage({
   hasPrevious?: boolean;
   onRetry?: () => void;
 }) {
-  const { settings } = useSite();
+  const { settings, facets } = useSite();
   const brand = useSiteBrand();
   const config = getSiteBrand(brand);
   const compactWidth = brand === "cordial" ? 36 : 40;
@@ -105,10 +106,10 @@ export function ResultsPage({
       const origin = document.querySelector<HTMLAnchorElement>(
         `a[data-public-property="${propertyId}"]`,
       );
-      if (origin) {
-        if (originScroll !== null) window.scrollTo({ top: originScroll, behavior: "instant" });
-        origin.focus({ preventScroll: true });
-      }
+      if (originScroll !== null) window.scrollTo({ top: originScroll, behavior: "instant" });
+      (origin ?? document.querySelector<HTMLElement>("[data-recommendations-trigger]"))?.focus({
+        preventScroll: true,
+      });
     });
     return () => cancelAnimationFrame(frame);
   }, [brand, result.items, refreshing]);
@@ -134,7 +135,12 @@ export function ResultsPage({
         ? "Imóveis para alugar"
         : "Comprar ou alugar";
   return (
-    <div className="cs-container cs-results-page">
+    <div
+      className="cs-container cs-results-page"
+      data-recommendation-filters={JSON.stringify(
+        failed || refreshing ? null : recommendationFilters(search, facets),
+      )}
+    >
       <div className="cs-results-heading">
         <h1>{title}</h1>
       </div>

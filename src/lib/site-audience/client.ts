@@ -113,7 +113,8 @@ export function audienceContactLink(
   propertyId?: string,
   afterClick?: () => void,
 ) {
-  const action = { kind, placement, propertyId };
+  const action: AudienceAction =
+    kind === "whatsapp_click" ? { kind, placement, propertyId } : { kind, placement };
   return {
     "data-site-audience-link": JSON.stringify(action),
     onClick: () => {

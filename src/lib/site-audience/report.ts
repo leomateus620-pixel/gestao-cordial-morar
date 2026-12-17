@@ -122,5 +122,17 @@ export type AudienceReport =
             pages: AudienceRankItem[];
             menus: AudienceRankItem[];
             actions?: AudienceRankItem[];
+            suggestions?: Partial<
+              Record<
+                "suggestion_auto" | "suggestion_manual",
+                {
+                  shown: number;
+                  opens: number;
+                  dismissed: number;
+                  whatsapp: number;
+                  details: number;
+                }
+              >
+            > | null;
           }
       ));

@@ -190,6 +190,20 @@ export function EditorialPage({ slug, content }: { slug: string; content: SitePa
               ))}
           {slug === "privacidade" && (
             <section>
+              <h2>Recomendações pra ti</h2>
+              <p>
+                Você pode consultar sugestões sem ativar a apresentação automática. Se permitir essa
+                opção, usamos filtros, favoritos e imóveis vistos nesta visita para escolher até três
+                opções. Um modelo pode ordenar as opções com dados estruturados dos imóveis, sem
+                receber seu contato ou o texto que você digita.
+              </p>
+              <p>
+                A escolha fica neste navegador e vale só para este site. Guardamos os critérios e
+                códigos da seleção para consultá-la novamente e a data da apresentação para evitar
+                repetições por 30 dias. No atalho Recomendações pra ti, você pode limpar a lista e
+                desligar a abertura automática. Medimos exibições, aberturas, fechamentos e cliques
+                para avaliar se as sugestões ajudam.
+              </p>
               <h2>Quais dados coletamos ao navegar</h2>
               <p>
                 Para entender quais imóveis e páginas interessam mais, medimos de forma automática

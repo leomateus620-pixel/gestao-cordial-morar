@@ -1,0 +1,235 @@
+.cordial-site .rec-panel {
+  width: min(100%, 400px);
+  max-height: min(64dvh, 100dvh - var(--rec-offset) - 106px);
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--cs-paper);
+  color: var(--cs-ink);
+  box-shadow: 0 6px 36px #103e4936;
+  border: 1px solid var(--cs-line);
+  border-radius: 20px;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.cordial-site .rec-panel[data-count="2"] {
+  width: min(100%, 806px);
+}
+.cordial-site .rec-panel[data-count="3"] {
+  width: min(100%, 1200px);
+}
+.cordial-site .rec-head,
+.cordial-site .rec-foot,
+.cordial-site .rec-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 16px 8px;
+  gap: 6px;
+}
+.cordial-site .rec-head {
+  background: var(--cs-dark);
+  color: white;
+  min-height: 50px;
+}
+.cordial-site .rec-panel .rec-heading {
+  font-size: 18px;
+  letter-spacing: -0.02em;
+  font-weight: 650;
+}
+.cordial-site .rec-button,
+.cordial-site .rec-links a {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: inherit;
+  border-radius: 24px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+.cordial-site .rec-button:is(:hover, :focus-visible),
+.cordial-site .rec-links a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cordial-site .rec-panel :is(a, button, input):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
+.cordial-site .rec-panel input:focus-visible {
+  outline-offset: 2px;
+}
+.cordial-site .rec-head button,
+.cordial-site .rec-nav button {
+  font-size: 27px;
+  font-weight: 500;
+}
+.cordial-site .rec-body {
+  overflow: auto;
+}
+.cordial-site .rec-content {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 10px 0;
+}
+.cordial-site .rec-card {
+  display: grid;
+  grid-template-columns: clamp(76px, 24vw, 108px) minmax(0, 1fr);
+  gap: 8px 12px;
+  grid-template-rows: 1fr auto auto;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--cs-line);
+  background: white;
+}
+.cordial-site .rec-photo {
+  position: relative;
+  min-height: 104px;
+  overflow: hidden;
+  border-radius: 10px;
+  background-color: var(--cs-soft);
+}
+.cordial-site .rec-photo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cordial-site .rec-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+.cordial-site .rec-price {
+  font-size: 20px;
+  line-height: 1.2;
+  color: var(--cs-accent);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+.cordial-site .rec-reference,
+.cordial-site .rec-attributes {
+  font-size: 13px;
+  font-weight: 550;
+}
+.cordial-site .rec-card .rec-type {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.cordial-site .rec-reason {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  color: var(--cs-accent);
+  font-weight: 650;
+}
+.cordial-site .rec-links {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.cordial-site .rec-links a {
+  padding: 6px;
+}
+.cordial-site .rec-links .rec-view {
+  color: var(--cs-accent);
+  border: 1px solid var(--cs-accent);
+}
+.cordial-site .rec-links .rec-whatsapp {
+  color: white;
+  background: #116146;
+}
+.cordial-site .rec-nav {
+  padding: 0;
+  gap: 0;
+}
+.cordial-site .rec-index {
+  white-space: nowrap;
+  font-size: 13px;
+}
+.cordial-site .rec-preference-button {
+  padding-inline: 0;
+  font-size: 13px;
+}
+.cordial-site .rec-message {
+  padding: 6px;
+}
+.cordial-site .rec-settings {
+  padding: 8px 16px 0;
+  font-size: 13px;
+}
+.cordial-site .rec-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  min-height: 44px;
+  cursor: pointer;
+}
+.cordial-site .rec-label input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--cs-dark);
+}
+.cordial-site .rec-settings button {
+  padding: 4px 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.morar-site .rec-panel {
+  border-radius: var(--cs-corner);
+  background: var(--ms-surface);
+  box-shadow: var(--ms-shadow);
+}
+.morar-site .rec-panel .rec-heading {
+  font-weight: var(--cs-title-weight);
+}
+.morar-site .rec-head {
+  background: var(--ms-surface);
+  color: var(--cs-ink);
+}
+.morar-site .rec-content {
+  padding-top: 0;
+}
+.morar-site .rec-card {
+  border-radius: 12px;
+  background: var(--cs-paper);
+}
+.morar-site .rec-reference {
+  font-size: 12px;
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+}
+.morar-site .rec-links a {
+  border-radius: 9px;
+}
+.morar-site .rec-links .rec-view {
+  background: var(--ms-action);
+  color: var(--ms-on-dark);
+}
+.morar-site .rec-reason {
+  border-top: 1px solid var(--cs-line);
+  padding-top: 6px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cordial-site .rec-panel {
+    animation: rec-arrive 160ms ease-out;
+  }
+}
+@keyframes rec-arrive {
+  from {
+    opacity: 0.7;
+    transform: translateY(6px);
+  }
+}

@@ -390,6 +390,7 @@ export type SitePage = {
   publishedAt: string | null;
 };
 export type SiteBootstrap = {
+  recommendationsAuto?: boolean;
   settings: SiteSettings;
   facets: SiteFacets;
   available: boolean;

@@ -154,6 +154,17 @@ export function SiteShell({
   const { ids: selectedIds } = useVisitorSelection();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const router = useRouter();
+  const navigating = useRouterState({ select: (s) => s.status !== "idle" });
+  useEffect(() => {
+    if (!hydrated || preview) return;
+    const shell = document.querySelector<HTMLElement>("[data-site-shell]");
+    if (!shell) return;
+    const abort = new AbortController();
+    void import("@/lib/cordial-site/recommendation-client")
+      .then(({ connectRecommendations }) => connectRecommendations(shell, abort.signal))
+      .catch(() => {});
+    return () => abort.abort();
+  }, [brand, hydrated, preview]);
   useEffect(() => {
     if (preview || brand !== "cordial") return;
     const viewport = window.visualViewport;
@@ -279,6 +290,17 @@ export function SiteShell({
               brand={brand}
               initialConfig={data.audience}
               hasPrivacy={Boolean(settings.privacy?.trim())}
+            />
+          )}
+          {!preview && (
+            <div
+              data-recommendations-root=""
+              data-recommendations=""
+              data-auto-enabled={currentData.recommendationsAuto === true ? "true" : "false"}
+              data-navigating={navigating ? "true" : "false"}
+              data-whatsapp={settings.whatsapp}
+              data-origin={currentData.canonicalOrigin ?? ""}
+              suppressHydrationWarning
             />
           )}
           {!preview && !observed && brand === "cordial" && <SitePerformance />}
