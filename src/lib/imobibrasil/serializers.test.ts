@@ -323,3 +323,12 @@ test("frases comerciais legítimas continuam publicadas", () => {
   assert.ok(pontos.includes("Garagem para dois carros"));
   assert.ok(pontos.includes("Área de lazer completa"));
 });
+
+test("semi mobiliado nunca é enviado como mobiliado: sim", async () => {
+  const { flagToSimNao } = await import("./serializers");
+  assert.equal(flagToSimNao("semi"), "nao");
+  assert.equal(flagToSimNao("true"), "sim");
+  assert.equal(flagToSimNao("false"), "nao");
+  assert.equal(flagToSimNao("talvez"), undefined);
+  assert.equal(flagToSimNao(null), undefined);
+});

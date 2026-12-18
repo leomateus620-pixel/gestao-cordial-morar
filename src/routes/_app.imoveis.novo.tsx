@@ -326,10 +326,9 @@ function NovoImovelPage({
 
   async function handleSubmit(values: PropertyFormValues) {
     if (!ad.preview || !ad.canApprove) return;
-    // Texto gerado por cima de uma descrição escrita à mão: só com confirmação.
+    // Trocar uma descrição escrita à mão: só com confirmação explícita.
     if (
       ad.replacesExisting &&
-      ad.text.source !== "manual" &&
       !window.confirm(
         "Substituir a descrição atual?\n\nEste imóvel já tem uma descrição escrita ou editada à mão. Ao aprovar, ela será trocada pelo texto desta revisão.",
       )

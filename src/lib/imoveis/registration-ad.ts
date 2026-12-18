@@ -330,9 +330,25 @@ export function adSections(f: PublicAdFacts) {
   return { characteristics, differentials, remaining };
 }
 
-/** Texto que a IA recebe: dados públicos, sem rua, valor, contato ou notas internas. */
+/** Texto digitado que não vai à IA: rua, valor, telefone, e-mail ou link. */
+const PRIVATE_TYPED = [
+  /\b(?:rua|r\.|av\.?|avenida|travessa|rodovia|estrada|alameda)\s+\S/,
+  /r\$|\breais\b/,
+  /@|https?:|www\./,
+  /\d{4,5}[-\s]?\d{4}/,
+  /whats|telefone|celular|\bfone\b/,
+];
+const shareable = (text: string) => !PRIVATE_TYPED.some((rule) => rule.test(folded(text)));
+
+/**
+ * Texto que a IA recebe: dados públicos, sem valor nem notas internas. O que o corretor
+ * digitou só vai quando não cita rua, valor ou contato; no anúncio o texto segue completo.
+ */
 export function adModelFacts(f: PublicAdFacts) {
-  const { characteristics, differentials, remaining } = adSections(f);
+  const sections = adSections(f);
+  const { characteristics } = sections;
+  const differentials = sections.differentials.filter(shareable);
+  const remaining = sections.remaining.filter(shareable);
   return {
     finalidade: f.operacao,
     uso: f.finalidade,
@@ -340,7 +356,7 @@ export function adModelFacts(f: PublicAdFacts) {
     bairro: f.local.bairro,
     cidade: f.local.cidade,
     uf: f.local.uf,
-    sugestaoDoCorretor: f.impact,
+    sugestaoDoCorretor: shareable(f.impact) ? f.impact : "",
     caracteristicas: characteristics,
     diferenciais: differentials,
     permanecemNoImovel: remaining,
@@ -541,8 +557,6 @@ export function adBody(f: PublicAdFacts, opening: AdSuggestion = fallbackOpening
 export const AD_VISIT = "📲 Entre em contato com a nossa equipe e agende sua visita.";
 export const AD_NOTICE =
   "⚠️ As informações, características, valores e disponibilidade do imóvel poderão sofrer alterações sem aviso prévio. Consulte a equipe da imobiliária para confirmação dos dados e disponibilidade atualizada.";
-/** Convite e aviso usados até dezembro de 2026; os anúncios já aprovados os mantêm. */
-export const LEGACY_AD_VISIT = "Agende uma visita com a nossa equipe.";
 
 const HAS_VISIT = /entre em contato|agend(?:e|ar) (?:sua|uma|a sua) visita/i;
 const HAS_PRICE = /R\$\s*\d|sob consulta|💰/i;
@@ -571,8 +585,9 @@ export function canonicalAd(body: string, facts: PublicAdFacts) {
 
 /** Marcas citadas no texto, para avisar quando o anúncio vai para as duas. */
 export function brandsMentioned(text: string) {
+  // "pronta para morar" não é a imobiliária: vale só o nome completo.
   return (["cordial", "morar"] as const).filter((brand) =>
-    new RegExp(`\\b${brand}\\b`, "i").test(folded(text)),
+    new RegExp(`\\b(?:${brand} imoveis|imobiliaria ${brand})\\b`).test(folded(text)),
   );
 }
 

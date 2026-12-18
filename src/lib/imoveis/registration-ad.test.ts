@@ -10,6 +10,7 @@ import {
   adModelFacts,
   adReviewFacts,
   adWarnings,
+  brandsMentioned,
   canonicalAd,
   emptyAdExtras,
   fallbackOpening,
@@ -152,6 +153,8 @@ test("rodapé não duplica convite, valor ou aviso já escritos", () => {
   const partial = canonicalAd("Só o texto\n\nValor sob consulta", facts);
   assert.equal(partial, `Só o texto\n\nValor sob consulta\n\n${AD_VISIT}\n\n${AD_NOTICE}`);
   assert.equal(canonicalAd("  ", facts), "");
+  assert.deepEqual(brandsMentioned("Casa pronta para morar, cordial e acolhedora"), []);
+  assert.deepEqual(brandsMentioned("Fale com a Morar Imóveis"), ["morar"]);
 });
 
 test("a consulta omite valor armazenado e locação mantém a área útil e a periodicidade", () => {
@@ -259,19 +262,32 @@ test("a IA recebe sugestão e textos públicos, sem rua, valor, contato ou notas
     numero: "900",
     descricaoImovel: "Dado privado",
     observacaoImovel: "Agenciamento",
-    pontosFortes: "Comissão do proprietário 20%\nÁrea de lazer",
+    pontosFortes:
+      "Comissão do proprietário 20%\nÁrea de lazer\nPróximo à Rua das Flores, 120\nLigue 55 99999-1234\nAbaixo de R$ 800 mil",
   };
   const subset = adFactsInput(values);
   const input = adModelFacts(
-    publicAdFacts(subset, { ...emptyAdExtras, impact: "pronto para morar" }),
+    publicAdFacts(subset, {
+      ...emptyAdExtras,
+      impact: "pronto para morar",
+      remaining: "Cortinas\nMóveis da Avenida Brasil 45",
+    }),
   );
+  assert.deepEqual(input.permanecemNoImovel, ["Cortinas"]);
+  assert.equal(
+    adModelFacts(publicAdFacts(subset, { ...emptyAdExtras, impact: "na Rua Oculta, 900" }))
+      .sugestaoDoCorretor,
+    "",
+  );
+  // No anúncio, o que o corretor digitou continua completo.
+  assert.match(adBody(publicAdFacts(subset, emptyAdExtras)), /Próximo à Rua das Flores, 120/);
   assert.equal(input.sugestaoDoCorretor, "pronto para morar");
   assert.equal(input.bairro, "Centro");
   assert.deepEqual(input.diferenciais, ["Financiável", "Área de lazer"]);
   assert.ok(input.caracteristicas.includes("3 dormitórios"));
   assert.doesNotMatch(
     JSON.stringify(input),
-    /Rua Oculta|900|privado|551199|particular|Comissão|795|Agenciamento/i,
+    /Rua|Avenida|900|120|99999|R\$|privado|551199|particular|Comissão|795|Agenciamento/i,
   );
   assert.ok(!("proprietarioNome" in subset) && !("logradouro" in subset));
 });

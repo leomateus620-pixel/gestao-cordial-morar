@@ -219,10 +219,10 @@ export function useRegistrationAd(
     setAlternative(undefined);
   }
 
-  const canonicalNow = canonicalAd(text.body, facts);
   return {
-    /** Aprovar troca uma descrição editada à mão por outro texto. */
-    replacesExisting: protectedExisting && !!existing && canonicalNow !== existing,
+    /** Aprovar troca uma descrição editada à mão por outro texto (mesma conta do servidor). */
+    replacesExisting:
+      protectedExisting && !!existing && !!preview && normalizeAdText(preview.canonical) !== existing,
     protectedExisting,
     /** Texto escrito à mão que cita só uma marca, com envio para as duas. */
     brandMismatch:

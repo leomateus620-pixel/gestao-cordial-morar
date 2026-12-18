@@ -158,6 +158,8 @@ export function flagToSimNao(value: string | boolean | null | undefined): "sim" 
   if (!text) return undefined;
   if (["true", "sim", "s", "1", "yes"].includes(text)) return "sim";
   if (["false", "nao", "não", "n", "0", "no"].includes(text)) return "nao";
+  // Semi mobiliado nunca aparece como "mobiliado: sim" num campo de sim/não.
+  if (/^semi/.test(text)) return "nao";
   return undefined;
 }
 
