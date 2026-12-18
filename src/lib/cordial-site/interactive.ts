@@ -128,6 +128,14 @@ export function start(shell: HTMLElement, load: () => Promise<() => void>) {
   ).connection;
   if (connection?.saveData || /^(slow-2g|2g|3g)$/.test(connection?.effectiveType ?? ""))
     shell.dataset.light = "true";
+  const prepareSuggestions = () => {
+    if (!signal.aborted && shell.querySelector("[data-recommendations-root]"))
+      void import("./recommendation-client")
+        .then(({ connectRecommendations }) => connectRecommendations(shell, signal))
+        .catch(() => {});
+  };
+  if (document.readyState === "complete") prepareSuggestions();
+  else window.addEventListener("load", prepareSuggestions, { once: true, signal });
   connectPhotos(shell, signal);
   connectSearchHistory(shell, brand, listing?.id, signal);
   let collection = false;
@@ -262,7 +270,9 @@ export function start(shell: HTMLElement, load: () => Promise<() => void>) {
         // A collection can remove its own card before the click bubbles here.
         // Do not toggle the now-detached favorite a second time.
         !shell.contains(button) ||
-        button.closest("[data-contact-root],[data-collection],.cs-control-status") ||
+        button.closest(
+          "[data-recommendations],[data-contact-root],[data-collection],.cs-control-status",
+        ) ||
         button.matches(".hs-form [type=submit]")
       )
         return;
@@ -324,7 +334,7 @@ export function start(shell: HTMLElement, load: () => Promise<() => void>) {
     const el = event.target;
     if (
       !(el instanceof HTMLInputElement || el instanceof HTMLSelectElement) ||
-      el.closest(".hs-form,[data-contact-root],[data-collection]")
+      el.closest("[data-recommendations],.hs-form,[data-contact-root],[data-collection]")
     )
       return;
     changes.set(el, el.value);

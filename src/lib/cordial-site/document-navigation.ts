@@ -42,13 +42,14 @@ export function connectSearchHistory(
       const link = shell.querySelector<HTMLElement>('a[data-public-property="' + id + '"]');
       const top = readSearchCardScroll(brand);
       if (
-        link &&
-        (!document.activeElement ||
-          document.activeElement === document.body ||
-          document.activeElement === link)
+        !document.activeElement ||
+        document.activeElement === document.body ||
+        document.activeElement === link
       ) {
         if (top !== null) window.scrollTo({ top, behavior: "instant" });
-        link.focus({ preventScroll: true });
+        (link ?? shell.querySelector<HTMLElement>("[data-recommendations-trigger]"))?.focus({
+          preventScroll: true,
+        });
       }
     };
     requestAnimationFrame(restore);

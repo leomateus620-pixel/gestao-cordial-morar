@@ -400,6 +400,8 @@ export type SitePage = {
   publishedAt: string | null;
 };
 export type SiteBootstrap = {
+  recommendationsAuto?: boolean;
+  recommendationsDisabled?: boolean;
   settings: SiteSettings;
   facets: SiteFacets;
   available: boolean;

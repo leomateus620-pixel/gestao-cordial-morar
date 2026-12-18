@@ -19,6 +19,7 @@ import {
 import { plainText } from "./presentation";
 import type { SiteBrand } from "./brand";
 import { siteChannel, siteDefaultSettings } from "./channel.server";
+import { recommendationsEnabled, recommendationsDisabled } from "./recommendations-config.server";
 import { sitePublicHost } from "./domains";
 
 export class SiteUnavailable extends Error {
@@ -94,6 +95,8 @@ export async function bootstrap(
       settings: settingsSchema.parse({ ...siteDefaultSettings(brand), ...settings.data.content }),
       facets: publicFacetsSchema.parse(facets.data),
       available: true,
+      recommendationsDisabled: recommendationsDisabled(brand),
+      recommendationsAuto: recommendationsEnabled(brand),
       ...siteEnvironment(brand),
     };
   } catch {
@@ -101,6 +104,7 @@ export async function bootstrap(
       settings: siteDefaultSettings(brand),
       facets: emptyFacets,
       available: false,
+      recommendationsDisabled: true,
       ...siteEnvironment(brand),
     };
   }
@@ -369,4 +373,40 @@ export async function readSite(
 
 function channel_api(brand: SiteBrand) {
   return siteChannel(brand).api;
+}
+
+// Do not paginate the catalogue or fetch one document per candidate. The SQL function
+// uses the same *_site_filtered as /buscar and returns only bounded public IDs + scores.
+export async function recommendationCandidates(
+  brand: SiteBrand,
+  signal: AbortSignal,
+  resolved: import("./recommendations-engine").ResolvedIntent,
+  excluded: string[],
+) {
+  const { data, error } = await siteDb(signal).rpc("site_recommendation_candidates", {
+    _brand: siteChannel(brand).id,
+    f: searchSchema.parse(resolved.profile.filters),
+    pref: resolved.preferences,
+    excluded,
+    viewed: resolved.evidence.map((s) => s.id),
+  });
+  if (error) throw new SiteUnavailable();
+  const rows = z
+    .array(z.object({ id: z.string().uuid(), score: z.number().finite().nonnegative() }))
+    .max(18)
+    .parse(data);
+  const scores = new Map(rows.map((r) => [r.id, r.score]));
+  const docs = await summaries([...scores.keys()], brand, signal);
+  return { items: docs.items, scores };
+}
+
+export async function recommendationContact(brand: SiteBrand, signal: AbortSignal) {
+  const { data, error } = await siteDb(signal)
+    .from(`${siteChannel(brand).namespace}_settings`)
+    .select("content")
+    .eq("id", true)
+    .single();
+  if (error || !data) throw new SiteUnavailable();
+  const settings = settingsSchema.parse({ ...siteDefaultSettings(brand), ...data.content });
+  return settings.visibility.detail.contact ? settings.whatsapp : null;
 }

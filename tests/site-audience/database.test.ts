@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import { PGlite } from "@electric-sql/pglite";
 import { saoPauloKeyOf } from "../../src/lib/dates";
 import type { AudienceReport, AudienceView } from "../../src/lib/site-audience/report";
@@ -415,6 +416,76 @@ test("audience migration records known journeys and gives only authorized aggreg
         [listingB],
       );
     }
+    // Exercise the real Drizzle journal. Reading the SQL file directly would miss
+    // a timestamp collision that silently skips this change in an upgraded database.
+    const folder = new URL("../../drizzle/migrations/", import.meta.url);
+    const journal = JSON.parse(await readFile(new URL("meta/_journal.json", folder), "utf8"));
+    const migrations = readMigrationFiles({ migrationsFolder: folder.pathname });
+    const entries = journal.entries.filter((entry: { tag: string }) =>
+      entry.tag.endsWith("_site_recommendations"),
+    );
+    assert.equal(entries.length, 1);
+    const { idx, tag } = entries[0];
+    assert.equal(journal.entries[idx].tag, tag);
+    const change = migrations[idx];
+    assert.ok(migrations.slice(0, idx).every((prior) => prior.folderMillis < change.folderMillis));
+    for (const statement of change.sql) await db.exec(statement);
+    const auto = { placement: "suggestion_auto" };
+    const manual = { placement: "suggestion_manual" };
+    const impressions = [
+      event("recommendation_control", "search", auto),
+      event("recommendation_eligible", "search", auto),
+      event("recommendation_insufficient", "search", auto),
+      event("recommendation_inventory", "search", auto),
+      event("recommendation_fallback", "search", auto),
+      event("recommendation_model", "search", auto),
+      event("recommendation_deterministic", "search", auto),
+      event("recommendation_shown", "search", auto),
+      event("recommendation_dismiss", "search", auto),
+      event("recommendation_open", "search", manual),
+      event("recommendation_shown", "search", manual),
+      event("whatsapp_click", "search", { ...manual, propertyId: listingB }),
+      event("property_click", "search", { ...manual, propertyId: listingB }),
+      page("property"),
+      view(listingB),
+      event("property_click", "search", { ...manual, propertyId: listingC }),
+      view(listingC, "reload"),
+    ];
+    for (let i = 0; i < 2; i++)
+      assert.equal(await ingest(impressions, actionSession, actionVisitor, "", "production"), "ok");
+    await db.query("SELECT pg_sleep(0.01)");
+    const summary = await report("cordial", "pages", "day", 0, "production");
+    assert.ok(summary.status === "ready" && summary.view === "pages");
+    assert.deepEqual(summary.suggestions, {
+      suggestion_auto: {
+        control: 1,
+        eligible: 1,
+        insufficient: 1,
+        inventory: 1,
+        fallback: 1,
+        model: 1,
+        deterministic: 1,
+        shown: 1,
+        opens: 0,
+        dismissed: 1,
+        whatsapp: 0,
+        details: 0,
+      },
+      suggestion_manual: {
+        control: 0,
+        eligible: 0,
+        insufficient: 0,
+        inventory: 0,
+        fallback: 0,
+        model: 0,
+        deterministic: 0,
+        shown: 1,
+        opens: 1,
+        dismissed: 0,
+        whatsapp: 1,
+        details: 1,
+      },
+    });
     await db.exec(await readFile(rollback, "utf8"));
     const { rows } = await db.query<{ target: string | null }>(
       "SELECT to_regnamespace('site_audience') AS target",

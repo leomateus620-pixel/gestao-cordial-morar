@@ -219,7 +219,7 @@ export function PropertyCard({
   const area = displayArea(p);
   const audienceProperty = { id: p.id, placement };
   return (
-    <article className="cs-property-card">
+    <article className="cs-property-card" data-recommendation-card={p.id}>
       <div className="cs-card-photo" ref={photoRoot} {...photos.swipeHandlers}>
         <SiteLink
           to={propertyPath(p, brand)}
