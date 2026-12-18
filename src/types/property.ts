@@ -141,7 +141,8 @@ export type PropertyWriteInput = {
   areaUtilUnidade: AreaUnit | null;
   areaConstruidaUnidade: AreaUnit | null;
   areaTerrenoUnidade: AreaUnit | null;
-  mobiliado: boolean | null;
+  /** `"semi"` = semi mobiliado; nos sites só `true` vira "Mobiliado". */
+  mobiliado: boolean | "semi" | null;
   valor: number | null;
   valorModo: PropertyValorModo;
   valorIptu: number | null;

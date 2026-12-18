@@ -1135,6 +1135,13 @@
       "when": 1797512817106,
       "tag": "0161_attendance_similar_area_m2",
       "breakpoints": true
+    },
+    {
+      "idx": 162,
+      "version": "7",
+      "when": 1797570628393,
+      "tag": "0162_property_ad_brand_invite",
+      "breakpoints": true
     }
   ]
 }

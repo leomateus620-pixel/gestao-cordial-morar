@@ -66,6 +66,14 @@ export const getRegistrationAdPreview = createServerFn({ method: "POST" })
     return previewRegistrationAd(data);
   });
 
+export const getPropertyCaptions = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ propertyId }))
+  .handler(async ({ context, data }) => {
+    const { propertyCaptions } = await import("./registration-ad.server");
+    return propertyCaptions(context, data.propertyId);
+  });
+
 export const generateRegistrationAd = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ facts: adFactsInputSchema, extras: adExtrasSchema }))

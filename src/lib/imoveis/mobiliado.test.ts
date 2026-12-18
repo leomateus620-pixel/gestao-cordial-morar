@@ -29,6 +29,13 @@ describe("mobiliado: conversor", () => {
     expect(mobiliadoLabel(false)).toBeNull();
     expect(mobiliadoLabel("true")).toBe("Sim");
   });
+  it("semi mobiliado é um terceiro estado e nunca vira Sim", () => {
+    expect(parseMobiliado("semi")).toBe("semi");
+    expect(parseMobiliado("Semimobiliado")).toBe("semi");
+    expect(serializeMobiliado("semi")).toBe("semi");
+    expect(parseMobiliado(serializeMobiliado("semi"))).toBe("semi");
+    expect(mobiliadoLabel("semi")).toBe("Semi mobiliado");
+  });
   it("desmarcar/marcar, salvar e recarregar mantém o valor", () => {
     expect(parseMobiliado(serializeMobiliado(false))).toBe(false);
     expect(mobiliadoLabel(parseMobiliado(serializeMobiliado(false)))).toBeNull();

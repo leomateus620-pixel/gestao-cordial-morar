@@ -12,8 +12,10 @@ import {
   adReady,
   adReviewFacts,
   adWarnings,
+  brandsMentioned,
   canonicalAd,
   emptyAdExtras,
+  normalizeAdText,
   publicAdFacts,
   type AdDraftState,
   type AdExtras,
@@ -42,15 +44,31 @@ export function useRegistrationAd(
   stage: number,
   reviewStep: number,
   initial: AdDraftState | undefined,
+  /** Descrição gravada no imóvel quando a revisão foi aberta. */
+  existingDescription?: string | null,
 ) {
   const generate = useServerFn(generateRegistrationAd);
   const fetchPreview = useServerFn(getRegistrationAdPreview);
-  const [extras, setExtras] = useState<AdExtras>(initial?.draft?.text.extras ?? emptyAdExtras);
-  const [copy, setCopy] = useState<Omit<AdText, "extras"> | null>(
-    () =>
-      initial?.draft?.text ??
-      (values.descricaoImovel ? { body: values.descricaoImovel, source: "manual" } : null),
-  );
+  const [extras, setExtras] = useState<AdExtras>({
+    ...emptyAdExtras,
+    ...initial?.draft?.text.extras,
+  });
+  const existing = normalizeAdText(existingDescription ?? values.descricaoImovel);
+  const approvedText = normalizeAdText(initial?.approval?.text);
+  /** Há texto no imóvel que não saiu da última aprovação: foi escrito ou editado à mão. */
+  const [protectedExisting] = useState(() => !!existing && existing !== approvedText);
+  const [copy, setCopy] = useState<Omit<AdText, "extras"> | null>(() => {
+    const draft = initial?.draft?.text;
+    if (!existing) return draft ?? null;
+    // O rascunho só vale quando ainda corresponde ao texto gravado no imóvel.
+    const draftFacts = publicAdFacts(adFactsInput(values), { ...emptyAdExtras, ...draft?.extras });
+    if (draft && canonicalAd(draft.body, draftFacts) === existing)
+      return { body: draft.body, source: draft.source };
+    return {
+      body: existing,
+      source: existing === approvedText && draft ? draft.source : "manual",
+    };
+  });
   const [basedOn, setBasedOn] = useState<AdReviewFacts | undefined>(
     initial?.draft?.basedOn ?? initial?.approval?.facts,
   );
@@ -70,8 +88,11 @@ export function useRegistrationAd(
   const factsKey = JSON.stringify(fingerprint);
   const readyForAi = adReady(facts) && targets.length > 0;
 
+  // A abertura é pedida uma vez, ao chegar à revisão: antes disso os textos ainda mudam
+  // a cada tecla e cada pedido conta no limite diário.
+  const autoAi = readyForAi && !copy && !initial?.draft;
   useEffect(() => {
-    if (stage < 3 || !readyForAi || copy?.source === "manual" || initial?.draft) return;
+    if (!active || !autoAi) return;
     let current = true;
     const timer = window.setTimeout(() => {
       let request = suggestions.current.get(suggestionKey);
@@ -90,14 +111,14 @@ export function useRegistrationAd(
         setGenerated({ key: suggestionKey, result });
         setGenerationPending(false);
       });
-    }, 1_650);
+    }, 300);
     return () => {
       current = false;
       window.clearTimeout(timer);
     };
     // The serialized model facts identify the exact gateway input.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stage >= 3, readyForAi, suggestionKey, copy?.source === "manual", initial?.draft]);
+  }, [active, autoAi, suggestionKey]);
 
   const suggestion = generatedHere?.status === "sol" ? generatedHere.suggestion : undefined;
   // Um modelo padrão ainda não salvo acompanha os campos corrigidos no cadastro.
@@ -112,13 +133,15 @@ export function useRegistrationAd(
     ...(refreshStandard ? { body: adBody(facts), source: "standard" } : {}),
     extras,
   };
-  // Freeze the text on entry. Arriving suggestions affect the alternative only.
+  // O texto é fixado ao entrar na revisão, depois que a abertura pedida chega.
+  // Enquanto ela não chega, a tela mostra o texto alternativo.
+  const awaitingAi = autoAi && !generatedHere;
   useEffect(() => {
     if (!active) return;
-    if (!copy) setCopy({ body: text.body, source: text.source });
+    if (!copy && !awaitingAi) setCopy({ body: text.body, source: text.source });
     if (!basedOn) setBasedOn(fingerprint);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active]);
+  }, [active, awaitingAi]);
 
   const requestText = JSON.stringify({ values: previewFields(values), targets, text });
   const [latestPreview, setLatestPreview] = useState<{ input: string; result: Preview }>();
@@ -196,7 +219,16 @@ export function useRegistrationAd(
     setAlternative(undefined);
   }
 
+  const canonicalNow = canonicalAd(text.body, facts);
   return {
+    /** Aprovar troca uma descrição editada à mão por outro texto. */
+    replacesExisting: protectedExisting && !!existing && canonicalNow !== existing,
+    protectedExisting,
+    /** Texto escrito à mão que cita só uma marca, com envio para as duas. */
+    brandMismatch:
+      text.source === "manual" && targets.length > 1
+        ? brandsMentioned(text.body).length === 1
+        : false,
     extras,
     setExtras,
     text,
@@ -219,6 +251,8 @@ export function useRegistrationAd(
     useAlternative,
     regenerating,
     dismissAlternative: () => setAlternative(undefined),
-    aiStatus: generatedHere?.status ?? (generationPending && readyForAi ? "pending" : undefined),
+    aiStatus:
+      generatedHere?.status ??
+      ((generationPending || (active && awaitingAi)) && readyForAi ? "pending" : undefined),
   };
 }
