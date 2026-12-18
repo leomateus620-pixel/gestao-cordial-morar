@@ -28,7 +28,11 @@ export async function pdfStorageFixture(db: PGlite, photos: Map<string, Uint8Arr
   const sizes = await db.query<{ file_size_limit: number }>(
     "SELECT file_size_limit FROM storage.buckets WHERE id='inspection-media'",
   );
-  let reads = 0;
+  let reads = 0,
+    active = 0,
+    peak = 0;
+  const queries: number[] = [];
+  const failures: unknown[] = [];
   const client = {
     storage: {
       getBucket: async () => ({ data: sizes.rows[0] }),
@@ -36,7 +40,8 @@ export async function pdfStorageFixture(db: PGlite, photos: Map<string, Uint8Arr
         download: async (path: string) => {
           reads++;
           const bytes = photos.get(path);
-          return { data: bytes && new Blob([new Uint8Array(bytes)]) };
+          if (!bytes) return { data: null, error: { status: 404, message: "Object not found" } };
+          return { data: new Blob([new Uint8Array(bytes)]), error: null };
         },
       }),
     },
@@ -55,16 +60,51 @@ export async function pdfStorageFixture(db: PGlite, photos: Map<string, Uint8Arr
         return { error: null };
       },
       select: () => ({
-        in: async (_: string, ids: string[]) => ({
-          data: (
-            await db.query(
-              "SELECT * FROM inspection_pdf_photo_copies WHERE media_id=ANY($1::uuid[])",
-              [ids],
-            )
-          ).rows,
-        }),
+        // Leitura de grupo (await direto) ou de uma foto (.eq encadeado), como no cliente real.
+        in: (_: string, ids: string[]) => {
+          const filters: Array<[string, string]> = [];
+          const run = async () => {
+            queries.push(ids.length);
+            active++;
+            peak = Math.max(peak, active);
+            try {
+              await new Promise((r) => setTimeout(r, 1));
+              const failure = failures.shift();
+              if (failure) return { data: null, error: failure };
+              const rows = (
+                await db.query<Record<string, string>>(
+                  "SELECT * FROM inspection_pdf_photo_copies WHERE media_id=ANY($1::uuid[])",
+                  [ids],
+                )
+              ).rows;
+              return {
+                data: rows.filter((row) => filters.every(([k, v]) => row[k] === v)),
+                error: null,
+              };
+            } finally {
+              active--;
+            }
+          };
+          const builder = {
+            eq(column: string, value: string) {
+              filters.push([column, value]);
+              return builder;
+            },
+            then: <A, B>(ok: (v: Awaited<ReturnType<typeof run>>) => A, ko?: (e: unknown) => B) =>
+              run().then(ok, ko),
+          };
+          return builder;
+        },
       }),
     }),
   } as unknown as SupabaseClient<Database>;
-  return { client, readCount: () => reads };
+  return {
+    client,
+    readCount: () => reads,
+    /** Tamanho de cada consulta de cópias, na ordem em que foram feitas. */
+    queries,
+    /** Erros devolvidos pelas próximas consultas de cópias. */
+    failures,
+    peakQueries: () => peak,
+  };
 }

@@ -40,7 +40,7 @@
   "dependencies": {
     "@cf-wasm/photon": "^0.4.0",
     "@hookform/resolvers": "^5.2.2",
-    "@lovable.dev/email-js": "^0.0.4",
+    "@lovable.dev/email-js": "0.20.0",
     "@lovable.dev/mcp-js": "^3.0.5",
     "@lovable.dev/webhooks-js": "^0.0.1",
     "@radix-ui/react-accordion": "^1.2.12",
