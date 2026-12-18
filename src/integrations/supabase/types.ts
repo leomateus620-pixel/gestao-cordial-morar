@@ -17276,6 +17276,19 @@ export type Database = {
         Args: { _brand: string; _changes: Json; _expected: string }
         Returns: Json
       }
+      site_recommendation_candidates: {
+        Args: {
+          _brand: string
+          excluded: string[]
+          f: Json
+          pref: Json
+          viewed: string[]
+        }
+        Returns: {
+          id: string
+          score: number
+        }[]
+      }
       site_reference_sort_key: { Args: { _reference: string }; Returns: string }
       site_strip_street_from_text: {
         Args: { _street: string; _text: string }
