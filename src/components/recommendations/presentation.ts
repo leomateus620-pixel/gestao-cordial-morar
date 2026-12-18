@@ -48,16 +48,12 @@ export function createPresentationStore(
 ) {
   const key = stateKey(brand);
 
-  // Only an exclusive lock owner may change the single record. Recheck permission
-  // *inside* the lock, including when an opt-out happened while waiting for it.
+  // Only an exclusive lock owner may change the single record.
   async function exclusive<T>(
     fn: (current: RecordState, now: number, write: (next: RecordState) => void) => T,
   ) {
     const { storage, locks, now } = backend();
     return locks.request(key, { mode: "exclusive" }, () => {
-      if (storage.getItem(`${brand}:recommendations:preference:v1`) !== "granted") {
-        throw new Error("Personalização indisponível.");
-      }
       const raw = storage.getItem(key);
       const current = record.parse(raw === null ? {} : JSON.parse(raw));
       const at = now();

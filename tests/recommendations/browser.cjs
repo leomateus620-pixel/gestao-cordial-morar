@@ -23,15 +23,15 @@ const profile = {
   android: { ...devices["Pixel 5"], viewport: { width: 360, height: 740 } },
   iphone: { ...devices["iPhone 13"] },
 };
-async function setup(browser, brand, device, privacy = "granted") {
+// Recommendations need no visitor opt-in. "missing" is a fresh browser; "denied" and
+// "granted" are leftovers from the removed checkbox and must behave like "missing".
+async function setup(browser, brand, device, privacy = "missing") {
   const site = origin(brand);
   const key = brand + ":recommendations:";
   const state = key + "state:v1";
   const preference = key + "preference:v1";
   const entries =
-    privacy === "missing"
-      ? []
-      : [{ name: preference, value: privacy === "denied" ? "denied" : "granted" }];
+    privacy === "denied" || privacy === "granted" ? [{ name: preference, value: privacy }] : [];
   if (privacy === "optout")
     entries.push({
       name: brand + ":audience:preference:v1",
@@ -147,6 +147,21 @@ async function setup(browser, brand, device, privacy = "granted") {
     preference,
   };
 }
+const permissionTexts = [
+  "Permitir abertura automática",
+  "Com sua permissão",
+  "Permissão salva neste navegador",
+  "Abertura automática desativada",
+  "Este navegador permite apenas a abertura manual",
+  "Confira as permissões de privacidade do navegador",
+];
+async function noPermissionUi(page) {
+  const panel = page.locator(selector("panel"));
+  assert.equal(await panel.locator("input[type=checkbox]").count(), 0);
+  const text = await panel.innerText();
+  for (const t of permissionTexts) assert.ok(!text.includes(t), t);
+  assert.equal(await panel.locator(selector("clear")).isVisible(), true);
+}
 async function verifyCards(page, brand, device, ids, label) {
   const desktop = device === "desktop";
   const visible = page.locator(selector("card"));
@@ -188,6 +203,7 @@ async function verifyCards(page, brand, device, ids, label) {
       scale: "css",
     });
   assert.ok(geometry.targets && geometry.fits && !geometry.overlaps, JSON.stringify(geometry));
+  await noPermissionUi(page);
   if (device === "iphone") assert.equal(geometry.animation, "none");
   for (const [i, id] of ids.entries()) {
     const card = visible.nth(desktop ? i : 0);
@@ -309,7 +325,7 @@ async function journey(browser, brand, device) {
     await context.close();
   }
 }
-module.exports = { setup, journey, launch, sale, rent, selector };
+module.exports = { setup, journey, launch, sale, rent, selector, noPermissionUi };
 if (require.main === module)
   (async () => {
     for (const device of process.argv.slice(2).length

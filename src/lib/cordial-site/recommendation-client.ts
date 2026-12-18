@@ -1,10 +1,6 @@
 import { getSiteBrand, type SiteBrand } from "./brand";
 import { readFavorites } from "./favorites";
-import {
-  audienceCredentials,
-  measureAudienceAction,
-  readAudiencePreference,
-} from "../site-audience/client";
+import { audienceCredentials, measureAudienceAction } from "../site-audience/client";
 import { mountRecommendations } from "../../components/recommendations";
 import type {
   RecommendationIntent,
@@ -39,9 +35,9 @@ export type RecommendationProps = {
   eligible: boolean;
   hasContext: boolean;
   canShow: () => boolean;
+  /** The browser can keep the brand's list (local storage and locks). No visitor opt-in. */
   authorized: boolean;
   autoEnabled: boolean;
-  setAuthorized: (allow: boolean) => boolean;
   clearIntent: () => void;
   request: (input: RecommendationRequest, signal: AbortSignal) => Promise<RecommendationResult>;
   track: (event: Action, mode: Mode, selectionId: string, propertyId?: string) => void;
@@ -85,22 +81,27 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
   const brand = shell.dataset.siteShell === "morar" ? "morar" : "cordial";
   const config = getSiteBrand(brand);
   const prefix = brand + ":recommendations:";
-  const preference = prefix + "preference:v1";
   const visit = prefix + "visit:v2";
-  let revoked = false;
-  function allowed() {
+  // Recommendations are part of the site itself and need no visitor opt-in. The
+  // only requirement left is a browser that can keep the brand's list.
+  try {
+    localStorage.removeItem(prefix + "preference:v1");
+  } catch {
+    /* blocked storage keeps the manual, unsaved path */
+  }
+  // Probe once: a write on every tick would fire storage events in the other tabs.
+  const storable = (() => {
     try {
-      return (
-        !revoked &&
-        localStorage.getItem(preference) === "granted" &&
-        readAudiencePreference(brand)?.choice !== "denied" &&
-        localStorage.getItem(brand + ":analytics-consent") !== "denied" &&
-        !(navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl
-      );
+      const probe = prefix + "probe";
+      localStorage.setItem(probe, "1");
+      const ok = localStorage.getItem(probe) === "1";
+      localStorage.removeItem(probe);
+      return ok && typeof navigator.locks?.request === "function";
     } catch {
       return false;
     }
-  }
+  })();
+  const allowed = () => storable;
   let authorized = allowed();
   let intent = fresh();
   let intentAt = Date.now();
@@ -250,7 +251,7 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
         referrerPolicy: "no-referrer",
         cache: "no-store",
         credentials: audienceCredentials(brand),
-        body: JSON.stringify({ ...input, personalized: authorized && allowed() }),
+        body: JSON.stringify(input),
       });
       if (!response.ok) throw new Error("Sugestões indisponíveis");
       const result = await response.json();
@@ -269,21 +270,6 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
       cancel.removeEventListener("abort", stop);
       epoch.removeEventListener("abort", stop);
     }
-  }
-  function setAuthorized(allow: boolean) {
-    revoked = !allow;
-    try {
-      localStorage.setItem(preference, allow ? "granted" : "denied");
-    } catch {
-      revoked = true;
-      try {
-        localStorage.removeItem(preference);
-      } catch {
-        /* blocked */
-      }
-    }
-    sync();
-    return authorized;
   }
   function update(force = false) {
     const f = intent.filters;
@@ -310,7 +296,6 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
       canShow,
       authorized,
       autoEnabled: enabled(),
-      setAuthorized,
       clearIntent: () => {
         discard();
         update(true);

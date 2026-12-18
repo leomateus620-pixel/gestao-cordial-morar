@@ -114,14 +114,6 @@ async function openPanel({
         close(true);
         latest().clearIntent();
       },
-      async authorize(allow) {
-        if (!allow) {
-          remember();
-          // Remove saved filters before revoking access, retaining only the cooldown.
-          if (latest().authorized) await store.clear().catch(() => {});
-        }
-        return latest().setAuthorized(allow);
-      },
     });
     if (!automatic) {
       container.append(view.panel);

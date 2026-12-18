@@ -591,7 +591,11 @@ test("POST por marca: publicação, concorrência de IA, falhas, revalidação d
       (await run(brand, { ...body, intent: intent({ ...budget, bairro: "Sem estoque" }) })).health,
       "inventory",
     );
-    assert.deepEqual(ids(await run(brand, { ...body, personalized: false })), []);
+    // The removed opt-in flag may still arrive from open pages; it is ignored.
+    assert.deepEqual(
+      ids(await run(brand, { ...body, personalized: false })),
+      ids(await run(brand, body)),
+    );
     assert.deepEqual(
       ids(await run(brand, { ...body, mode: "manual", personalized: false, intent: intent({}) })),
       [],

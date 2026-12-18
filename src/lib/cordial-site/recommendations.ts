@@ -19,7 +19,6 @@ export type RecommendationRequest = {
   mode: "auto" | "manual";
   intent: RecommendationIntent;
   currentId?: string;
-  personalized?: boolean;
   pilotSlot?: number;
   savedIds?: string[];
   profile?: RecommendationProfile;

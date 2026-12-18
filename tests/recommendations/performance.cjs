@@ -54,7 +54,6 @@ async function measure(browser, device, net, brand, name, path, feature, round) 
       if (new URL(r.url()).pathname.endsWith(".js")) js += size;
     });
     await page.addInitScript((brand) => {
-      localStorage.setItem(brand + ":recommendations:preference:v1", "granted");
       const metrics = (window.__metrics = { cls: null, lcp: null });
       for (const type of ["layout-shift", "largest-contentful-paint"]) {
         if (!PerformanceObserver.supportedEntryTypes.includes(type)) continue;

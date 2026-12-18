@@ -100,6 +100,7 @@ export function mountRecommendations(container: HTMLElement, props: Recommendati
   function update(next: RecommendationProps) {
     const changed =
       props.intent.version !== next.intent.version || props.currentId !== next.currentId;
+    // `authorized` now only means this browser can keep the list (storage and locks).
     const revoked = props.authorized && !next.authorized;
     if (changed || revoked || (props.autoEnabled && !next.autoEnabled)) collapse();
     if (revoked || (changed && !next.authorized)) memory = undefined;
@@ -127,7 +128,6 @@ export function mountRecommendations(container: HTMLElement, props: Recommendati
     (event) => {
       if (
         event.key === null ||
-        event.key === `${props.brand}:recommendations:preference:v1` ||
         (props.authorized && event.key === `${props.brand}:recommendations:state:v1`)
       ) {
         memory = undefined;

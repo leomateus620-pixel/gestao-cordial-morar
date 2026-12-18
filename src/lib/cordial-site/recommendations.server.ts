@@ -46,7 +46,8 @@ const requestSchema = z
         )
         .max(12),
     }),
-    personalized: z.boolean().default(false),
+    // Accepted from pages opened before the opt-in was removed; no longer consulted.
+    personalized: z.boolean().optional(),
     pilotSlot: z.int().min(0).max(99).optional(),
     currentId: id.optional(),
     savedIds: z.array(id).max(3).optional(),
@@ -112,14 +113,13 @@ export async function recommend(
   signal: AbortSignal,
   origin?: string,
 ): Promise<RecommendationResult | null> {
-  const { mode, intent, savedIds, profile, currentId, personalized, pilotSlot } =
-    requestSchema.parse(input);
+  const { mode, intent, savedIds, profile, currentId, pilotSlot } = requestSchema.parse(input);
   const release = recommendationRelease(brand, origin);
   const autoEnabled = release.percent > 0;
   const empty = { items: [], autoEnabled };
   if (
     recommendationsDisabled(brand) ||
-    (mode === "auto" && (!autoEnabled || !personalized || pilotSlot == null))
+    (mode === "auto" && (!autoEnabled || pilotSlot == null))
   )
     return empty;
   if (!(await take(brand, signal, "read", 180, 60))) return null;
@@ -212,7 +212,7 @@ export async function recommend(
   };
   if (savedIds && profile) return recheck(savedIds, profile, "saved");
 
-  const signals = personalized ? distinctSignals(intent.signals) : [];
+  const signals = distinctSignals(intent.signals);
   const source = await summaries(
     signals.map((s) => s.id),
     brand,
@@ -240,7 +240,6 @@ export async function recommend(
     candidates,
     resolved,
     mode === "auto" &&
-      personalized &&
       release.ai &&
       pilotSlot != null &&
       pilotSlot < release.percent,

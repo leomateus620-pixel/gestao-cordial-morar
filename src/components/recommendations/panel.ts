@@ -64,7 +64,6 @@ type Actions = {
   dismiss: () => void;
   action: (event: "whatsapp" | "detail", id: string) => void;
   clear: () => Promise<void>;
-  authorize: (allow: boolean) => Promise<boolean>;
 };
 
 function card(
@@ -155,65 +154,23 @@ export function createPanel(
   const message = element("p", "rec-message", "Conferindo os imóveis disponíveis…");
   message.setAttribute("role", "status");
   content.append(message);
-  const preferences = element("div", "rec-settings");
-  preferences.id = "rec-preferences";
-  const optIn = element("input", "");
-  optIn.type = "checkbox";
-  optIn.dataset.recommendationsOptin = "";
-  optIn.checked = props.authorized;
-  const label = element("label", "rec-label");
-  label.append(optIn, "Permitir abertura automática no máximo uma vez a cada 30 dias");
-  const hint = element(
-    "p",
-    "rec-hint",
-    "Com sua permissão, salvamos os critérios e códigos nesta marca por até 30 dias. No piloto, a IA pode ordenar opções próximas usando apenas atributos dos imóveis e sinais resumidos.",
-  );
-  hint.setAttribute("role", "status");
-  if (!props.authorized && typeof navigator.locks?.request !== "function") {
-    optIn.disabled = true;
-    hint.textContent = "Este navegador permite apenas a abertura manual.";
-  }
-  optIn.onchange = async () => {
-    optIn.disabled = true;
-    const wanted = optIn.checked;
-    try {
-      const enabled = await actions.authorize(wanted);
-      optIn.checked = enabled;
-      hint.textContent =
-        enabled !== wanted
-          ? "Confira as permissões de privacidade do navegador."
-          : enabled
-            ? "Permissão salva neste navegador."
-            : "Abertura automática desativada.";
-    } catch {
-      optIn.checked = !wanted;
-      hint.textContent = "Não foi possível salvar a preferência neste navegador.";
-    } finally {
-      optIn.disabled = false;
-    }
-  };
+  const footer = element("footer", "rec-foot");
+  const nav = element("div", "rec-nav");
+  const failure = element("p", "rec-failure");
+  failure.setAttribute("role", "status");
+  failure.hidden = true;
   const clear = button("Limpar recomendações", "Limpar recomendações", () => {
     clear.disabled = true;
+    failure.hidden = true;
     void actions.clear().catch(() => {
-      hint.textContent =
-        "Não foi possível limpar os dados salvos. Verifique as permissões do navegador.";
+      failure.textContent = "Não foi possível limpar a lista salva neste navegador.";
+      failure.hidden = false;
       clear.disabled = false;
     });
   });
   clear.dataset.recommendationsClear = "";
-  preferences.append(label, hint, clear);
-  const footer = element("footer", "rec-foot");
-  const nav = element("div", "rec-nav");
-  const settings = button("Preferências", "Preferências de recomendações", () => {
-    preferences.hidden = !preferences.hidden;
-    settings.setAttribute("aria-expanded", String(!preferences.hidden));
-    if (!preferences.hidden) body.scrollTop = body.scrollHeight;
-  });
-  settings.setAttribute("aria-controls", preferences.id);
-  preferences.hidden = mode === "auto";
-  settings.setAttribute("aria-expanded", String(!preferences.hidden));
-  settings.classList.add("rec-preference-button");
-  footer.append(settings, nav);
+  clear.classList.add("rec-clear-button");
+  footer.append(clear, nav);
   if (actions.refresh) {
     const refresh = button(
       "Ver sugestões desta busca",
@@ -223,7 +180,7 @@ export function createPanel(
     refresh.dataset.recommendationsRefresh = "";
     body.append(refresh);
   }
-  body.append(content, preferences);
+  body.append(content, failure);
   panel.append(header, body, footer);
   document.addEventListener(
     "keydown",

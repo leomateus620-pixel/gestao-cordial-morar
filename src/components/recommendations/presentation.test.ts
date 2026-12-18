@@ -52,7 +52,6 @@ function browser() {
     at: (time: number) => {
       timestamp = time;
     },
-    grant: (brand: SiteBrand) => entries.set(`${brand}:recommendations:preference:v1`, "granted"),
     tab: (brand: SiteBrand) =>
       createPresentationStore(brand, () => ({ storage, locks, now: () => timestamp })),
     entries,
@@ -63,7 +62,6 @@ function browser() {
 for (const brand of ["cordial", "morar"] as const) {
   test(`${brand}: exit at 19:01, display at 19:10, same list and 30-day boundary`, async () => {
     const env = browser();
-    env.grant(brand);
     const tab = env.tab(brand);
     const chosen = list();
     assert.equal(await tab.saved(), undefined);
@@ -90,7 +88,6 @@ for (const brand of ["cordial", "morar"] as const) {
 
 test("two simultaneous tabs, expired reservation and late response do not present twice", async () => {
   const env = browser();
-  env.grant("cordial");
   const a = env.tab("cordial");
   const b = env.tab("cordial");
   const first = list();
@@ -121,7 +118,6 @@ test("two simultaneous tabs, expired reservation and late response do not presen
 
 test("a hidden panel or quota failure rolls back before paint without starting the interval", async () => {
   const env = browser();
-  env.grant("morar");
   const tab = env.tab("morar");
   const chosen = list();
   assert.equal(await tab.reserve(chosen.id, chosen.version), true);
@@ -145,21 +141,19 @@ test("a hidden panel or quota failure rolls back before paint without starting t
   assert.equal(await tab.reserve(chosen.id, chosen.version), true);
 });
 
-test("manual save, clear and opt-out cannot reset a display or cross brands", async () => {
+test("manual save and clear cannot reset a display or cross brands", async () => {
   const env = browser();
-  env.grant("cordial");
   env.at(display);
   const c = env.tab("cordial");
   const m = env.tab("morar");
   const chosen = list();
-  await assert.rejects(m.reserve(chosen.id, chosen.version));
   assert.equal(await c.remember(chosen), true);
   assert.equal(await c.remember(list()), false);
   assert.equal((await c.saved())?.id, chosen.id);
+  assert.equal(await m.saved(), undefined);
   await c.clear();
   assert.equal(await c.reserve(chosen.id, chosen.version), true);
   assert.equal(await c.present(chosen, () => true, assert.fail), true);
-  env.grant("morar");
   const other = list();
   assert.equal(await m.reserve(other.id, other.version), true);
   await c.clear();
@@ -168,13 +162,39 @@ test("manual save, clear and opt-out cannot reset a display or cross brands", as
   const serialized = env.entries.get(stateKey("cordial"))!;
   assert.ok(!serialized.includes("Casa"));
   assert.ok(!serialized.includes(chosen.ids[0]));
-  env.entries.set("morar:recommendations:preference:v1", "denied");
-  await assert.rejects(m.present(other, assert.fail, assert.fail));
+  assert.equal(await m.present(other, () => true, assert.fail), true);
+  assert.equal((await m.saved())?.id, other.id);
+  assert.equal((await c.saved())?.id, undefined);
 });
+
+for (const brand of ["cordial", "morar"] as const) {
+  for (const old of [null, "denied", "granted"]) {
+    test(`${brand}: recommendations need no opt-in (old preference ${old ?? "missing"})`, async () => {
+      const env = browser();
+      if (old) env.entries.set(`${brand}:recommendations:preference:v1`, old);
+      env.at(display);
+      const tab = env.tab(brand);
+      const manual = list();
+      assert.equal(await tab.remember(manual), true);
+      assert.deepEqual((await tab.saved())?.ids, manual.ids);
+      await tab.clear();
+      assert.equal(await tab.saved(), undefined);
+      const auto = list();
+      assert.equal(await tab.reserve(auto.id, auto.version), true);
+      assert.equal(await tab.present(auto, () => true, assert.fail), true);
+      const again = list();
+      env.at(display + cooldown - 1);
+      assert.equal(await tab.reserve(again.id, again.version), false);
+      await tab.clear();
+      assert.equal(await tab.reserve(again.id, again.version), false);
+      env.at(display + cooldown);
+      assert.equal(await tab.reserve(again.id, again.version), true);
+    });
+  }
+}
 
 test("corrupt browser record and a profile with free text fail closed", async () => {
   const env = browser();
-  env.grant("cordial");
   const tab = env.tab("cordial");
   const chosen = list();
   chosen.profile.filters.q = "contato";
@@ -187,7 +207,6 @@ test("corrupt browser record and a profile with free text fail closed", async ()
 
 test("controle do piloto não registra exibição nem renova os 30 dias", async () => {
   const env = browser();
-  env.grant("cordial");
   const a = env.tab("cordial"),
     b = env.tab("cordial");
   const selection = list();

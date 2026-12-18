@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { setTimeout: delay } = require("node:timers/promises");
-const { setup, launch, selector, sale, rent } = require("./browser.cjs");
+const { setup, launch, selector, sale, rent, noPermissionUi } = require("./browser.cjs");
 const { uuid } = require("./catalog.cjs");
 const scenarios = {
   async control({ page, open, active, read, idle, events }) {
@@ -274,40 +274,28 @@ const scenarios = {
     assert.equal(calls.length, 1);
     assert.ok(!(await visible("panel")) && !(await visible("panel", other)));
   },
-  async privacy({ open, active, idle, calls, tap, cards }) {
+  // Fresh browsers, old "denied" choices, audience opt-out and GPC all get recommendations.
+  // Only a browser that cannot store data stays on the manual, unsaved path.
+  async privacy({ page, open, active, idle, calls, tap, cards, read, preference }, _, privacy) {
     await open(sale);
+    if (privacy === "blocked") {
+      await active(12);
+      await idle();
+      assert.equal(calls.length, 0);
+      await tap("trigger");
+      await cards();
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].mode, "manual");
+      await noPermissionUi(page);
+      return;
+    }
+    assert.equal(await page.evaluate((key) => localStorage.getItem(key), preference), null);
     await active(12);
-    await idle();
-    assert.equal(calls.length, 0);
-    await tap("trigger");
     await cards();
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].mode, "manual");
-  },
-  async optIn({ open, active, tap, idle, page, cards, read, visible, calls, preference }) {
-    await open(sale);
-    await active(12);
-    await idle();
-    assert.equal(calls.length, 0);
-    await tap("trigger");
-    await cards();
-    await tap("optin");
-    await delay(200);
-    assert.equal(await page.evaluate((key) => localStorage.getItem(key), preference), "granted");
-    assert.equal((await read())?.shown, undefined);
-    if (await visible("panel")) await tap("close");
-    await open(sale);
-    await active(12);
-    await cards();
+    assert.equal(calls[0].mode, "auto");
     assert.ok((await read()).shown);
-    await page.reload({ waitUntil: "load" });
-    await page.locator(selector("trigger")).waitFor({ state: "attached" });
-    await active(12);
-    await idle();
-    assert.deepEqual(
-      calls.map((call) => call.mode),
-      ["manual", "auto"],
-    );
+    await noPermissionUi(page);
   },
   async quota({ open, active, idle, read }) {
     await open(sale);
@@ -392,7 +380,7 @@ const scenarios = {
     assert.equal(calls.length, 1);
     assert.ok(!(await read())?.shown);
   },
-  async clear({ page, open, tap, active, read, cards, preference, idle }) {
+  async clear({ page, open, tap, active, read, cards, idle }) {
     await open(sale);
     await active(12);
     await cards();
@@ -406,14 +394,7 @@ const scenarios = {
     await open(sale);
     await active(12);
     await idle();
-    await tap("trigger");
-    await cards();
-    await tap("optin");
-    await delay(200);
-    assert.equal(await page.evaluate((k) => localStorage.getItem(k), preference), "denied");
-    await open(sale);
-    await active(12);
-    await idle();
+    assert.equal(await page.locator(selector("panel")).count(), 0);
   },
 };
 (async () => {
@@ -423,11 +404,11 @@ const scenarios = {
       for (const [name, test] of Object.entries(scenarios)) {
         if (process.argv.length > 2 && !process.argv.slice(2).includes(name)) continue;
         for (const privacy of name === "privacy"
-          ? ["missing", "denied", "optout", "blocked", "gpc"]
-          : [name === "optIn" ? "missing" : name === "quota" ? "quota" : "granted"]) {
+          ? ["missing", "denied", "granted", "optout", "blocked", "gpc"]
+          : [name === "quota" ? "quota" : "missing"]) {
           const qa = await setup(browser, brand, "desktop", privacy);
           try {
-            await test(qa, brand);
+            await test(qa, brand, privacy);
             assert.deepEqual(qa.errors, []);
             console.log(brand, name, privacy, "OK");
           } catch (error) {
