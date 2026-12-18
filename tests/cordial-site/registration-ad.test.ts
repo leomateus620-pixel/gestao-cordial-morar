@@ -32,9 +32,13 @@ const body = adBody(facts) + `\n\nApartamento na ${street}, 1791. Consulte a equ
 const canonical = canonicalAd(body, facts);
 const draft = { values: settings, text: { body, extras: emptyAdExtras, source: "manual" } };
 
+/** Convite por marca do modelo oficial; antes de entrar no journal vem de AD_MIGRATION_SQL. */
+const AD_BRAND_INVITE_MIGRATION = "0162_property_ad_brand_invite";
 let db: PGlite;
 const migration = (name: string) =>
-  readFile(new URL(`../../drizzle/migrations/${name}.sql`, import.meta.url), "utf8");
+  name === AD_BRAND_INVITE_MIGRATION && process.env["AD_MIGRATION_SQL"]
+    ? readFile(process.env["AD_MIGRATION_SQL"], "utf8")
+    : readFile(new URL(`../../drizzle/migrations/${name}.sql`, import.meta.url), "utf8");
 
 before(async () => {
   db = await morarDatabase();
@@ -88,6 +92,7 @@ before(async () => {
     ),
   );
   await db.exec(await migration("0152_property_registration_ad"));
+  await db.exec(await migration(AD_BRAND_INVITE_MIGRATION));
 });
 after(async () => db?.close());
 
@@ -221,14 +226,37 @@ test("prévia dos canais usa a descrição pública sancionada e filtra o endere
   }>("SELECT property_registration_ad_preview($1) AS data", [
     { descricao_imovel: canonical, logradouro: street, exibir_endereco_site: "nao" },
   ]);
-  assert.match(rows[0]!.data.cordial.description, /Cordial Imóveis/);
-  assert.match(rows[0]!.data.morar.description, /Morar Imóveis/);
+  assert.match(
+    rows[0]!.data.cordial.description,
+    /\n\n📲 Entre em contato com a equipe da Cordial Imóveis e agende sua visita\.\n\n💰/,
+  );
+  assert.match(
+    rows[0]!.data.morar.description,
+    /\n\n📲 Entre em contato com a equipe da Morar Imóveis e agende sua visita\.\n\n💰/,
+  );
+  assert.match(rows[0]!.data.canonical, /📲 Entre em contato com a nossa equipe/);
   assert.doesNotMatch(rows[0]!.data.canonical, /Rua Privada|1791/);
   for (const channel of [rows[0]!.data.cordial, rows[0]!.data.morar]) {
     assert.doesNotMatch(channel.description, /Rua Privada|1791/);
     assert.match(channel.description, /Área privativa: 140 m²/);
-    assert.match(channel.description, /Confirme os dados/);
+    assert.match(channel.description, /⚠️ As informações, características, valores/);
+    assert.doesNotMatch(channel.description, /nossa equipe/);
   }
+  // Anúncios aprovados antes do modelo oficial mantêm o convite antigo por marca.
+  const legacy =
+    "Casa à venda\n\nAgende uma visita com a nossa equipe.\n\nR$ 1,00\n\nConfirme os dados.";
+  const old = await db.query<{ data: { cordial: { description: string }; morar: { description: string } } }>(
+    "SELECT property_registration_ad_preview($1) AS data",
+    [{ descricao_imovel: legacy, exibir_endereco_site: "sim" }],
+  );
+  assert.equal(
+    old.rows[0]!.data.cordial.description,
+    legacy.replace("Agende uma visita com a nossa equipe.", "Entre em contato com a Cordial Imóveis e agende sua visita."),
+  );
+  assert.equal(
+    old.rows[0]!.data.morar.description,
+    legacy.replace("Agende uma visita com a nossa equipe.", "Entre em contato com a Morar Imóveis e agende sua visita."),
+  );
   // Both public eligible views consume the very same function as the preview.
   for (const brand of ["cordial", "morar"]) {
     const { rows: defs } = await db.query<{ def: string }>(

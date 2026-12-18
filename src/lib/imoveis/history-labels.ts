@@ -82,6 +82,8 @@ export function formatHistoryValue(field: string, value: unknown): string {
   }
   const s = String(value);
   if (field.startsWith("area_") && field.endsWith("_unidade")) return areaUnitLabels[normalizeAreaUnit(s)];
+  if (field === "mobiliado")
+    return /^semi/i.test(s) ? "Semi mobiliado" : /^(true|sim)$/i.test(s) ? "Sim" : /^(false|n[aã]o)$/i.test(s) ? "Não" : s;
   if (ENUM[s]) return ENUM[s];
   return s.length > 140 ? `${s.slice(0, 140)}…` : s;
 }

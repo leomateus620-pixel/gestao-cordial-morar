@@ -1011,3 +1011,8 @@ body:has(.morar-site) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Descrição: espaço entre os blocos (linha em branco no texto), como na Cordial. */
+.morar-site .cs-prose p + p {
+  margin-top: 14px;
+}

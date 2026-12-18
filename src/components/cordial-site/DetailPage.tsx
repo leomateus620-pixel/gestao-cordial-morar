@@ -1,3 +1,4 @@
+import { descriptionBlocks } from "@/lib/cordial-site/description-blocks";
 import { useHydrated } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -573,15 +574,12 @@ export function DetailPage({ property: p }: { property: PublicDetail }) {
                 <p className="cs-eyebrow">Conheça os detalhes</p>
                 <h2>Sobre o imóvel</h2>
                 <div className="cs-prose">
-                  {(
+                  {descriptionBlocks(
                     p.description ||
-                    "A descrição deste imóvel ainda não foi disponibilizada. Nossa equipe pode ajudar com mais informações."
-                  )
-                    .split(/\n\s*\n|\n/)
-                    .filter(Boolean)
-                    .map((paragraph, i) => (
-                      <p key={i}>{paragraph}</p>
-                    ))}
+                      "A descrição deste imóvel ainda não foi disponibilizada. Nossa equipe pode ajudar com mais informações.",
+                  ).map((paragraph, i) => (
+                    <p key={i}>{paragraph}</p>
+                  ))}
                 </div>
               </section>
             )}

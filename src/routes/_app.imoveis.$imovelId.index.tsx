@@ -23,6 +23,7 @@ import { RequireModuleAccess } from "@/components/auth/RequireModuleAccess";
 import { ArchivePropertyDialog } from "@/components/imoveis/ArchivePropertyDialog";
 import { PublicLinkButtons } from "@/components/imoveis/CopyPublicLinkButton";
 import { DeletePropertyDialog } from "@/components/imoveis/DeletePropertyDialog";
+import { PropertyCaptionButtons } from "@/components/imoveis/PropertyCaptionButtons";
 import { PropertyGallery } from "@/components/imoveis/PropertyGallery";
 import { usePropertyMedia } from "@/hooks/usePropertyMedia";
 import { PropertyMapsCard } from "@/components/imoveis/PropertyMapsCard";
@@ -352,6 +353,14 @@ function DetalhePage() {
               >
                 {imovel.descricaoImovel}
               </p>
+              <PropertyCaptionButtons
+                propertyId={imovel.id}
+                description={imovel.descricaoImovel}
+                brands={imovel.publications
+                  .filter((p) => p.status !== "draft" && p.status !== "unpublished")
+                  .map((p) => p.provider)}
+                fallbackBrand={imovel.carteira}
+              />
               {imovel.descricaoImovel.length > 480 ? (
                 <button
                   type="button"
@@ -412,7 +421,10 @@ function DetalhePage() {
               <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
                 <Field label="Suítes" value={imovel.suites} />
                 <Field label="Salas" value={imovel.salas} />
-                <Field label="Mobiliado" value={mobiliadoLabel(imovel.mobiliado)} />
+                <Field
+                  label={mobiliadoLabel(imovel.mobiliado) === "Semi mobiliado" ? "Mobília" : "Mobiliado"}
+                  value={mobiliadoLabel(imovel.mobiliado)}
+                />
                 <Field label="Área total" value={formatArea(imovel.areaTotal, imovel.areaTotalUnidade)} />
                 <Field label="Área útil" value={formatArea(imovel.areaUtil, imovel.areaUtilUnidade)} />
                 <Field label="Área construída" value={formatArea(imovel.areaConstruida, imovel.areaConstruidaUnidade)} />

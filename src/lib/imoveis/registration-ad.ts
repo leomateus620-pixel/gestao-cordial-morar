@@ -21,12 +21,16 @@ export const PROPERTY_TYPES = [
   "Prédio",
 ] as const;
 
-export const adAmenities = {
+/** Cômodos: entram em "Características do imóvel", na ordem do modelo. */
+export const adRooms = {
   integrada: "Sala de estar e jantar integradas",
   cozinha: "Cozinha planejada",
   gourmet: "Espaço gourmet",
   churrasqueira: "Churrasqueira",
   lavanderia: "Lavanderia",
+} as const;
+/** Entram em "Diferenciais". */
+export const adDifferentials = {
   climatizado: "Climatizado",
   monitorado: "Condomínio monitorado",
   portao: "Portão eletrônico",
@@ -34,14 +38,20 @@ export const adAmenities = {
   festas: "Salão de festas",
   elevador: "Elevador",
 } as const;
+export const adAmenities = { ...adRooms, ...adDifferentials } as const;
 
+const roomKeys = Object.keys(adRooms) as Array<keyof typeof adRooms>;
+const differentialKeys = Object.keys(adDifferentials) as Array<keyof typeof adDifferentials>;
 const amenityKeys = Object.keys(adAmenities) as Array<keyof typeof adAmenities>;
+export const AD_IMPACT_MAX = 160;
 export const adExtrasSchema = z.object({
   amenities: z.array(z.enum(amenityKeys)).max(amenityKeys.length),
   remaining: z.string().max(1500),
+  /** Sugestão do corretor para a frase de impacto. Rascunhos antigos não a têm. */
+  impact: z.string().max(AD_IMPACT_MAX).default(""),
 });
 export type AdExtras = z.infer<typeof adExtrasSchema>;
-export const emptyAdExtras: AdExtras = { amenities: [], remaining: "" };
+export const emptyAdExtras: AdExtras = { amenities: [], remaining: "", impact: "" };
 
 export const adTextSchema = z.object({
   body: z.string().max(12_000),
@@ -55,6 +65,8 @@ export const adApprovalInput = z.object({
   propertyRevision: z.number().int().positive(),
   previewKey: z.string().regex(/^[a-f0-9]{64}$/),
   text: adTextSchema,
+  /** Confirmação explícita para trocar uma descrição editada à mão. */
+  replaceExisting: z.boolean().optional(),
 });
 export type AdApprovalInput = z.infer<typeof adApprovalInput>;
 
@@ -88,7 +100,7 @@ export const adFactsInputSchema = z.object({
   areaUtilUnidade: areaUnit,
   areaConstruidaUnidade: areaUnit,
   areaTerrenoUnidade: areaUnit,
-  mobiliado: flag,
+  mobiliado: z.union([z.boolean(), z.literal("semi")]).nullable().optional(),
   aceitaFinanciamento: flag,
   permuta: flag,
   valor: amount,
@@ -135,7 +147,10 @@ export function adFactsInput(
 
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const line = (value: string | null | undefined) => plainText(value).replace(/\s+/gu, " ").trim();
-const para = (value: string | null | undefined) => plainText(value).replace(/\r\n?/g, "\n").trim();
+/** Texto público com quebras de linha normalizadas. */
+export const normalizeAdText = (value: string | null | undefined) =>
+  plainText(value).replace(/\r\n?/g, "\n").trim();
+const para = normalizeAdText;
 const area = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 const quantity = (n: unknown) =>
@@ -199,73 +214,136 @@ export function publicAdFacts(v: AdFactsInput, extras: AdExtras) {
     areas: areasOf(v),
     price: { mode: modo, value: modo === "consulte" ? null : area(v.valor) },
     mobiliado: v.mobiliado === true,
+    semiMobiliado: v.mobiliado === "semi",
     financiavel: v.operacao === "venda" && v.aceitaFinanciamento === true,
     permuta: v.operacao === "venda" && v.permuta === true,
     amenities: amenityKeys.filter((k) => extras.amenities.includes(k)),
     highlights: para(stripInternalSiteNotes(v.pontosFortes)),
     remaining: para(stripInternalSiteNotes(extras.remaining)),
+    impact: line(stripInternalSiteNotes(extras.impact)),
   };
 }
 export type PublicAdFacts = ReturnType<typeof publicAdFacts>;
 
-export const openings = ["direta", "convite", "caracteristicas"] as const;
+/** A IA redige só a abertura; listas, ordem, emojis e rodapé são do sistema. */
 export const adSuggestionSchema = z
-  .object({
-    opening: z.enum(openings),
-    highlights: z.array(z.string()).max(3),
-  })
+  .object({ headline: z.string().max(400), paragraph: z.string().max(2400) })
   .strict();
 export type AdSuggestion = z.infer<typeof adSuggestionSchema>;
 
-function featuresOf(f: PublicAdFacts) {
-  const { dormitorios, suites, banheiros, vagas, salas } = f.counts;
-  const features: Array<{ id: string; text: string }> = [];
-  const add = (id: string, text: string) => features.push({ id, text });
-  if (dormitorios)
-    add(
-      "dormitorios",
-      `${dormitorios} ${dormitorios === 1 ? "dormitório" : "dormitórios"}${suites && suites <= dormitorios ? ` (${suites === 1 ? "1 suíte" : `${suites} suítes`})` : ""}`,
+const BULLET = /^\s*(?:[-–—•*·▪◦]|🔹|✔️?|✅|\d+[.)])\s*/u;
+const capitalize = (s: string) => {
+  const [first = "", ...rest] = Array.from(s);
+  return first.toLocaleUpperCase("pt-BR") + rest.join("");
+};
+const cleanItem = (s: string) =>
+  capitalize(
+    s
+      .replace(BULLET, "")
+      .replace(/\s+/gu, " ")
+      .trim()
+      .replace(/[.;,]+$/u, ""),
+  );
+const itemKey = (s: string) => folded(s).replace(/[^a-z0-9]+/g, "");
+const typedLines = (text: string) =>
+  text
+    .split(/\n|\s[•·]\s/u)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+const STAY = /^(?:ficam?|ficarao?|permanecem?|permanecerao?)\b\s*(.*)$/;
+const PLACE =
+  /^(?:proxim|perto|a\b|ao\b|aos\b|as\b|na\b|nas\b|no\b|nos\b|em\b|de\b|localizad|situad|bem\b|junto|entre\b|numa?\b)/;
+/** Linha que fala de algo que permanece no imóvel ("ficam os móveis"). */
+export function isRemainingLine(value: string) {
+  const text = folded(value.replace(BULLET, "")).trim();
+  if (/\b(?:ficam?|permanecem?|ficarao?|permanecerao?) no imovel\b/.test(text)) return true;
+  const rest = STAY.exec(text)?.[1];
+  return rest !== undefined && rest !== "" && !PLACE.test(rest);
+}
+/** "ficam os móveis" vira "Móveis". */
+export function remainingItem(value: string) {
+  const text = value.replace(BULLET, "").trim();
+  const lead =
+    /^(?:ficam?|ficar[aã]o?|permanecem?|permanecer[aã]o?)\s+(?:no im[oó]vel\s*[:,-]?\s*)?(?:(?:os|as|o|a)\s+)?(.+)$/iu.exec(
+      text,
     );
-  if (suites && (!dormitorios || suites > dormitorios))
-    add("suites", suites === 1 ? "1 suíte" : `${suites} suítes`);
-  if (banheiros) add("banheiros", `${banheiros} ${banheiros === 1 ? "banheiro" : "banheiros"}`);
-  if (vagas) add("vagas", `${vagas} ${vagas === 1 ? "vaga" : "vagas"} de garagem`);
-  if (salas) add("salas", `${salas} ${salas === 1 ? "sala" : "salas"}`);
-  for (const m of f.areas) add(`area_${m.id}`, `${m.label}: ${formatArea(m.value, m.unit)}`);
-  return features;
+  return cleanItem(
+    (lead?.[1] ?? text).replace(
+      /\s+(?:ficam?|ficar[aã]o?|permanecem?|permanecer[aã]o?)\s+no im[oó]vel\.?$/iu,
+      "",
+    ),
+  );
+}
+/** Separa "Pontos fortes" em diferenciais e itens que permanecem. */
+export function splitHighlights(text: string) {
+  const lines = typedLines(text);
+  return {
+    differentials: lines.filter((l) => !isRemainingLine(l)),
+    remaining: lines.filter(isRemainingLine),
+  };
 }
 
-/** Ao gateway vão só enums, números e indicadores. Textos digitados ficam no Gestão. */
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Ordem fixa do modelo: dormitórios, suítes, banheiros, salas e cômodos, vagas, metragem. */
+function characteristicsOf(f: PublicAdFacts) {
+  const { dormitorios, suites, banheiros, vagas, salas } = f.counts;
+  const has = (k: keyof typeof adAmenities) => f.amenities.includes(k);
+  const rows: string[] = [];
+  if (dormitorios) rows.push(plural(dormitorios, "dormitório", "dormitórios"));
+  if (suites) rows.push(plural(suites, "suíte", "suítes"));
+  if (banheiros) rows.push(plural(banheiros, "banheiro", "banheiros"));
+  if (salas && !(has("integrada") && salas <= 1)) rows.push(plural(salas, "sala", "salas"));
+  for (const k of roomKeys) if (has(k)) rows.push(adRooms[k]);
+  if (vagas) rows.push(`${plural(vagas, "vaga", "vagas")} de garagem`);
+  for (const m of f.areas) rows.push(`${m.label}: ${formatArea(m.value, m.unit)}`);
+  return rows;
+}
+
+function unique(rows: string[], seen = new Set<string>()) {
+  return rows.filter((row) => {
+    const key = itemKey(row);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export function adSections(f: PublicAdFacts) {
+  const typed = splitHighlights(f.highlights);
+  const characteristics = unique(characteristicsOf(f));
+  // O que já está em Características ou marcado não se repete quando também foi digitado.
+  const seen = new Set(characteristics.map(itemKey));
+  const differentials = unique(
+    [
+      ...(f.semiMobiliado ? ["Semi mobiliado"] : []),
+      ...(f.mobiliado ? ["Mobiliado"] : []),
+      ...differentialKeys.filter((k) => f.amenities.includes(k)).map((k) => adDifferentials[k]),
+      ...(f.financiavel ? ["Financiável"] : []),
+      ...(f.permuta ? ["Aceita permuta"] : []),
+      ...typed.differentials.map(cleanItem),
+    ],
+    seen,
+  );
+  const remaining = unique([...typedLines(f.remaining), ...typed.remaining].map(remainingItem));
+  return { characteristics, differentials, remaining };
+}
+
+/** Texto que a IA recebe: dados públicos, sem rua, valor, contato ou notas internas. */
 export function adModelFacts(f: PublicAdFacts) {
-  const features = featuresOf(f);
+  const { characteristics, differentials, remaining } = adSections(f);
   return {
     finalidade: f.operacao,
-    tipo: PROPERTY_TYPES.find((t) => folded(t) === folded(f.tipo)) ?? "Imóvel",
-    localizacao: { possuiBairro: !!f.local.bairro, possuiCidade: !!f.local.cidade },
-    caracteristicas: f.counts,
-    metragem: f.areas.map(({ id, label, value }) => ({
-      id,
-      tipo: [
-        "Área útil",
-        "Área total",
-        "Área construída",
-        "Área do terreno",
-        "Área privativa",
-      ].includes(label)
-        ? label
-        : "Área principal",
-      value,
-    })),
-    preco: f.price,
-    comodidades: f.amenities,
-    diferenciais: {
-      mobiliado: f.mobiliado,
-      financiavel: f.financiavel,
-      permuta: f.permuta,
-      adicionais: !!f.highlights,
-    },
-    temItensQuePermanecem: !!f.remaining,
-    destaquesPermitidos: features.map(({ id }) => id),
+    uso: f.finalidade,
+    tipo: PROPERTY_TYPES.find((t) => folded(t) === folded(f.tipo)) ?? (f.tipo || "Imóvel"),
+    bairro: f.local.bairro,
+    cidade: f.local.cidade,
+    uf: f.local.uf,
+    sugestaoDoCorretor: f.impact,
+    caracteristicas: characteristics,
+    diferenciais: differentials,
+    permanecemNoImovel: remaining,
   };
 }
 
@@ -278,60 +356,224 @@ export function adReady(f: PublicAdFacts) {
   );
 }
 
-export function adBody(f: PublicAdFacts, suggestion?: AdSuggestion) {
-  const title = `${f.tipo || "Imóvel"} ${f.operacao === "aluguel" ? "para alugar" : "à venda"}${f.local.bairro ? ` no bairro ${f.local.bairro}` : ""}`;
-  const local = [f.local.bairro, [f.local.cidade, f.local.uf].filter(Boolean).join(" / ")]
-    .filter(Boolean)
-    .join(" · ");
-  const characteristics = featuresOf(f);
-  const featured = (suggestion?.highlights ?? []).flatMap((id) =>
-    characteristics.filter((c) => c.id === id),
+export const AD_HEADLINE_MAX = 120;
+export const AD_PARAGRAPH_MAX = 600;
+const numbersIn = (text: string) =>
+  (text.match(/\d+(?:[.,]\d+)*/g) ?? []).map((t) =>
+    String(Number(t.replace(/\.(?=\d{3}\b)/g, "").replace(",", "."))),
   );
-  const ordered = [...featured, ...characteristics.filter((c) => !featured.includes(c))];
-  const intro =
-    suggestion?.opening === "convite"
-      ? "Confira os detalhes e agende um horário para conhecer o imóvel."
-      : suggestion?.opening === "caracteristicas" && featured.length
-        ? `Conheça o imóvel. Entre as características cadastradas, confira ${featured[0]!.text.toLocaleLowerCase("pt-BR")}.`
-        : "Conheça este imóvel e confira os detalhes para planejar sua visita.";
-  const block = (heading: string, rows: string[]) =>
-    rows.length ? [heading, ...rows.map((r) => `• ${r}`)].join("\n") : "";
-  const differences = [
-    ...f.amenities.map((k) => adAmenities[k]),
-    ...(f.mobiliado ? ["Mobiliado"] : []),
-    ...(f.financiavel ? ["Financiável"] : []),
-    ...(f.permuta ? ["Aceita permuta"] : []),
-    ...f.highlights.split("\n").filter(Boolean),
+const COUNT_WORDS: Record<string, number> = {
+  um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5,
+  seis: 6, sete: 7, oito: 8, nove: 9, dez: 10,
+};
+const COUNT_NOUNS: Array<[RegExp, keyof PublicAdFacts["counts"]]> = [
+  [/^(?:dormitorio|quarto)/, "dormitorios"],
+  [/^suite/, "suites"],
+  [/^banheiro/, "banheiros"],
+  [/^vaga/, "vagas"],
+  [/^sala/, "salas"],
+];
+/** Termos que só podem aparecer quando estão no cadastro ou no texto do corretor. */
+const CLAIMS: Array<[RegExp, (f: PublicAdFacts) => boolean]> = [
+  [/piscina/, (f) => f.amenities.includes("piscina")],
+  [/churrasqueira/, (f) => f.amenities.includes("churrasqueira")],
+  [/gourmet/, (f) => f.amenities.includes("gourmet")],
+  [/elevador/, (f) => f.amenities.includes("elevador")],
+  [/lavanderia/, (f) => f.amenities.includes("lavanderia")],
+  [/salao de festas/, (f) => f.amenities.includes("festas")],
+  [/portao eletronico/, (f) => f.amenities.includes("portao")],
+  [/climatizad|ar[- ]condicionado/, (f) => f.amenities.includes("climatizado")],
+  [/monitorad/, (f) => f.amenities.includes("monitorado")],
+  [/suite/, (f) => !!f.counts.suites],
+  [/garage|vaga/, (f) => !!f.counts.vagas],
+  [/mobiliad/, (f) => f.mobiliado || f.semiMobiliado],
+  [/financi/, (f) => f.financiavel],
+  [/permuta/, (f) => f.permuta],
+];
+const FORBIDDEN = [
+  /r\$/,
+  /@|https?:|www\./,
+  /\d{4,5}[-\s]?\d{4}/,
+  /whats|telefone|ligue|entre em contato|agend/,
+  /caracteristicas cadastradas|conheca o imovel\.|conheca este imovel e confira/,
+  /cordial imoveis|morar imoveis/,
+  /#\w/,
+];
+const STREET = /\b(?:Rua|R\.|Av\.?|Avenida|Travessa|Rodovia|Estrada|Alameda)\s+[A-ZÀ-Ú0-9]/u;
+
+/** Confere a abertura devolvida pela IA. Qualquer dúvida descarta a resposta. */
+export function validateAdOpening(f: PublicAdFacts, raw: unknown): AdSuggestion | null {
+  const parsed = adSuggestionSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const tidy = (s: string) =>
+    s
+      .replace(/\p{Extended_Pictographic}|\uFE0F/gu, "")
+      .replace(/\s+/gu, " ")
+      .trim();
+  const headline = tidy(parsed.data.headline).replace(/^["“]|["”]$/gu, "");
+  const paragraph = tidy(parsed.data.paragraph);
+  if (headline.length < 8 || headline.length > AD_HEADLINE_MAX) return null;
+  if (paragraph.length < 40 || paragraph.length > AD_PARAGRAPH_MAX) return null;
+  const text = `${headline} ${paragraph}`;
+  const plain = folded(text);
+  if (STREET.test(text) || FORBIDDEN.some((rule) => rule.test(plain))) return null;
+
+  const typed = folded([f.impact, f.highlights, f.remaining].join(" "));
+  if (CLAIMS.some(([term, known]) => term.test(plain) && !known(f) && !term.test(typed)))
+    return null;
+
+  const known = new Set([
+    ...Object.values(f.counts).flatMap((n) => (n === null ? [] : [String(n)])),
+    ...f.areas.flatMap((m) => [String(m.value), ...numbersIn(formatArea(m.value, m.unit) ?? "")]),
+    ...numbersIn([f.impact, f.highlights, f.remaining, f.tipo, ...Object.values(f.local)].join(" ")),
+  ]);
+  if (numbersIn(text).some((n) => !known.has(n))) return null;
+  const stated =
+    /\b(\d+|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez)\s+(?:(?:ampl|otim|bel|bo|grande|confortave)[a-z]*\s+)?(dormitorio|quarto|suite|banheiro|vaga|sala)/g;
+  for (const [, amount, noun] of plain.matchAll(stated)) {
+    const field = COUNT_NOUNS.find(([rule]) => rule.test(noun ?? ""))?.[1];
+    const stated = /^\d+$/.test(amount ?? "") ? Number(amount) : COUNT_WORDS[amount ?? ""];
+    if (field && stated !== undefined && stated !== f.counts[field] && !typed.includes(`${amount} ${noun}`))
+      return null;
+  }
+  return { headline, paragraph };
+}
+
+const RESIDENTIAL = /^(casa|apartamento|kitnet|sobrado)/i;
+const LISTED_PLACE = /^(bairro|loteamento|jardim|parque|centro|distrito|residencial|condom|vila|linha)/i;
+function placeOf(f: PublicAdFacts) {
+  const bairro = f.local.bairro;
+  if (!bairro) return f.local.cidade ? `em ${f.local.cidade}` : "";
+  if (!LISTED_PLACE.test(bairro)) return `no bairro ${bairro}`;
+  return `${/^(vila|linha)/i.test(bairro) ? "na" : "no"} ${bairro}`;
+}
+function pick<T>(seed: string, options: readonly T[]): T {
+  let h = 7;
+  for (const c of seed) h = (h * 31 + (c.codePointAt(0) ?? 0)) >>> 0;
+  return options[h % options.length]!;
+}
+const list = (items: string[]) =>
+  items.length <= 1
+    ? (items[0] ?? "")
+    : `${items.slice(0, -1).join(", ")} e ${items[items.length - 1]}`;
+const lower = (s: string) => s.toLocaleLowerCase("pt-BR");
+
+/** Abertura sem IA: usa a sugestão do corretor e só dados cadastrados. */
+export function fallbackOpening(f: PublicAdFacts): AdSuggestion {
+  const tipo = f.tipo || "Imóvel";
+  const { dormitorios, suites, banheiros, vagas } = f.counts;
+  const place = placeOf(f);
+  const offer = f.operacao === "aluguel" ? "para alugar" : "à venda";
+  const mainArea = f.areas[0];
+  const strong = suites
+    ? `com ${plural(suites, "suíte", "suítes")}`
+    : dormitorios
+      ? `com ${plural(dormitorios, "dormitório", "dormitórios")}`
+      : mainArea
+        ? `com ${formatArea(mainArea.value, mainArea.unit)}`
+        : "";
+  const seed = JSON.stringify([tipo, f.local, f.counts, f.areas, f.amenities, f.operacao]);
+  const join = (...parts: string[]) => parts.filter(Boolean).join(" ");
+  const headline = f.impact
+    ? capitalize(f.impact).slice(0, AD_HEADLINE_MAX)
+    : pick(seed, [
+        join(tipo, strong, place),
+        join(tipo, offer, strong ? `${strong},` : "", place).replace(/,$/, ""),
+        `${join("Oportunidade", place)}: ${join(lower(tipo), strong)}`,
+        ...(RESIDENTIAL.test(tipo) ? [`${join("More bem", place)}: ${join(lower(tipo), strong)}`] : []),
+      ]);
+
+  const where = [place, f.local.cidade && f.local.bairro ? `em ${f.local.cidade}${f.local.uf ? `/${f.local.uf}` : ""}` : ""]
+    .filter(Boolean)
+    .join(", ");
+  const rooms = [
+    dormitorios ? plural(dormitorios, "dormitório", "dormitórios") : "",
+    suites ? plural(suites, "suíte", "suítes") : "",
+    banheiros ? plural(banheiros, "banheiro", "banheiros") : "",
+    vagas ? `${plural(vagas, "vaga", "vagas")} de garagem` : "",
+  ].filter(Boolean);
+  const comforts = f.amenities.slice(0, 3).map((k) => lower(adAmenities[k]));
+  const sentences = [
+    pick(`${seed}a`, [
+      `${join(tipo, offer, where)}, com uma proposta que une localização e praticidade.`,
+      `Esta é uma ótima opção ${offer === "à venda" ? "de compra" : "de locação"}: ${join(lower(tipo), where)}.`,
+      `${join(tipo, where)}: uma oportunidade ${offer === "à venda" ? "de compra" : "de locação"} para quem valoriza boa localização.`,
+    ]),
+    rooms.length
+      ? pick(`${seed}b`, [`O imóvel conta com ${list(rooms)}.`, `São ${list(rooms)}, em uma distribuição funcional.`])
+      : mainArea
+        ? `São ${formatArea(mainArea.value, mainArea.unit)} de ${lower(mainArea.label)}.`
+        : "",
+    comforts.length
+      ? pick(`${seed}c`, [
+          `Entre os destaques estão ${list(comforts)}.`,
+          `Chamam atenção ${list(comforts)}.`,
+        ])
+      : "",
   ];
+  return { headline, paragraph: sentences.filter(Boolean).join(" ") };
+}
+
+/** Corpo do anúncio no modelo oficial da Cordial e da Morar, sem o rodapé. */
+export function adBody(f: PublicAdFacts, opening: AdSuggestion = fallbackOpening(f)) {
+  const { characteristics, differentials, remaining } = adSections(f);
+  const place = [
+    f.local.bairro,
+    [f.local.cidade, f.local.uf].filter(Boolean).join("/"),
+  ]
+    .filter(Boolean)
+    .join(" – ");
+  const block = (heading: string, mark: string, rows: string[]) =>
+    rows.length ? [heading, ...rows.map((r) => `${mark} ${r}`)].join("\n") : "";
   return [
-    title,
-    intro,
-    local,
-    block(
-      "Características do imóvel",
-      ordered.map(({ text }) => text),
-    ),
-    block("Diferenciais", differences),
-    block("Permanecem no imóvel", f.remaining.split("\n").filter(Boolean)),
+    opening.headline ? `✨ ${opening.headline}` : "",
+    opening.paragraph,
+    place ? `📍 ${place}` : "",
+    block("🏡 Características do imóvel:", "🔹", characteristics),
+    block("✨ Diferenciais:", "✔️", differentials),
+    block("🛋️ Permanecem no imóvel:", "*", remaining),
   ]
     .filter(Boolean)
     .join("\n\n");
 }
 
 // O convite neutro fica no campo canônico. A projeção de cada canal o personaliza.
-export const AD_VISIT = "Agende uma visita com a nossa equipe.";
+export const AD_VISIT = "📲 Entre em contato com a nossa equipe e agende sua visita.";
 export const AD_NOTICE =
-  "Informações, valores e disponibilidade podem mudar. Confirme os dados e a disponibilidade com a imobiliária.";
+  "⚠️ As informações, características, valores e disponibilidade do imóvel poderão sofrer alterações sem aviso prévio. Consulte a equipe da imobiliária para confirmação dos dados e disponibilidade atualizada.";
+/** Convite e aviso usados até dezembro de 2026; os anúncios já aprovados os mantêm. */
+export const LEGACY_AD_VISIT = "Agende uma visita com a nossa equipe.";
 
+const HAS_VISIT = /entre em contato|agend(?:e|ar) (?:sua|uma|a sua) visita/i;
+const HAS_PRICE = /R\$\s*\d|sob consulta|💰/i;
+const HAS_NOTICE = /sem aviso pr[eé]vio|poder[aã]o sofrer altera|podem mudar|sujeit[oa]s? a altera|⚠️/i;
+
+/** Rodapé: acrescenta só o que o texto ainda não traz (convite, valor e aviso). */
 export function canonicalAd(body: string, facts: PublicAdFacts) {
+  const text = para(body);
+  if (!text) return "";
   const { mode, value } = facts.price;
   const price =
     mode === "consulte"
-      ? "Valor sob consulta"
+      ? "💰 Valor sob consulta"
       : value !== null
-        ? `${money.format(value)}${facts.operacao === "aluguel" ? " / mês" : ""}`
+        ? `💰 ${money.format(value)}${facts.operacao === "aluguel" ? " / mês" : ""}`
         : "";
-  return [para(body), AD_VISIT, price, AD_NOTICE].filter(Boolean).join("\n\n");
+  return [
+    text,
+    HAS_VISIT.test(text) ? "" : AD_VISIT,
+    HAS_PRICE.test(text) ? "" : price,
+    HAS_NOTICE.test(text) ? "" : AD_NOTICE,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** Marcas citadas no texto, para avisar quando o anúncio vai para as duas. */
+export function brandsMentioned(text: string) {
+  return (["cordial", "morar"] as const).filter((brand) =>
+    new RegExp(`\\b${brand}\\b`, "i").test(folded(text)),
+  );
 }
 
 export function adReviewFacts(
@@ -358,6 +600,8 @@ export function adReviewFacts(
       f.permuta,
       f.amenities,
       f.highlights,
+      // Só entra quando marcado: anúncios já revisados mantêm a mesma impressão digital.
+      ...(f.semiMobiliado ? ["semi"] : []),
     ],
     "Itens que permanecem": f.remaining,
     Destinos: normalizeDestinations(targets),

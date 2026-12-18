@@ -296,7 +296,7 @@ const BASE_STEPS = [
   "Localização",
   "Características e áreas",
   "Valores e condições",
-  "Descrição",
+  "Texto do anúncio",
   "Divulgação e revisão",
 ];
 
@@ -470,7 +470,12 @@ export function PropertyForm({
   adReview?: {
     startAtReview: boolean;
     ready: boolean;
-    listingFields: ReactNode;
+    /** Campos do texto do anúncio, na ordem da descrição. */
+    listingFields: (args: {
+      values: PropertyFormValues;
+      onHighlightsChange: (text: string) => void;
+      goToStep: (step: number) => void;
+    }) => ReactNode;
     factualPreview: string;
     onStepChange: (step: number) => void;
     onSaveDraft: (values: PropertyFormValues) => Promise<void>;
@@ -1059,11 +1064,20 @@ export function PropertyForm({
                 />
               </Field>
             </div>
-            <Toggle
-              label="Imóvel mobiliado"
-              checked={values.mobiliado === true}
-              onChange={(v) => set("mobiliado", v)}
-            />
+            <Field label="Mobília">
+              <select
+                aria-label="Mobília"
+                value={values.mobiliado === true ? "true" : values.mobiliado === "semi" ? "semi" : "false"}
+                onChange={(e) =>
+                  set("mobiliado", e.target.value === "semi" ? "semi" : e.target.value === "true")
+                }
+                className={inputCls}
+              >
+                <option value="false">Não mobiliado</option>
+                <option value="semi">Semi mobiliado</option>
+                <option value="true">Mobiliado</option>
+              </select>
+            </Field>
           </>
         )}
 
@@ -1147,26 +1161,33 @@ export function PropertyForm({
               </Field>
             )}
 
-            <Field label="Pontos fortes (publicado no site)">
-              <textarea
-                value={values.pontosFortes ?? ""}
-                onChange={(e) => set("pontosFortes", e.target.value)}
-                rows={3}
-                placeholder="Ex.: Amplo quintal com churrasqueira • Próximo a escolas e mercado • Sol da manhã"
-                className={inputCls}
-              />
-              <p className="mt-1 text-[11px] font-semibold text-foreground/45">
-                Comissão, corretor que agenciou, averbação e local das chaves vão em Informações
-                internas.
-              </p>
-              {hasInternalSiteNotes(values.pontosFortes) ? (
-                <p className="mt-1 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-700">
-                  Este texto parece controle interno. Ele não será publicado no site — mova para
-                  Informações internas.
+            {adReview ? (
+              adReview.listingFields({
+                values,
+                onHighlightsChange: (text) => set("pontosFortes", text),
+                goToStep,
+              })
+            ) : (
+              <Field label="Pontos fortes (publicado no site)">
+                <textarea
+                  value={values.pontosFortes ?? ""}
+                  onChange={(e) => set("pontosFortes", e.target.value)}
+                  rows={3}
+                  placeholder="Ex.: Amplo quintal com churrasqueira • Próximo a escolas e mercado • Sol da manhã"
+                  className={inputCls}
+                />
+                <p className="mt-1 text-[11px] font-semibold text-foreground/45">
+                  Comissão, corretor que agenciou, averbação e local das chaves vão em Informações
+                  internas.
                 </p>
-              ) : null}
-            </Field>
-            {adReview?.listingFields}
+                {hasInternalSiteNotes(values.pontosFortes) ? (
+                  <p className="mt-1 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-700">
+                    Este texto parece controle interno. Ele não será publicado no site — mova para
+                    Informações internas.
+                  </p>
+                ) : null}
+              </Field>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Empreendimento">
                 <input

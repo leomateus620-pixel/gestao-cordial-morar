@@ -30,7 +30,7 @@ import { usePropertyDrive } from "@/hooks/usePropertyDrive";
 import { useSession } from "@/lib/auth-mock";
 import { canAccessModule } from "@/lib/access-control";
 import { usePropertyCodeReservation } from "@/hooks/usePropertyCode";
-import { PropertyAdExtras, PropertyAdReview } from "@/components/imoveis/PropertyAdReview";
+import { PropertyAdReview, PropertyAdTextStep } from "@/components/imoveis/PropertyAdReview";
 import { getRegistrationAd, saveRegistrationAd } from "@/lib/imoveis/registration-ad.functions";
 import { normalizeDestinations } from "@/lib/imoveis/destinations";
 import type { AdDraftState } from "@/lib/imoveis/registration-ad";
@@ -195,7 +195,14 @@ function NovoImovelPage({
   }));
   const [formValues, setFormValues] = useState(initialValues);
   const [step, setStep] = useState(savedReview?.draft ? REVIEW_STEP : 0);
-  const ad = useRegistrationAd(formValues, destinos, step, REVIEW_STEP, savedReview);
+  const ad = useRegistrationAd(
+    formValues,
+    destinos,
+    step,
+    REVIEW_STEP,
+    savedReview,
+    resume?.descricaoImovel ?? null,
+  );
   const loadDraft = useServerFn(getRegistrationAd);
   const saveDraft = useServerFn(saveRegistrationAd);
   const qc = useQueryClient();
@@ -319,6 +326,15 @@ function NovoImovelPage({
 
   async function handleSubmit(values: PropertyFormValues) {
     if (!ad.preview || !ad.canApprove) return;
+    // Texto gerado por cima de uma descrição escrita à mão: só com confirmação.
+    if (
+      ad.replacesExisting &&
+      ad.text.source !== "manual" &&
+      !window.confirm(
+        "Substituir a descrição atual?\n\nEste imóvel já tem uma descrição escrita ou editada à mão. Ao aprovar, ela será trocada pelo texto desta revisão.",
+      )
+    )
+      return;
     setSavingDraft(true);
     try {
       const propertyId = await ensureDraft();
@@ -332,6 +348,7 @@ function NovoImovelPage({
           propertyRevision: state.propertyRevision,
           previewKey: ad.preview.key,
           text: ad.text,
+          ...(ad.replacesExisting ? { replaceExisting: true } : {}),
         },
         reservationIds: destinos.flatMap((brand) =>
           reservationIds.current[brand] ? [reservationIds.current[brand]!] : [],
@@ -462,7 +479,15 @@ function NovoImovelPage({
         adReview={{
           startAtReview: !!savedReview?.draft,
           ready: ad.canApprove,
-          listingFields: <PropertyAdExtras value={ad.extras} onChange={ad.setExtras} />,
+          listingFields: ({ values, onHighlightsChange, goToStep }) => (
+            <PropertyAdTextStep
+              values={values}
+              extras={ad.extras}
+              onExtrasChange={ad.setExtras}
+              onHighlightsChange={onHighlightsChange}
+              goToStep={goToStep}
+            />
+          ),
           factualPreview: ad.factualPreview,
           onStepChange: setStep,
           onSaveDraft: handleSaveDraft,
