@@ -19,7 +19,8 @@ const scenarios = {
     await idle();
     await page.clock.runFor(1500);
     await delay(300);
-    assert.deepEqual(Object.keys(await read()), ["controlUntil"]);
+    assert.deepEqual(Object.keys(await read()).sort(), ["controlUntil", "pilot"]);
+    assert.equal((await read()).pilot.slot, 90);
     assert.equal(events.filter((e) => e.kind === "recommendation_control").length, 1);
     assert.ok(!events.some((e) => e.kind === "recommendation_shown"));
     await open(sale);

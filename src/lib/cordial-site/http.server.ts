@@ -342,7 +342,7 @@ export async function handleSiteRequest(
     if (url.search.length > 4000) return json({ error: "Consulta inválida." }, 400);
     if (request.method === "GET") {
       if (route === "bootstrap" && !process.env.SUPABASE_SERVICE_ROLE_KEY)
-        return json(await readSite("bootstrap", null, brand));
+        return json(await readSite("bootstrap", null, brand, request.signal, url.origin));
       if (!(await limit(request, "read", 240, brand)))
         return json({ error: "Muitas consultas. Aguarde um minuto." }, 429);
       if (route === "sitemap.xml") return sitemap(brand);
@@ -386,6 +386,7 @@ export async function handleSiteRequest(
           JSON.parse(url.searchParams.get("input") ?? "null"),
           brand,
           request.signal,
+          url.origin,
         ),
       );
     }
@@ -401,7 +402,7 @@ export async function handleSiteRequest(
     if (body.length > 10000) return json({ error: "Mensagem muito longa." }, 413);
     if (route === "recommendations") {
       const { recommend } = await import("./recommendations.server");
-      const result = await recommend(JSON.parse(body), brand, request.signal);
+      const result = await recommend(JSON.parse(body), brand, request.signal, url.origin);
       return result ? json(result) : json({ error: "Aguarde um minuto." }, 429);
     }
     let lead = leadSchema.parse(JSON.parse(body));

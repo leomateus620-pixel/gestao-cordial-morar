@@ -88,6 +88,8 @@ async function openPanel({
 
   try {
     if (signal.aborted || (automatic && !permitted())) return false;
+    const pilotSlot = automatic ? await store.pilotSlot(id) : undefined;
+    if (automatic && (pilotSlot == null || !permitted())) return false;
     const freshProps = { ...props };
     const view = createPanel(freshProps, signal, mode, {
       refresh:
@@ -143,7 +145,7 @@ async function openPanel({
               profile: existing.profile,
               intent: { version: existing.version, filters: {}, signals: [] },
             }
-          : { mode, currentId, intent },
+          : { mode, currentId, intent, pilotSlot },
         signal,
       )
       .catch(() => null);
@@ -187,11 +189,11 @@ async function openPanel({
     if (automatic) {
       if (!permitted()) await waitForActive();
       if (!permitted()) return false;
-      // Randomize only after both arms have a revalidated shortlist and an active page.
+      // Count either arm only with a revalidated shortlist and an active page.
       const percent = response?.exposure;
       if (percent == null || !Number.isInteger(percent) || percent < 1 || percent > 100)
         return false;
-      if (Math.random() * 100 >= percent) {
+      if (pilotSlot == null || pilotSlot >= percent) {
         if (await store.holdOut(id, permitted)) track("control");
         return false;
       }

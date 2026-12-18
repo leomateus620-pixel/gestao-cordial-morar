@@ -166,7 +166,7 @@ export function createPanel(
   const hint = element(
     "p",
     "rec-hint",
-    "Com sua permissão, salvamos nesta marca os critérios e códigos por até 30 dias para manter a lista e evitar repetições.",
+    "Com sua permissão, salvamos os critérios e códigos nesta marca por até 30 dias. No piloto, a IA pode ordenar opções próximas usando apenas atributos dos imóveis e sinais resumidos.",
   );
   hint.setAttribute("role", "status");
   if (!props.authorized && typeof navigator.locks?.request !== "function") {
