@@ -51,6 +51,7 @@ async function check(brand) {
   const other = brand === "cordial" ? "morar" : "cordial";
   const body = (filters, signals = []) => ({
     mode: "auto",
+    pilotSlot: 0,
     personalized: true,
     intent: {
       version: randomUUID(),
@@ -136,7 +137,7 @@ async function checkSwitch(disabled) {
     const enabled = brand !== disabled;
     const intent = { version: randomUUID(), filters: sale, signals: [] };
     for (const mode of ["auto", "manual"]) {
-      const result = await post(brand, { mode, intent, personalized: true });
+      const result = await post(brand, { mode, intent, personalized: true, pilotSlot: 0 });
       assert.equal(result.status, 200);
       assert.equal(result.data.autoEnabled, enabled);
       assert.equal(result.data.items.length, !enabled && mode === "auto" ? 0 : 3);

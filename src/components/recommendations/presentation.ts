@@ -26,6 +26,7 @@ const selection = z.strictObject({
 const record = z.strictObject({
   shown: z.strictObject({ at: time, version: uuid }).optional(),
   controlUntil: time.optional(),
+  pilot: z.strictObject({ slot: z.int().min(0).max(99), until: time }).optional(),
   reservation: z.strictObject({ id: uuid, until: time }).optional(),
   list: selection.optional(),
 });
@@ -94,12 +95,27 @@ export function createPresentationStore(
         write({ ...state, reservation: { id, until: now + reservationLifetime } });
         return true;
       }),
-    // The control arm stores only a short expiry, never an impression or visitor ID.
+    // One anonymous draw per brand/browser. A fresh tab, failed request or new
+    // search must not turn repeated control opportunities into extra chances.
+    pilotSlot: (id: string) =>
+      exclusive((state, now, write) => {
+        if (state.reservation?.id !== id || now >= state.reservation.until) return;
+        if (state.pilot && state.pilot.until > now) return state.pilot.slot;
+        const pilot = { slot: Math.floor(Math.random() * 100), until: now + cooldown };
+        write({ ...state, pilot });
+        return pilot.slot;
+      }),
+    // A control opportunity never consumes an impression.
     holdOut: (id: string, permitted: () => boolean) =>
       exclusive((state, now, write) => {
         if (state.reservation?.id !== id || now >= state.reservation.until || !permitted())
           return false;
-        write({ shown: state.shown, list: state.list, controlUntil: now + 30 * 60_000 });
+        write({
+          shown: state.shown,
+          list: state.list,
+          pilot: state.pilot,
+          controlUntil: now + 30 * 60_000,
+        });
         return true;
       }),
     release: (id: string) =>
@@ -136,6 +152,7 @@ export function createPresentationStore(
         write({
           shown: state.shown,
           controlUntil: state.controlUntil,
+          pilot: state.pilot,
           list: selection.parse(list),
         });
         return true;

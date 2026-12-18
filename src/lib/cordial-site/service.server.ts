@@ -19,7 +19,7 @@ import {
 import { plainText } from "./presentation";
 import type { SiteBrand } from "./brand";
 import { siteChannel, siteDefaultSettings } from "./channel.server";
-import { recommendationsEnabled, recommendationsDisabled } from "./recommendations-config.server";
+import { recommendationRelease, recommendationsDisabled } from "./recommendations-config.server";
 import { sitePublicHost } from "./domains";
 
 export class SiteUnavailable extends Error {
@@ -82,6 +82,7 @@ export function siteEnvironment(brand: SiteBrand = "cordial") {
 export async function bootstrap(
   brand: SiteBrand = "cordial",
   signal?: AbortSignal,
+  origin?: string,
 ): Promise<SiteBootstrap> {
   const channel = siteChannel(brand);
   try {
@@ -96,7 +97,7 @@ export async function bootstrap(
       facets: publicFacetsSchema.parse(facets.data),
       available: true,
       recommendationsDisabled: recommendationsDisabled(brand),
-      recommendationsAuto: recommendationsEnabled(brand),
+      recommendationsAuto: recommendationRelease(brand, origin).percent > 0,
       ...siteEnvironment(brand),
     };
   } catch {
@@ -324,6 +325,7 @@ export async function readSite(
   input: unknown,
   brand: SiteBrand = "cordial",
   signal?: AbortSignal,
+  origin?: string,
 ): Promise<unknown> {
   siteChannel(brand);
   switch (resource) {
@@ -342,7 +344,7 @@ export async function readSite(
     case "detail-state":
       return detailState(z.string().parse(input), brand, signal);
     case "bootstrap":
-      return bootstrap(brand, signal);
+      return bootstrap(brand, signal, origin);
     case "properties":
       return catalog(input, brand, signal);
     case "detail":

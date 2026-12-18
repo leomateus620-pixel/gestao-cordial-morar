@@ -23,7 +23,9 @@ const read = createIsomorphicFn()
       brand: SiteBrand = "cordial",
     ): Promise<unknown> => {
       const { readSite } = await import("./service.server");
-      return readSite(resource, input, brand, signal);
+      if (resource !== "bootstrap") return readSite(resource, input, brand, signal);
+      const { getRequest } = await import("@tanstack/react-start/server");
+      return readSite(resource, input, brand, signal, new URL(getRequest().url).origin);
     },
   )
   .client(

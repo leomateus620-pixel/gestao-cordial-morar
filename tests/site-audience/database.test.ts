@@ -421,15 +421,18 @@ test("audience migration records known journeys and gives only authorized aggreg
     const folder = new URL("../../drizzle/migrations/", import.meta.url);
     const journal = JSON.parse(await readFile(new URL("meta/_journal.json", folder), "utf8"));
     const migrations = readMigrationFiles({ migrationsFolder: folder.pathname });
-    const entries = journal.entries.filter((entry: { tag: string }) =>
-      entry.tag.endsWith("_site_recommendations"),
-    );
-    assert.equal(entries.length, 1);
-    const { idx, tag } = entries[0];
-    assert.equal(journal.entries[idx].tag, tag);
-    const change = migrations[idx];
-    assert.ok(migrations.slice(0, idx).every((prior) => prior.folderMillis < change.folderMillis));
-    for (const statement of change.sql) await db.exec(statement);
+    // The verification is a distinct journal entry and checks both functions and their ACLs.
+    for (const [idx, tag] of [
+      [163, "0163_site_recommendations"],
+      [164, "0164_verify_site_recommendations"],
+    ] as const) {
+      assert.equal(journal.entries[idx].tag, tag);
+      const change = migrations[idx];
+      assert.ok(
+        migrations.slice(0, idx).every((prior) => prior.folderMillis < change.folderMillis),
+      );
+      for (const statement of change.sql) await db.exec(statement);
+    }
     const auto = { placement: "suggestion_auto" };
     const manual = { placement: "suggestion_manual" };
     const impressions = [

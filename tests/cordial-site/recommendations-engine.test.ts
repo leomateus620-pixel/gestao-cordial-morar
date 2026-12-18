@@ -1,10 +1,11 @@
-import { readFile, readdir } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { SiteBrand } from "../../src/lib/cordial-site/brand";
 import type { PublicProperty, SiteSearch } from "../../src/lib/cordial-site/contract";
 import { SITE_PUBLIC_HOSTS } from "../../src/lib/cordial-site/domains";
+import { recommendationRelease } from "../../src/lib/cordial-site/recommendations-config.server";
 import { handleSiteRequest } from "../../src/lib/cordial-site/http.server";
 import type {
   RecommendationIntent,
@@ -24,6 +25,33 @@ import {
 import { morarDatabase } from "../morar-site/database";
 
 const budget = { finalidade: "venda", tipo: "Casa", precoMin: 200000, precoMax: 300000 } as const;
+
+test("piloto limitado a 10% por domínio, com reversão por marca e por recurso", (t) => {
+  const previous = process.env;
+  process.env = {};
+  t.after(() => {
+    process.env = previous;
+  });
+  for (const brand of ["cordial", "morar"] as const) {
+    const other = brand === "cordial" ? "morar" : "cordial";
+    const origin = "https://" + SITE_PUBLIC_HOSTS[brand];
+    const key = brand.toUpperCase() + "_SITE_RECOMMENDATIONS_";
+    const off = { percent: 0, ai: false };
+    const enabled = { percent: 10, ai: true };
+    assert.deepEqual(recommendationRelease(brand, origin), enabled);
+    assert.deepEqual(recommendationRelease(other, origin), off);
+    assert.deepEqual(recommendationRelease(brand), off);
+    assert.deepEqual(recommendationRelease(brand, "https://preview.lovable.app"), off);
+    process.env[key + "PERCENT"] = "100";
+    assert.deepEqual(recommendationRelease(brand, origin), enabled);
+    process.env[key + "AI"] = "false";
+    assert.deepEqual(recommendationRelease(brand, origin), { percent: 10, ai: false });
+    process.env[key + "AUTO"] = "false";
+    assert.deepEqual(recommendationRelease(brand, origin), off);
+    assert.deepEqual(recommendationRelease(other, "https://" + SITE_PUBLIC_HOSTS[other]), enabled);
+    process.env = {};
+  }
+});
 
 function property(overrides: Partial<PublicProperty> = {}): PublicProperty {
   return {
@@ -279,8 +307,7 @@ test("POST recusa origem errada, texto livre, IDs inválidos, dados alheios e re
 test("POST por marca: publicação, concorrência de IA, falhas, revalidação de preço e retirada", async (t) => {
   const db = await morarDatabase();
   const folder = new URL("../../drizzle/migrations/", import.meta.url);
-  const file = (await readdir(folder)).find((name) => name.endsWith("_site_recommendations.sql"))!;
-  const migration = await readFile(new URL(file, folder), "utf8");
+  const migration = await readFile(new URL("0163_site_recommendations.sql", folder), "utf8");
   await db.exec(
     migration.slice(migration.indexOf("CREATE FUNCTION public.site_recommendation_candidates")),
   );
@@ -306,7 +333,12 @@ test("POST por marca: publicação, concorrência de IA, falhas, revalidação d
   let duringRanking: (() => Promise<void>) | undefined;
   let model: "reverse" | "invalid" | "unavailable" | "timeout" = "reverse";
   const version = randomUUID();
-  const body = { mode: "auto", personalized: true, intent: { ...intent(budget), version } };
+  const body = {
+    mode: "auto",
+    personalized: true,
+    pilotSlot: 0,
+    intent: { ...intent(budget), version },
+  };
   const gatewayPayloads: string[] = [];
   const seenPaths: string[] = [];
   globalThis.fetch = async (input, init) => {
@@ -404,7 +436,17 @@ test("POST por marca: publicação, concorrência de IA, falhas, revalidação d
       );
       listed.push(row.rows[0].id);
     }
-    const results = await Promise.all([run(brand), run(brand)]);
+    for (const pilotSlot of [10, 99]) {
+      const control = await run(brand, { ...body, pilotSlot });
+      assert.equal(control.exposure, 10);
+      assert.equal(control.health, "deterministic");
+    }
+    assert.equal((await run(brand, { ...body, mode: "manual" })).health, "deterministic");
+    assert.equal((await run(brand, { ...body, pilotSlot: undefined })).items.length, 0);
+    assert.equal((await post(brand, { ...body, pilotSlot: -1 })).status, 400);
+    assert.equal((await post(brand, { ...body, pilotSlot: 100 })).status, 400);
+    assert.equal(modelCalls, start);
+    const results = await Promise.all([run(brand), run(brand, { ...body, pilotSlot: 9 })]);
     assert.equal(modelCalls, start + 1);
     assert.ok(seenPaths.every((path) => path.includes(ns)));
     assert.ok(

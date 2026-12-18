@@ -20,6 +20,7 @@ export type RecommendationRequest = {
   intent: RecommendationIntent;
   currentId?: string;
   personalized?: boolean;
+  pilotSlot?: number;
   savedIds?: string[];
   profile?: RecommendationProfile;
 };

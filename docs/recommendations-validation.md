@@ -1,6 +1,25 @@
 # Recomendações da Cordial e da Morar · 18/12/2026
 
-**A liberação permanece bloqueada nas duas marcas.** O código da PR #83 em `dd9b9075` incorpora a main `a535be14`. A abertura automática e o uso do modelo ficam desligados por padrão. O piloto não começou. Nenhum teste mede aceitação do público.
+## Piloto autorizado em 18/12
+
+A PR #83 foi integrada. O Lovable aplicou `0163_site_recommendations` e `0164_verify_site_recommendations`. Os hashes do diário, os privilégios e as categorias de audiência foram conferidos na revisão `9b6da59f`. A busca manual foi validada nos dois domínios. A verificação privada da credencial gerenciada no projeto executou a função do modelo com dois finalistas sintéticos. Venda e aluguel devolveram permutações válidas em 560 ms e 745 ms. São provas técnicas sem avaliação de qualidade.
+
+O piloto autorizado inclui a IA e a abertura automática em **10% dos navegadores elegíveis por marca**, antes dos testes em aparelhos físicos e da avaliação humana. O sorteio ocorre sob a reserva exclusiva, depois da autorização e da verificação de intenção. A posição de 0 a 99 fica no navegador por até 30 dias, separada por marca. As posições 0 a 9 participam. O servidor só solicita a IA para esse grupo em modo automático, com pelo menos dois finalistas a até três pontos do primeiro. O pedido manual, o controle e as reaberturas dispensam o modelo. O limite de 120 tentativas por marca por dia continua valendo.
+
+O controle aguarda 30 minutos antes de nova oportunidade e mantém o grupo. A API, a reserva e o sorteio nunca contam como exibição. A primeira apresentação visível grava o horário de início dos 30 dias. Troca de busca, limpeza de recomendações e reabertura manual preservam o horário.
+
+### Reversão
+
+O arquivo `src/lib/cordial-site/recommendations-config.server.ts` contém a liberação por origem HTTPS oficial. Cada marca aceita ajustes no servidor com prefixo `CORDIAL_SITE_RECOMMENDATIONS_` ou `MORAR_SITE_RECOMMENDATIONS_`. Publicar a alteração e verificar a busca e a API da marca.
+
+- Usar `AI=false` para manter o piloto com classificação determinística.
+- Usar `AUTO=false` ou `PERCENT=0` para manter apenas o painel manual. Um percentual acima de 10 não amplia o piloto.
+- Usar `DISABLED=true` para retirar o atalho e desabilitar as recomendações daquela marca. A busca e o marcador de exibição permanecem independentes.
+- Remover os ajustes de ambiente restaura a configuração publicada. Para encerrar de forma permanente, zerar o percentual da marca no arquivo de configuração.
+
+Acompanhar as oportunidades elegíveis, aberturas de ficha, cliques no WhatsApp, abandono, fechamentos, fallback e desempenho por marca. Clique não é lead. Antes de ampliar, comparar as listas às cegas com avaliações humanas e realizar as jornadas físicas em redes móveis. As medições a seguir são anteriores ao piloto.
+
+## Histórico anterior ao merge
 
 O [relatório de 17/12](https://github.com/leomateus620-pixel/gestao-cordial-morar/blob/0df1f2702ac68f152b2e4eb2b9749edac2dfcbbb/docs/recommendations-validation.md) preserva os ensaios anteriores. A sequência de migração e os comandos de ativação abaixo substituem os daquela revisão.
 
@@ -71,13 +90,7 @@ O editor do Lovable e a main chegaram a `a535be14`. Esse é o último commit de 
 
 O último registro consultado em `drizzle.__drizzle_migrations` foi `0162_property_ad_brand_invite`, com timestamp `1797570628393` e hash SHA-256 `0de9103824d4690e596a974b5c3b5e589f515d3ca8cb8b1247e3dfd3be8460d2`. O arquivo da main confere. A entrada antiga de recomendações tinha timestamp inferior e nunca foi aplicada. O Drizzle gerou `0163_site_recommendations` em `1797571297925`, com prevId do snapshot oficial de 0162. O novo SQL tem hash `01fa3f2dc430729349b238ab3df0b5fd9b7f8f7db6a1ad2d765056e311aff6e0`. A função ainda não existe no banco do projeto e a restrição de eventos ainda contém o vocabulário anterior. A migração e os agregados foram validados localmente.
 
-## Condições para liberar
-
-1. Conferir o CI da revisão final, repetir o diário antes da integração e aplicar somente pelo fluxo oficial do Lovable. Validar o hash, privilégios, plano e ingestão de eventos por marca antes de expor a interface.
-2. Executar no ambiente autorizado com credencial do projeto. Comparar às cegas a ordem determinística e a ordem do modelo sobre as mesmas listas, anotadas por pessoas, por marca e finalidade. Registrar a ordem, a relevância dos três primeiros e divergências. Manter a IA desligada se não houver benefício. Os ensaios deste relatório usaram transporte simulado ou ausência de chave.
-3. Repetir cache frio, 3G e 4G, rolagem, galeria, formulários, permissões, abas, ficha e links sem envio em iPhone com Safari e Android de entrada físicos. Verificar o build servido nos dois domínios após a publicação autorizada.
-4. Fazer um piloto por vez. Usar os prefixos `CORDIAL_SITE_RECOMMENDATIONS_` e `MORAR_SITE_RECOMMENDATIONS_`. A exibição automática exige `AUTO=true` e `PERCENT` inteiro de 1 a 100, além da autorização do navegador. A falta de um deles bloqueia a exibição automática. `AI=true` é independente e também exige autorização. `DISABLED=true` remove o atalho e bloqueia o endpoint da marca. Para suspender só o automático, retirar `AUTO` e publicar a configuração. Preservar o registro de frequência e o banco.
-5. O sorteio acontece após revalidar a mesma lista elegível para os dois grupos. O controle grava apenas uma espera de 30 minutos para o sorteio, sem consumir uma exibição. Comparar a primeira oportunidade por sessão e marca no mesmo período. Usar os eventos de ficha e WhatsApp de toda a sessão após a oportunidade nos dois grupos, além dos eventos atribuídos aos cards. Acompanhar fechamento sem ação, saída sem outra interação e desempenho. Com volume baixo, publicar contagens e intervalos de incerteza, sem proclamar melhoria.
+O [plano anterior ao piloto](https://github.com/leomateus620-pixel/gestao-cordial-morar/blob/9b6da59f10f1ebce2d0ec17812f2b9e8b12de790/docs/recommendations-validation.md) registra os critérios e as limitações originais. As instruções de reversão no início deste relatório substituem os comandos antigos.
 
 ## Reprodução local
 

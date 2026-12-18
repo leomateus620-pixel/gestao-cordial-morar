@@ -8,11 +8,9 @@ import {
   type RecommendationResult,
 } from "./recommendations";
 import {
-  recommendationExposure,
+  recommendationRelease,
   recommendationsDisabled,
-  recommendationModelEnabled,
   recommendationPriceRatio,
-  recommendationsEnabled,
 } from "./recommendations-config.server";
 import {
   distinctSignals,
@@ -49,6 +47,7 @@ const requestSchema = z
         .max(12),
     }),
     personalized: z.boolean().default(false),
+    pilotSlot: z.int().min(0).max(99).optional(),
     currentId: id.optional(),
     savedIds: z.array(id).max(3).optional(),
     profile: recommendationProfileSchema.optional(),
@@ -83,12 +82,11 @@ async function order(
   version: string,
   candidates: ReturnType<typeof rankCandidates>,
   resolved: ResolvedIntent,
-  personalized: boolean,
+  useModel: boolean,
 ) {
   const ids = candidates.map((p) => p.id);
   const near = candidates.filter((c) => c.score >= candidates[0].score - 3);
-  if (near.length < 2 || !personalized || !recommendationModelEnabled(brand))
-    return { ids, health: "deterministic" as const };
+  if (near.length < 2 || !useModel) return { ids, health: "deterministic" as const };
   const fallback = (reason: string) => {
     console.info("site_recommendations_fallback", { brand, reason });
     return { ids, health: "fallback" as const };
@@ -112,11 +110,17 @@ export async function recommend(
   input: unknown,
   brand: SiteBrand,
   signal: AbortSignal,
+  origin?: string,
 ): Promise<RecommendationResult | null> {
-  const { mode, intent, savedIds, profile, currentId, personalized } = requestSchema.parse(input);
-  const autoEnabled = recommendationsEnabled(brand);
+  const { mode, intent, savedIds, profile, currentId, personalized, pilotSlot } =
+    requestSchema.parse(input);
+  const release = recommendationRelease(brand, origin);
+  const autoEnabled = release.percent > 0;
   const empty = { items: [], autoEnabled };
-  if (recommendationsDisabled(brand) || (mode === "auto" && (!autoEnabled || !personalized)))
+  if (
+    recommendationsDisabled(brand) ||
+    (mode === "auto" && (!autoEnabled || !personalized || pilotSlot == null))
+  )
     return empty;
   if (!(await take(brand, signal, "read", 180, 60))) return null;
 
@@ -201,7 +205,7 @@ export async function recommend(
       profile: criteria,
       autoEnabled,
       whatsapp: whatsapp ?? "",
-      exposure: mode === "auto" ? recommendationExposure(brand) : undefined,
+      exposure: mode === "auto" ? release.percent : undefined,
       reasons,
       health: items.length ? health : ("inventory" as const),
     };
@@ -235,7 +239,11 @@ export async function recommend(
     intent.version,
     candidates,
     resolved,
-    personalized,
+    mode === "auto" &&
+      personalized &&
+      release.ai &&
+      pilotSlot != null &&
+      pilotSlot < release.percent,
   );
   signal.throwIfAborted();
   return recheck(ids, resolved.profile, health, resolved);
