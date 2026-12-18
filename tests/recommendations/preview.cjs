@@ -100,6 +100,12 @@ const database = createServer(async (req, res) => {
       (!f.precoMin || p.price >= f.precoMin) &&
       (!f.precoMax || (p.price && p.price <= f.precoMax)),
   );
+  if (rpc === "site_recommendation_candidates")
+    return send(
+      filtered
+        .filter((p) => !body.excluded.includes(p.id))
+        .map((p, i) => ({ id: p.id, score: 20 - i })),
+    );
   switch (rpc.slice(brand.length + 6)) {
     case "settings":
       return send({ content: { whatsapp: phones[brand], privacy: "Teste local." } });
@@ -174,7 +180,7 @@ const proxy = createServer((req, res) => {
   const upstream = request(
     {
       host,
-      port: 5207,
+      port: req.headers["x-qa-feature"] === "off" ? 5206 : 5207,
       method: req.method,
       path: req.url,
       headers: { ...req.headers, "accept-encoding": "identity", "cf-connecting-ip": "192.0.2.10" },
@@ -217,13 +223,28 @@ for (const brand of brands) {
   env[key + "_AUDIENCE_POLICY_VERSION"] = "qa-v1";
   env[key + "_ENV"] = "preview";
   env[key + "_RATE_SECRET"] = "qa-local-catalog-only";
+  env[key + "_RECOMMENDATIONS_PERCENT"] = "100";
   env[key + "_RECOMMENDATIONS_AUTO"] = process.env.QA_DISABLE === brand ? "false" : "true";
 }
 // Start the worker only once both loopback ports are bound.
 database.listen(5209, host, () =>
   proxy.listen(5208, host, () => {
     const app = spawn(process.execPath, [".output/server/index.mjs"], { env, stdio: "inherit" });
-    for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => app.kill(signal));
+    const control = spawn(process.execPath, [".output/server/index.mjs"], {
+      env: {
+        ...env,
+        PORT: "5206",
+        CORDIAL_SITE_RECOMMENDATIONS_DISABLED: "true",
+        MORAR_SITE_RECOMMENDATIONS_DISABLED: "true",
+      },
+      stdio: "inherit",
+    });
+    for (const signal of ["SIGINT", "SIGTERM"])
+      process.once(signal, () => {
+        control.kill(signal);
+        app.kill(signal);
+      });
+    app.once("exit", () => control.kill());
     app.once("exit", (status) => process.exit(status ?? 1));
   }),
 );

@@ -32,7 +32,7 @@ export function mountRecommendations(container: HTMLElement, props: Recommendati
     if (returnFocus) trigger.focus({ preventScroll: true });
   }
 
-  async function begin(mode: Mode) {
+  async function begin(mode: Mode, replacing?: string) {
     collapse();
     tried = props.intent.version;
     const work = new AbortController();
@@ -51,6 +51,8 @@ export function mountRecommendations(container: HTMLElement, props: Recommendati
         signal,
         mode,
         latest: () => props,
+        replacing,
+        refresh: (id) => void begin("manual", id),
         memory,
         waitForActive: () =>
           new Promise<void>((resolve) => {
@@ -100,7 +102,7 @@ export function mountRecommendations(container: HTMLElement, props: Recommendati
       props.intent.version !== next.intent.version || props.currentId !== next.currentId;
     const revoked = props.authorized && !next.authorized;
     if (changed || revoked || (props.autoEnabled && !next.autoEnabled)) collapse();
-    if (revoked) memory = undefined;
+    if (revoked || (changed && !next.authorized)) memory = undefined;
     props = next;
     if (props.eligible) resume?.();
     if (request || tried === props.intent.version || lifetime.signal.aborted) return;

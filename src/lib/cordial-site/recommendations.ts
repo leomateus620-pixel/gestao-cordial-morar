@@ -19,6 +19,7 @@ export type RecommendationRequest = {
   mode: "auto" | "manual";
   intent: RecommendationIntent;
   currentId?: string;
+  personalized?: boolean;
   savedIds?: string[];
   profile?: RecommendationProfile;
 };
@@ -27,6 +28,10 @@ export type RecommendationResult = {
   items: PublicProperty[];
   profile?: RecommendationProfile;
   autoEnabled: boolean;
+  exposure?: number;
+  whatsapp?: string;
+  health?: "insufficient" | "inventory" | "fallback" | "model" | "deterministic" | "saved";
+  reasons?: Record<string, string>;
 };
 
 /** Text/reference searches are excluded instead of dropping one of their constraints. */

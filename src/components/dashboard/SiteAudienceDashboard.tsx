@@ -581,6 +581,24 @@ function PagesDialog({
                 <div key={mode} className="sa-rank-list">
                   <h4>{title}</h4>
                   <ol aria-label={title}>
+                    {(
+                      [
+                        ["eligible", "Oportunidades elegíveis"],
+                        ["control", "Grupo de controle sem exibição"],
+                        ["insufficient", "Intenção insuficiente"],
+                        ["inventory", "Sem imóveis compatíveis"],
+                        ["deterministic", "Ordem por critérios"],
+                        ["model", "Ordem com IA"],
+                        ["fallback", "Ordem por critérios quando a IA falhou ou atingiu o limite"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <li key={key}>
+                        <div>
+                          <span>{label}</span>
+                          <strong>{n(stats[key] ?? 0)}</strong>
+                        </div>
+                      </li>
+                    ))}
                     {mode === "suggestion_manual" && (
                       <li>
                         <div>

@@ -25,6 +25,7 @@ const selection = z.strictObject({
 });
 const record = z.strictObject({
   shown: z.strictObject({ at: time, version: uuid }).optional(),
+  controlUntil: time.optional(),
   reservation: z.strictObject({ id: uuid, until: time }).optional(),
   list: selection.optional(),
 });
@@ -85,11 +86,20 @@ export function createPresentationStore(
         // A search still in the visit cache from just before expiry is not new evidence.
         if (
           blocked(state, now, version) ||
+          (state.controlUntil && now < state.controlUntil) ||
           (state.shown && (intentAt ?? now) < state.shown.at + cooldown) ||
           (state.reservation && now < state.reservation.until)
         )
           return false;
         write({ ...state, reservation: { id, until: now + reservationLifetime } });
+        return true;
+      }),
+    // The control arm stores only a short expiry, never an impression or visitor ID.
+    holdOut: (id: string, permitted: () => boolean) =>
+      exclusive((state, now, write) => {
+        if (state.reservation?.id !== id || now >= state.reservation.until || !permitted())
+          return false;
+        write({ shown: state.shown, list: state.list, controlUntil: now + 30 * 60_000 });
         return true;
       }),
     release: (id: string) =>
@@ -118,11 +128,16 @@ export function createPresentationStore(
           throw error;
         }
       }),
-    remember: (list: Selection) =>
+    remember: (list: Selection, replacing?: string) =>
       exclusive((state, _, write) => {
         // A slower manual response must not replace another tab's winning list.
-        if (state.list) return state.list.id === list.id;
-        write({ shown: state.shown, list: selection.parse(list) });
+        if (replacing ? state.list?.id !== replacing : state.list != null)
+          return state.list?.id === list.id;
+        write({
+          shown: state.shown,
+          controlUntil: state.controlUntil,
+          list: selection.parse(list),
+        });
         return true;
       }),
     clear: () => exclusive(({ shown }, _, write) => write({ shown })),

@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { request } = require("node:http");
 const { randomUUID } = require("node:crypto");
 const sale = { finalidade: "venda", tipo: "Casa", precoMin: 200000, precoMax: 300000 };
-const rent = { finalidade: "aluguel", tipo: "Apartamento" };
+const rent = { finalidade: "aluguel", tipo: "Apartamento", precoMax: 2000 };
 const origin = (brand) => "http://" + brand + ".localhost:5208";
 const endpoint = (brand) => "/api/" + brand + "-site/recommendations";
 const uuid = (brand, index) =>
@@ -51,6 +51,7 @@ async function check(brand) {
   const other = brand === "cordial" ? "morar" : "cordial";
   const body = (filters, signals = []) => ({
     mode: "auto",
+    personalized: true,
     intent: {
       version: randomUUID(),
       filters,
@@ -135,7 +136,7 @@ async function checkSwitch(disabled) {
     const enabled = brand !== disabled;
     const intent = { version: randomUUID(), filters: sale, signals: [] };
     for (const mode of ["auto", "manual"]) {
-      const result = await post(brand, { mode, intent });
+      const result = await post(brand, { mode, intent, personalized: true });
       assert.equal(result.status, 200);
       assert.equal(result.data.autoEnabled, enabled);
       assert.equal(result.data.items.length, !enabled && mode === "auto" ? 0 : 3);

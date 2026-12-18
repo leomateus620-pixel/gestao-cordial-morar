@@ -12,6 +12,8 @@ type Session = {
   latest: () => RecommendationProps;
   waitForActive: () => Promise<void>;
   memory?: Selection;
+  replacing?: string;
+  refresh: (id: string) => void;
   remember: (list?: Selection) => void;
   close: (returnFocus?: boolean) => void;
   revealed: (count: number) => void;
@@ -37,6 +39,8 @@ async function openPanel({
   latest,
   waitForActive,
   memory,
+  replacing,
+  refresh,
   remember,
   close,
   revealed,
@@ -67,7 +71,11 @@ async function openPanel({
       persistent = false;
     }
   }
-  const selectionId = saved?.id && !automatic ? saved.id : id;
+  if (replacing) {
+    if (saved?.id !== replacing) return false;
+    saved = undefined;
+  }
+  const selectionId = id;
   let shown = false;
   let acted = false;
   const track = (event: Parameters<RecommendationProps["track"]>[0], propertyId?: string) => {
@@ -80,7 +88,15 @@ async function openPanel({
 
   try {
     if (signal.aborted || (automatic && !permitted())) return false;
-    const view = createPanel(props, signal, mode, {
+    const freshProps = { ...props };
+    const view = createPanel(freshProps, signal, mode, {
+      refresh:
+        !automatic && saved && saved.version !== intent.version && props.hasContext
+          ? () => {
+              acted = true;
+              refresh(saved!.id);
+            }
+          : undefined,
       dismiss() {
         if (shown && !acted) track("dismiss");
         close(container.contains(document.activeElement));
@@ -109,7 +125,8 @@ async function openPanel({
       container.append(view.panel);
       revealed(0);
       track("open");
-      if (intent.filters.q || intent.filters.referencia) {
+      if (!saved && !props.hasContext) {
+        track("insufficient");
         view.empty(false);
         return true;
       }
@@ -131,6 +148,16 @@ async function openPanel({
       )
       .catch(() => null);
     if (signal.aborted || (automatic && response?.autoEnabled !== true)) return false;
+    if (response?.health === "insufficient") track("insufficient");
+    else if (response?.health) {
+      track("eligible");
+      if (
+        response.health !== "saved" &&
+        ["inventory", "model", "deterministic", "fallback"].includes(response.health)
+      )
+        track(response.health);
+    }
+    freshProps.whatsapp = response?.whatsapp ?? "";
     const profile = recommendationProfileSchema.safeParse(
       existing ? existing.profile : response?.profile,
     );
@@ -140,7 +167,7 @@ async function openPanel({
       return !automatic;
     }
     const eligibleItems = eligible(results.data, profile.data, currentId).filter((item) =>
-      contact(item, props),
+      contact(item, freshProps),
     );
     const items = existing
       ? existing.ids.flatMap((id) => eligibleItems.filter((item) => item.id === id))
@@ -160,11 +187,19 @@ async function openPanel({
     if (automatic) {
       if (!permitted()) await waitForActive();
       if (!permitted()) return false;
+      // Randomize only after both arms have a revalidated shortlist and an active page.
+      const percent = response?.exposure;
+      if (percent == null || !Number.isInteger(percent) || percent < 1 || percent > 100)
+        return false;
+      if (Math.random() * 100 >= percent) {
+        if (await store.holdOut(id, permitted)) track("control");
+        return false;
+      }
       shown = await store.present(
         list,
         () => {
           if (!permitted()) return false;
-          view.cards(items, profile.data);
+          view.cards(items, profile.data, response?.reasons);
           container.append(view.panel);
           const rect = view.panel.getBoundingClientRect();
           const styles = getComputedStyle(view.panel);
@@ -183,14 +218,17 @@ async function openPanel({
       revealed(items.length);
     } else {
       if (persistent && !existing && latest().authorized) {
-        const accepted = await store.remember(list).catch(() => true);
+        const accepted = await store.remember(list, replacing).catch(() => !replacing);
         if (signal.aborted || !accepted) return false;
       }
-      view.cards(items, profile.data);
-      shown = true;
+      view.cards(items, profile.data, response?.reasons);
+      shown =
+        document.visibilityState === "visible" &&
+        view.panel.isConnected &&
+        view.panel.offsetHeight > 0;
     }
     remember(list);
-    track("shown");
+    if (shown) track("shown");
     return true;
   } finally {
     if (automatic && !shown) await store.release(id).catch(() => {});

@@ -129,7 +129,7 @@ export function start(shell: HTMLElement, load: () => Promise<() => void>) {
   if (connection?.saveData || /^(slow-2g|2g|3g)$/.test(connection?.effectiveType ?? ""))
     shell.dataset.light = "true";
   const prepareSuggestions = () => {
-    if (!signal.aborted)
+    if (!signal.aborted && shell.querySelector("[data-recommendations-root]"))
       void import("./recommendation-client")
         .then(({ connectRecommendations }) => connectRecommendations(shell, signal))
         .catch(() => {});

@@ -184,3 +184,18 @@ test("corrupt browser record and a profile with free text fail closed", async ()
   await assert.rejects(tab.reserve(chosen.id, chosen.version));
   assert.equal(env.entries.get(stateKey("cordial")), "{");
 });
+
+test("controle do piloto não registra exibição nem renova os 30 dias", async () => {
+  const env = browser();
+  env.grant("cordial");
+  const a = env.tab("cordial"),
+    b = env.tab("cordial");
+  const selection = list();
+  assert.equal(await a.reserve(selection.id, selection.version), true);
+  assert.equal(await a.holdOut(selection.id, () => true), true);
+  assert.equal(await b.reserve(randomUUID(), randomUUID()), false);
+  const state = JSON.parse(env.entries.get(stateKey("cordial"))!);
+  assert.deepEqual(Object.keys(state), ["controlUntil"]);
+  env.at(entry + 31 * 60_000);
+  assert.equal(await b.reserve(randomUUID(), randomUUID()), true);
+});

@@ -1,3 +1,4 @@
+import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -92,13 +93,10 @@ test("Casa 200–300 mil: limites inclusivos, sem consulta, duplicação, foto a
 
 test("Apartamento de aluguel nunca inclui venda no mesmo bairro. Um preço não vira orçamento", () => {
   const rental = property({ type: "Apartamento", operation: "aluguel", price: 1500 });
-  const resolved = resolveIntent(
-    intent({ tipo: "Apartamento", finalidade: "aluguel" }, [rental]),
-    [rental],
-    1.3,
-  )!;
-  assert.equal(resolved.profile.filters.precoMax, undefined);
-  assert.equal(resolved.profile.filters.precoMin, undefined);
+  const filters = { tipo: "Apartamento", finalidade: "aluguel" } as const;
+  assert.equal(resolveIntent(intent(filters, [rental]), [rental], 1.3), undefined);
+  const resolved = resolveIntent(intent({ ...filters, precoMax: 1800 }, [rental]), [rental], 1.3)!;
+  assert.equal(resolved.profile.filters.precoMax, 1800);
   assert.deepEqual(
     eligible(
       [
@@ -138,7 +136,8 @@ test("Sinais distintos, conflitos e intervalo conservador dependem da força e c
       1.3,
     );
   assert.equal(views([a, b]), undefined);
-  const resolved = views([a, b, c])!;
+  assert.equal(views([a, b, c]), undefined);
+  const resolved = resolveIntent(intent({}, [a, b, c]), [a, b, c], 1.3)!;
   assert.equal(resolved.profile.inferredBudget, true);
   assert.equal(resolved.profile.filters.precoMin, 237500);
   assert.equal(resolved.profile.filters.precoMax, 283500);
@@ -147,9 +146,10 @@ test("Sinais distintos, conflitos e intervalo conservador dependem da força e c
     assert.equal(partial.profile.filters.precoMin, Math.max(237500, min));
     assert.equal(partial.profile.filters.precoMax, 283500);
   }
-  assert.equal(resolved.profile.filters.bairro, "Centro");
-  assert.equal(resolved.bedrooms, 2);
-  assert.equal(resolved.area?.kind, "util");
+  assert.equal(resolved.profile.filters.bairro, undefined);
+  assert.equal(resolved.preferences.district?.value, "Centro");
+  assert.equal(resolved.preferences.bedrooms?.value, 2);
+  assert.equal(resolved.preferences.area?.kind, "construida");
   assert.deepEqual(eligible([a, property({ price: 284000 })], resolved.profile), [a]);
   assert.equal(resolveIntent(intent({}, [a, b]), [a, b], 1.05), undefined);
   const expensive = property({ price: 1000000 });
@@ -198,7 +198,14 @@ test("O modelo vê apenas atributos estruturados e devolve permutação fechada 
   const p = property(),
     q = property();
   const resolved = resolveIntent(intent(budget, [p]), [p], 1.3)!;
-  const ranked = rankCandidates([p, q], resolved);
+  const ranked = rankCandidates(
+    [p, q],
+    resolved,
+    new Map([
+      [p.id, 10],
+      [q.id, 10],
+    ]),
+  );
   const input = JSON.stringify(rankingInput(ranked, resolved));
   for (const text of [
     p.id,
@@ -217,7 +224,7 @@ test("O modelo vê apenas atributos estruturados e devolve permutação fechada 
     [one],
     [one, one],
     [one, { id: 3, reason: "type" }],
-    [one, { id: 2, reason: "district" }],
+    [one, { id: 2, reason: "area" }],
     [one, { ...two, prose: "inventada" }],
   ]) {
     assert.throws(() => validateRanking({ order }, ranked));
@@ -271,6 +278,12 @@ test("POST recusa origem errada, texto livre, IDs inválidos, dados alheios e re
 // PostgREST transport and paid gateway are simulated. No credentials, CRM or remote DB.
 test("POST por marca: publicação, concorrência de IA, falhas, revalidação de preço e retirada", async (t) => {
   const db = await morarDatabase();
+  const folder = new URL("../../drizzle/migrations/", import.meta.url);
+  const file = (await readdir(folder)).find((name) => name.endsWith("_site_recommendations.sql"))!;
+  const migration = await readFile(new URL(file, folder), "utf8");
+  await db.exec(
+    migration.slice(migration.indexOf("CREATE FUNCTION public.site_recommendation_candidates")),
+  );
   const previousEnv = { ...process.env };
   const originalFetch = globalThis.fetch;
   t.after(async () => {
@@ -282,6 +295,10 @@ test("POST por marca: publicação, concorrência de IA, falhas, revalidação d
     SUPABASE_URL: "https://db.invalid",
     SUPABASE_SERVICE_ROLE_KEY: "test-key",
     PUBLIC_BOT_AI_KEY: "test-key",
+    CORDIAL_SITE_RECOMMENDATIONS_AI: "true",
+    MORAR_SITE_RECOMMENDATIONS_AI: "true",
+    CORDIAL_SITE_RECOMMENDATIONS_PERCENT: "100",
+    MORAR_SITE_RECOMMENDATIONS_PERCENT: "100",
     CORDIAL_SITE_RECOMMENDATIONS_AUTO: "true",
     MORAR_SITE_RECOMMENDATIONS_AUTO: "false",
   });
@@ -289,7 +306,7 @@ test("POST por marca: publicação, concorrência de IA, falhas, revalidação d
   let duringRanking: (() => Promise<void>) | undefined;
   let model: "reverse" | "invalid" | "unavailable" | "timeout" = "reverse";
   const version = randomUUID();
-  const body = { mode: "auto", intent: { ...intent(budget), version } };
+  const body = { mode: "auto", personalized: true, intent: { ...intent(budget), version } };
   const gatewayPayloads: string[] = [];
   const seenPaths: string[] = [];
   globalThis.fetch = async (input, init) => {
@@ -318,6 +335,24 @@ test("POST por marca: publicação, concorrência de IA, falhas, revalidação d
         ],
       });
     }
+    if (url.pathname.endsWith("/site_recommendation_candidates")) {
+      seenPaths.push(payload._brand + "_site_candidates");
+      const rows = (
+        await db.query<{ id: string; score: string }>(
+          "select * from site_recommendation_candidates($1,$2,$3,$4,$5)",
+          [
+            payload._brand,
+            JSON.stringify(payload.f),
+            JSON.stringify(payload.pref),
+            payload.excluded,
+            payload.viewed,
+          ],
+        )
+      ).rows;
+      return Response.json(rows.map((r) => ({ ...r, score: Number(r.score) })));
+    }
+    if (url.pathname.endsWith("_site_settings"))
+      return Response.json({ content: { whatsapp: "5555999999999" } });
     seenPaths.push(url.pathname);
     const name = url.pathname.split("/").at(-1)!;
     assert.match(name, /^(cordial|morar)_site_(take_rate|search|documents)$/);
@@ -353,7 +388,7 @@ test("POST por marca: publicação, concorrência de IA, falhas, revalidação d
     seenPaths.length = 0;
     model = "reverse";
     const listed: string[] = [];
-    for (const [n, price] of [220000, 240000, 260000, 1000000].entries()) {
+    for (const [n, price] of [240000, 250000, 260000, 1000000].entries()) {
       const id = randomUUID();
       await db.query(
         "INSERT INTO properties(id,carteira,source,codigo_cordial,codigo_morar,tipo,operacao,cidade,bairro,valor,dormitorios) VALUES($1,$2,'imobibrasil',$3,$4,'Casa','venda','Santa Rosa','Centro',$5,2)",
@@ -390,6 +425,13 @@ test("POST por marca: publicação, concorrência de IA, falhas, revalidação d
       assert.deepEqual(ids(fallback), baseline);
     }
     assert.equal(modelCalls, start + 4);
+    const savedKey = process.env.PUBLIC_BOT_AI_KEY;
+    delete process.env.PUBLIC_BOT_AI_KEY;
+    delete process.env.LOVABLE_API_KEY;
+    const noKey = await run(brand, { ...body, intent: intent(budget) });
+    assert.deepEqual(ids(noKey), baseline);
+    assert.equal(noKey.health, "fallback");
+    process.env.PUBLIC_BOT_AI_KEY = savedKey;
     const [first, second, third] = listed;
     // An eligible listing can be withdrawn during the model call.
     model = "reverse";
@@ -438,5 +480,142 @@ test("POST por marca: publicação, concorrência de IA, falhas, revalidação d
     assert.ok(
       gatewayPayloads.every((p) => !p.includes(version) && !listed.some((id) => p.includes(id))),
     );
+    // Two controlled intentions against the same published catalogue. The most
+    // relevant groups predate twenty newer, less similar houses.
+    const groups: string[][] = [[], []];
+    for (let i = 0; i < 32; i++) {
+      const group = i < 5 ? 0 : i < 10 ? 1 : 2;
+      const id = randomUUID();
+      await db.query(
+        "INSERT INTO properties(id,carteira,source,codigo_cordial,codigo_morar,tipo,operacao,cidade,bairro,valor,dormitorios,vagas,area_construida) VALUES($1,$2,'imobibrasil',$3,$4,$5,'venda','Santa Rosa',$6,$7,2,$8,90)",
+        [
+          id,
+          brand,
+          `CQ${i}`,
+          `MQ${i}`,
+          i === 30 ? "Terreno" : "Casa",
+          ["Cruzeiro", "Planalto", "Outro"][group],
+          i === 31 ? 300001 : 250000,
+          [1, 2, 0][group],
+        ],
+      );
+      await db.query(
+        "INSERT INTO property_images(property_id,storage_path,position,is_cover) VALUES($1,'p/cover.jpg',0,true)",
+        [id],
+      );
+      const row = await db.query<{ id: string }>(
+        `SELECT ${ns}_review($1,true,true,true,true,true,true) id`,
+        [id],
+      );
+      if (group < 2) groups[group].push(row.rows[0].id);
+    }
+    const firstPage = await db.query<{ items: PublicProperty[] }>(
+      `SELECT ${ns}_search($1)->'items' items`,
+      [JSON.stringify(budget)],
+    );
+    assert.equal(firstPage.rows[0].items.length, 12);
+    const winners: string[][] = [];
+    for (const [i, group] of groups.entries()) {
+      const signals = [
+        { id: group[0], kind: "favorite" },
+        { id: group[1], kind: "detail" },
+        { id: listed[3], kind: "detail" },
+      ];
+      const request = { ...body, intent: { ...intent(budget), signals } };
+      const ranked = await run(brand, request);
+      assert.deepEqual(ids(ranked), ids(await run(brand, request)));
+      assert.equal(ranked.items.length, 3);
+      assert.equal(ranked.profile?.filters.precoMax, 300000);
+      assert.equal(ranked.profile?.filters.bairro, undefined);
+      assert.equal(new Set(Object.values(ranked.reasons!)).size, 3);
+      assert.ok(
+        ranked.items.every(
+          (p) =>
+            group.slice(2).includes(p.id) &&
+            p.district === ["Cruzeiro", "Planalto"][i] &&
+            p.parking === i + 1 &&
+            matchesCriteria(p, budget) &&
+            !firstPage.rows[0].items.some((old) => old.id === p.id),
+        ),
+      );
+      winners.push(ids(ranked));
+    }
+    assert.ok(!winners[0].some((id) => winners[1].includes(id)));
+    assert.deepEqual(
+      (await run(brand, { ...body, intent: intent({ tipo: "Casa", finalidade: "venda" }) })).health,
+      "insufficient",
+    );
+    assert.equal(
+      (await run(brand, { ...body, intent: intent({ ...budget, bairro: "Sem estoque" }) })).health,
+      "inventory",
+    );
+    assert.deepEqual(ids(await run(brand, { ...body, personalized: false })), []);
+    assert.deepEqual(
+      ids(await run(brand, { ...body, mode: "manual", personalized: false, intent: intent({}) })),
+      [],
+    );
   }
+});
+
+test("Hectares são exibição. Compara só o mesmo campo já normalizado em m²", () => {
+  const a = property({
+    type: "Terreno",
+    areas: { terreno: 10000, construida: 80, total: 80000, util: null },
+    areaUnits: { terreno: "ha" },
+  });
+  const b = property({ ...a, id: randomUUID(), areaUnits: { terreno: "m2" } });
+  const resolved = resolveIntent(intent({}, [a, b]), [a, b], 1.3)!;
+  assert.equal(resolved.preferences.area?.value, 10000);
+  assert.equal(resolved.preferences.area?.kind, "terreno");
+  assert.ok(matchesCriteria(a, { areaTipo: "terreno", areaMin: 9999, areaMax: 10001 }));
+  assert.ok(!matchesCriteria(a, { areaTipo: "util", areaMin: 1 }));
+  const other = property({
+    ...b,
+    id: randomUUID(),
+    areas: { ...b.areas, terreno: null, total: 10000 },
+  });
+  const ranked = rankCandidates(
+    [b, other],
+    resolved,
+    new Map([
+      [b.id, 20],
+      [other.id, 19],
+    ]),
+  );
+  assert.deepEqual(
+    ranked.map((p) => p.areaDistance),
+    [0, null],
+  );
+  assert.equal(
+    rankCandidates(
+      [b, other],
+      resolved,
+      new Map([
+        [b.id, 50],
+        [other.id, 10],
+      ]),
+    ).length,
+    1,
+  );
+});
+
+test("Uma impressão não decide o perfil e uma preferência não vira filtro", () => {
+  const a = property({ district: "Centro", parking: 2 }),
+    b = property({ district: "Outro", parking: 1 });
+  const resolved = resolveIntent(
+    {
+      ...intent(budget),
+      signals: [
+        { id: a.id, kind: "favorite" },
+        { id: b.id, kind: "view" },
+      ],
+    },
+    [a, b],
+    1.3,
+  )!;
+  assert.equal(resolved.preferences.parking?.value, 2);
+  assert.equal(resolved.preferences.district?.value, "Centro");
+  assert.deepEqual(eligible([b], resolved.profile), [b]);
+  const unknown = property({ priceMode: "consulte", price: null });
+  assert.equal(resolveIntent(intent({}, [a, unknown]), [a, unknown], 1.3), undefined);
 });

@@ -10,12 +10,12 @@ const engines = {
   iphone: { ...devices["iPhone 13"] },
 };
 const sale = "/buscar?finalidade=venda&tipo=Casa&precoMin=200000&precoMax=300000";
-async function measure(browser, device, net, brand, name, path) {
+async function measure(browser, device, net, brand, name, path, feature, round) {
   const run = net + "-" + randomUUID();
   const context = await browser.newContext({
     ...engines[device],
     serviceWorkers: "block",
-    extraHTTPHeaders: { "x-qa-run": run },
+    extraHTTPHeaders: { "x-qa-run": run, "x-qa-feature": feature },
   });
   const origin = "http://" + brand + ".localhost:5208";
   let bytes = 0,
@@ -76,6 +76,19 @@ async function measure(browser, device, net, brand, name, path) {
       { timeout: 15000 },
     );
     await page.waitForTimeout(600);
+    // Measure frame intervals while scrolling the rendered results. This is a lab
+    // responsiveness proxy, not INP or hardware touch latency.
+    const frameP95 = await page.evaluate(async () => {
+      const gaps = [];
+      let previous;
+      for (let i = 0; i < 36; i++) {
+        const now = await new Promise(requestAnimationFrame);
+        if (previous) gaps.push(now - previous);
+        previous = now;
+        window.scrollBy({ top: 8, behavior: "instant" });
+      }
+      return Math.round(gaps.sort((a, b) => a - b)[Math.ceil(gaps.length * 0.95) - 1] * 10) / 10;
+    });
     const result = await page.evaluate(() => ({
       ...window.__metrics,
       ready: Math.round(performance.getEntriesByName("site:controls")[0].startTime),
@@ -87,6 +100,9 @@ async function measure(browser, device, net, brand, name, path) {
     console.log(
       JSON.stringify({
         device,
+        feature,
+        round,
+        frameP95,
         net,
         name,
         requests,
@@ -100,6 +116,7 @@ async function measure(browser, device, net, brand, name, path) {
       }),
     );
     assert.equal(result.brand, brand);
+    assert.equal(result.auto, feature === "on" ? "true" : undefined);
     assert.equal(recCalls, 0);
     assert.equal(result.panel, false);
     assert.equal(panelDownloads, 0);
@@ -118,17 +135,11 @@ async function measure(browser, device, net, brand, name, path) {
   console.error("Chromium", chrome.version(), "WebKit", safari.version());
   const jobs = [];
   for (const net of ["4G", "3G"])
-    for (const device of Object.keys(engines))
+    for (const device of ["android", "iphone"])
       for (const [i, brand] of ["cordial", "morar"].entries()) {
-        const ref = i + 1;
-        const detail =
-          "/imovel/casa-a-venda-2-quartos-centro-santa-rosa-ref-" +
-          ref +
-          "001-00000000-0000-4000-8000-000000000" +
-          ref +
-          "00";
-        for (const [name, path] of Object.entries({ home: "/", busca: sale, ficha: detail }))
-          jobs.push([device, net, brand, name, path]);
+        for (let round = 1; round <= 3; round++)
+          for (const feature of (round + i) % 2 ? ["off", "on"] : ["on", "off"])
+            jobs.push([device, net, brand, "busca", sale, feature, round]);
       }
   const worker = async () => {
     while (jobs.length) {
@@ -142,7 +153,7 @@ async function measure(browser, device, net, brand, name, path) {
     }
   };
   try {
-    await Promise.all([worker(), worker(), worker()]);
+    await worker();
   } finally {
     await chrome.close();
     await safari.close();

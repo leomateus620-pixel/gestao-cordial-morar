@@ -7,7 +7,7 @@ const { chromium, webkit, devices } = require(
 const { origin, patch, uuid } = require("./catalog.cjs");
 const { join } = require("node:path");
 const sale = "/buscar?finalidade=venda&tipo=Casa&precoMin=200000&precoMax=300000";
-const rent = "/buscar?finalidade=aluguel&tipo=Apartamento";
+const rent = "/buscar?finalidade=aluguel&tipo=Apartamento&precoMax=2000";
 const at = (time, day = 1) =>
   Date.parse("2026-01-" + String(day).padStart(2, "0") + "T" + time + ":00-03:00");
 const day = 86400000;

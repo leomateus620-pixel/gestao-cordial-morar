@@ -433,6 +433,13 @@ test("audience migration records known journeys and gives only authorized aggreg
     const auto = { placement: "suggestion_auto" };
     const manual = { placement: "suggestion_manual" };
     const impressions = [
+      event("recommendation_control", "search", auto),
+      event("recommendation_eligible", "search", auto),
+      event("recommendation_insufficient", "search", auto),
+      event("recommendation_inventory", "search", auto),
+      event("recommendation_fallback", "search", auto),
+      event("recommendation_model", "search", auto),
+      event("recommendation_deterministic", "search", auto),
       event("recommendation_shown", "search", auto),
       event("recommendation_dismiss", "search", auto),
       event("recommendation_open", "search", manual),
@@ -450,8 +457,34 @@ test("audience migration records known journeys and gives only authorized aggreg
     const summary = await report("cordial", "pages", "day", 0, "production");
     assert.ok(summary.status === "ready" && summary.view === "pages");
     assert.deepEqual(summary.suggestions, {
-      suggestion_auto: { shown: 1, opens: 0, dismissed: 1, whatsapp: 0, details: 0 },
-      suggestion_manual: { shown: 1, opens: 1, dismissed: 0, whatsapp: 1, details: 1 },
+      suggestion_auto: {
+        control: 1,
+        eligible: 1,
+        insufficient: 1,
+        inventory: 1,
+        fallback: 1,
+        model: 1,
+        deterministic: 1,
+        shown: 1,
+        opens: 0,
+        dismissed: 1,
+        whatsapp: 0,
+        details: 0,
+      },
+      suggestion_manual: {
+        control: 0,
+        eligible: 0,
+        insufficient: 0,
+        inventory: 0,
+        fallback: 0,
+        model: 0,
+        deterministic: 0,
+        shown: 1,
+        opens: 1,
+        dismissed: 0,
+        whatsapp: 1,
+        details: 1,
+      },
     });
     await db.exec(await readFile(rollback, "utf8"));
     const { rows } = await db.query<{ target: string | null }>(

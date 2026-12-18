@@ -31,17 +31,18 @@ export function rankingInput(candidates: Candidates, { profile, evidence }: Reso
       details: kinds.filter((k) => k === "detail").length,
       views: kinds.filter((k) => k === "view").length,
     },
-    candidates: candidates.map(({ facts, novel, bedrooms, parking, price }, index) => ({
-      id: index + 1,
-      facts,
-      novel,
-      bedrooms,
-      parking,
-      priceRank:
-        price == null
-          ? null
-          : 1 + candidates.filter((p) => p.price != null && p.price < price).length,
-    })),
+    candidates: candidates.map(
+      ({ facts, novel, bedrooms, parking, priceDistance, areaDistance, score }, index) => ({
+        id: index + 1,
+        facts,
+        novel,
+        bedrooms,
+        parking,
+        priceDistance,
+        areaDistance,
+        scoreGap: Math.round(candidates[0].score - score),
+      }),
+    ),
   };
 }
 
@@ -84,7 +85,7 @@ export async function modelOrder(
         {
           role: "system",
           content:
-            "Ordene imóveis elegíveis por afinidade. Use os sinais agregados de interesse. Para favoritos e fichas, priorize atributos coincidentes em facts. Com visualizações, priorize opções ainda não vistas (novel). Desempate por quartos, vagas e menor priceRank. Retorne cada id uma única vez com um motivo presente em facts do próprio id.",
+            "Ordene imóveis elegíveis por afinidade. Use os sinais agregados de interesse. Para favoritos e fichas, priorize atributos coincidentes em facts. Com visualizações, priorize opções ainda não vistas (novel). Prefira menores distâncias percentuais ao valor e à área de interesse quando disponíveis. Respeite a afinidade indicada por scoreGap. Retorne cada id uma única vez com um motivo presente em facts do próprio id.",
         },
         { role: "user", content: JSON.stringify(rankingInput(candidates, resolved)) },
       ],

@@ -292,7 +292,7 @@ export function SiteShell({
               hasPrivacy={Boolean(settings.privacy?.trim())}
             />
           )}
-          {!preview && (
+          {!preview && !currentData.recommendationsDisabled && (
             <div
               data-recommendations-root=""
               data-recommendations=""

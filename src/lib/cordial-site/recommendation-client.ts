@@ -16,7 +16,19 @@ import { rememberSearchCardOrigin, searchNavigationContext } from "./experience"
 
 type Mode = "auto" | "manual";
 type Signal = RecommendationIntent["signals"][number];
-type Action = "shown" | "open" | "dismiss" | "detail" | "whatsapp";
+type Action =
+  | "control"
+  | "eligible"
+  | "inventory"
+  | "insufficient"
+  | "fallback"
+  | "model"
+  | "deterministic"
+  | "shown"
+  | "open"
+  | "dismiss"
+  | "detail"
+  | "whatsapp";
 export type RecommendationProps = {
   brand: SiteBrand;
   whatsapp: string;
@@ -25,6 +37,7 @@ export type RecommendationProps = {
   intentAt: number;
   currentId?: string;
   eligible: boolean;
+  hasContext: boolean;
   canShow: () => boolean;
   authorized: boolean;
   autoEnabled: boolean;
@@ -57,12 +70,9 @@ function trackEvents(brand: SiteBrand) {
       measureAudienceAction(brand, { kind: "property_click", placement, propertyId });
     if (event === "whatsapp" && propertyId)
       measureAudienceAction(brand, { kind: "whatsapp_click", placement, propertyId });
-    if (event === "shown" || event === "dismiss" || event === "open") {
+    if (event !== "whatsapp" && event !== "detail") {
       measureAudienceAction(brand, {
-        kind: ("recommendation_" + event) as
-          | "recommendation_shown"
-          | "recommendation_dismiss"
-          | "recommendation_open",
+        kind: `recommendation_${event}`,
         placement,
       });
     }
@@ -76,7 +86,7 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
   const config = getSiteBrand(brand);
   const prefix = brand + ":recommendations:";
   const preference = prefix + "preference:v1";
-  const visit = prefix + "visit:v1";
+  const visit = prefix + "visit:v2";
   let revoked = false;
   function allowed() {
     try {
@@ -94,7 +104,9 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
   let authorized = allowed();
   let intent = fresh();
   let intentAt = Date.now();
+  let reading = 0;
   let active = 0;
+  let visitWritable = false;
   let lastActive = Date.now();
   let blocked = false;
   let currentId: string | undefined;
@@ -118,7 +130,7 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
     abort();
     intent = fresh();
     intentAt = Date.now();
-    active = 0;
+    reading = active = 0;
     blocked = false;
     stableSince = performance.now();
     try {
@@ -130,12 +142,11 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
   const save = () => {
     if (!authorized || !allowed()) return;
     try {
-      sessionStorage.setItem(
-        visit,
-        JSON.stringify({ intent, intentAt, active, lastActive, blocked }),
-      );
+      const data = JSON.stringify({ intent, intentAt, active, lastActive, blocked });
+      sessionStorage.setItem(visit, data);
+      visitWritable = sessionStorage.getItem(visit) === data;
     } catch {
-      /* in-memory evidence still works for this document */
+      visitWritable = false;
     }
   };
   function restore() {
@@ -168,9 +179,13 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
   }
   restore();
   function add(id: string, kind: Signal["kind"]) {
-    if (!authorized || blocked || !uuid.test(id)) return;
+    if (!authorized || !allowed() || blocked || !uuid.test(id)) return;
     const old = intent.signals.find((s) => s.id === id);
-    if (old && strength[old.kind] >= strength[kind]) return;
+    if (
+      old &&
+      (strength[old.kind] > strength[kind] || (old.kind === kind && intent.signals.at(-1) === old))
+    )
+      return;
     abort();
     intent = {
       ...intent,
@@ -203,6 +218,8 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
       authorized &&
       enabled() &&
       allowed() &&
+      visitWritable &&
+      typeof navigator.locks?.request === "function" &&
       active >= 11000 &&
       now - lastInput <= 3500 &&
       now - stableSince >= 900 &&
@@ -215,6 +232,7 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
     input: RecommendationRequest,
     cancel: AbortSignal,
   ): Promise<RecommendationResult> {
+    if (authorized && !allowed()) throw new Error("Permissão revogada");
     if (!input.savedIds && (blocked || input.intent.version !== intent.version))
       return { items: [], autoEnabled: enabled() };
     const controller = new AbortController();
@@ -232,12 +250,13 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
         referrerPolicy: "no-referrer",
         cache: "no-store",
         credentials: audienceCredentials(brand),
-        body: JSON.stringify(input),
+        body: JSON.stringify({ ...input, personalized: authorized && allowed() }),
       });
       if (!response.ok) throw new Error("Sugestões indisponíveis");
       const result = await response.json();
       if (
         controller.signal.aborted ||
+        (authorized && !allowed()) ||
         route !== path() ||
         !Array.isArray(result?.items) ||
         result.items.length > 3 ||
@@ -267,9 +286,16 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
     return authorized;
   }
   function update(force = false) {
-    const eligible =
-      !!((intent.filters.tipo && intent.filters.finalidade) || intent.signals.length >= 2) &&
-      canShow();
+    const f = intent.filters;
+    const hasContext =
+      !blocked &&
+      f.fotos !== "nao" &&
+      !!(
+        (f.tipo && f.finalidade && (f.precoMax != null || f.valorModo === "consulte")) ||
+        intent.signals.filter((s) => s.kind !== "view").length >= 2
+      );
+    const eligible = hasContext && canShow();
+    if (!hasContext && canShow()) track("insufficient", "auto", intent.version);
     if (!force && displayedEligibility === eligible) return;
     displayedEligibility = eligible;
     const props: RecommendationProps = {
@@ -280,6 +306,7 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
       intentAt,
       currentId,
       eligible,
+      hasContext,
       canShow,
       authorized,
       autoEnabled: enabled(),
@@ -308,6 +335,18 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
           },
           { threshold: 0.65 },
         );
+  function pruneFavorites() {
+    if (!authorized || !intent.signals.some((s) => s.kind === "favorite")) return;
+    const current = readFavorites(brand);
+    const signals = intent.signals.filter((s) => s.kind !== "favorite" || current.includes(s.id));
+    if (signals.length === intent.signals.length) return;
+    abort();
+    intent = { ...intent, signals, version: crypto.randomUUID() };
+    stableSince = performance.now();
+    intentAt = Date.now();
+    save();
+    update(true);
+  }
   function sync() {
     if (signal.aborted) return;
     const auth = allowed();
@@ -343,11 +382,12 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
         intent = fresh(applied ?? {});
         intentAt = Date.now();
         blocked = !applied;
-        active = 0;
+        reading = active = 0;
       }
     }
     stableSince = performance.now();
-    if (currentId && visible()) add(currentId, "detail");
+    reading = 0;
+    pruneFavorites();
     cards.clear();
     observer?.disconnect();
     if (authorized && supported && !blocked) {
@@ -369,7 +409,15 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
       "data-auto-enabled",
     ],
   });
-  window.addEventListener("storage", sync, { signal });
+  window.addEventListener(
+    "storage",
+    (event) => {
+      sync();
+      if (!event.key || event.key === config.favoritesKey) pruneFavorites();
+    },
+    { signal },
+  );
+  window.addEventListener(config.favoritesEvent, pruneFavorites, { signal });
   const input = (event: Event) => {
     if (
       !authorized ||
@@ -409,6 +457,7 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
   window.addEventListener(
     "scroll",
     () => {
+      reading = 0;
       busyUntil = performance.now() + 600;
       cards.forEach((_, el) => cards.set(el, 0));
     },
@@ -418,22 +467,22 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
     "click",
     (event) => {
       if (!(event.target instanceof Element)) return;
+      if (
+        currentId &&
+        visible() &&
+        event.isTrusted &&
+        event.target.closest(".cs-gallery-tile,.cs-detail-section summary")
+      ) {
+        add(currentId, "detail");
+        update(true);
+      }
       const button = event.target.closest<HTMLElement>("[data-favorite-id]");
       const id = button?.dataset.favoriteId;
       if (id && authorized)
         queueMicrotask(() => {
           if (signal.aborted) return;
           if (readFavorites(brand).includes(id)) add(id, "favorite");
-          else if (intent.signals.some((s) => s.id === id && s.kind === "favorite")) {
-            abort();
-            intent = {
-              ...intent,
-              version: crypto.randomUUID(),
-              signals: intent.signals.filter((s) => s.id !== id),
-            };
-            stableSince = performance.now();
-            save();
-          }
+          else pruneFavorites();
           update(true);
         });
       const link = event.target.closest<HTMLAnchorElement>(
@@ -460,6 +509,7 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
     { signal },
   );
   function pause() {
+    reading = 0;
     lastInput = -Infinity;
     pressing = false;
     cards.forEach((_, el) => cards.set(el, 0));
@@ -471,10 +521,7 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
     "visibilitychange",
     () => {
       if (!visible()) pause();
-      else if (currentId) {
-        add(currentId, "detail");
-        update(true);
-      }
+      else sync();
     },
     { signal },
   );
@@ -512,14 +559,24 @@ export function connectRecommendations(shell: HTMLElement, signal: AbortSignal) 
       now - lastInput > 3500 ||
       busy()
     ) {
+      reading = 0;
       update();
       return;
     }
     active = Math.min(11000, active + elapsed);
     if (now >= busyUntil) {
+      if (currentId && reading < 2500) {
+        reading += elapsed;
+        if (reading >= 2500) {
+          add(currentId, "detail");
+          update(true);
+        }
+      }
       // On a desktop grid, simply exposing an entire row is not three votes.
       for (const [el, ms] of cards) {
-        const focused = el.matches(":hover,:focus-within") || cards.size === 1;
+        const focused =
+          el.matches(":focus-within") ||
+          (matchMedia("(hover: hover)").matches && el.matches(":hover"));
         const dwell = focused ? ms + elapsed : 0;
         cards.set(el, dwell);
         if (dwell >= 2500 && ms < 2500) {

@@ -1,3 +1,4 @@
+import { getSiteBrand } from "@/lib/cordial-site/brand";
 import type { RecommendationProps } from "@/lib/cordial-site/recommendation-client";
 import type { RecommendationProfile } from "@/lib/cordial-site/recommendations";
 import type { PublicProperty } from "@/lib/cordial-site/contract";
@@ -58,19 +59,8 @@ function attributes(p: PublicProperty, { filters }: RecommendationProfile) {
     .replace(" m²", "\u00a0m²");
 }
 
-function reason(p: PublicProperty, { filters, inferredBudget }: RecommendationProfile) {
-  if (p.price && (filters.precoMin != null || filters.precoMax != null))
-    return inferredBudget ? "Valor próximo aos imóveis vistos" : "Dentro da faixa filtrada";
-  if (filters.bairro && filters.bairro === p.district) return `No bairro ${p.district}`;
-  if (filters.areaMin != null || filters.areaMax != null) return "Dentro da área filtrada";
-  if (filters.mobiliado === "sim" && p.furnished) return "Já mobiliado";
-  if (filters.financiamento === "sim" && p.financing) return "Aceita financiamento";
-  return [p.operation === "venda" ? "À venda" : "Para alugar", p.city && `em ${p.city}`]
-    .filter(Boolean)
-    .join(" ");
-}
-
 type Actions = {
+  refresh?: () => void;
   dismiss: () => void;
   action: (event: "whatsapp" | "detail", id: string) => void;
   clear: () => Promise<void>;
@@ -82,6 +72,7 @@ function card(
   profile: RecommendationProfile,
   props: RecommendationProps,
   actions: Actions,
+  reason?: string,
 ) {
   const article = element("article", "rec-card");
   article.dataset.recommendationsCard = p.id;
@@ -135,7 +126,9 @@ function card(
     link.addEventListener("auxclick", measure);
   }
   links.append(view, whatsapp);
-  article.append(photo, text, element("p", "rec-reason", reason(p, profile)), links);
+  article.append(photo, text);
+  if (reason) article.append(element("p", "rec-reason", reason));
+  article.append(links);
   return article;
 }
 
@@ -221,6 +214,15 @@ export function createPanel(
   settings.setAttribute("aria-expanded", String(!preferences.hidden));
   settings.classList.add("rec-preference-button");
   footer.append(settings, nav);
+  if (actions.refresh) {
+    const refresh = button(
+      "Ver sugestões desta busca",
+      "Ver sugestões desta busca",
+      actions.refresh,
+    );
+    refresh.dataset.recommendationsRefresh = "";
+    body.append(refresh);
+  }
   body.append(content, preferences);
   panel.append(header, body, footer);
   document.addEventListener(
@@ -244,8 +246,15 @@ export function createPanel(
         : existing
           ? "Nenhum imóvel desta lista está disponível dentro dos seus critérios agora."
           : "Ainda não encontramos opções compatíveis. Experimente filtrar por tipo e valor na busca.";
+      const search = element("a", "rec-button", "Ir para a busca");
+      search.href = externalSitePath(getSiteBrand(props.brand).basePath + "/buscar", props.brand);
+      message.append(" ", search);
     },
-    cards(items: PublicProperty[], profile: RecommendationProfile) {
+    cards(
+      items: PublicProperty[],
+      profile: RecommendationProfile,
+      reasons?: Record<string, string>,
+    ) {
       const wide = window.matchMedia("(min-width: 1000px)");
       let index = 0;
       const count = element("span", "rec-index");
@@ -256,7 +265,9 @@ export function createPanel(
         panel.dataset.count = String(visible.length);
         nav.hidden = desktop || items.length === 1;
         count.textContent = `${index + 1} de ${items.length}`;
-        content.replaceChildren(...visible.map((p) => card(p, profile, props, actions)));
+        content.replaceChildren(
+          ...visible.map((p) => card(p, profile, props, actions, reasons?.[p.id])),
+        );
         body.scrollTop = 0;
       }
       if (items.length > 1) {

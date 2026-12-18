@@ -3,6 +3,135 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { setup, launch, selector, sale, rent } = require("./browser.cjs");
 const { uuid } = require("./catalog.cjs");
 const scenarios = {
+  async control({ page, open, active, read, idle, events }) {
+    let attempts = 0;
+    await page.addInitScript(() => {
+      Math.random = () => 0.9;
+    });
+    await page.route("**/recommendations", async (route) => {
+      attempts++;
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), exposure: 10 } });
+    });
+    await open(sale);
+    await active(12);
+    await delay(550);
+    await idle();
+    await page.clock.runFor(1500);
+    await delay(300);
+    assert.deepEqual(Object.keys(await read()), ["controlUntil"]);
+    assert.equal(events.filter((e) => e.kind === "recommendation_control").length, 1);
+    assert.ok(!events.some((e) => e.kind === "recommendation_shown"));
+    await open(sale);
+    await active(12);
+    await idle();
+    assert.equal(attempts, 1);
+  },
+  async staleGoal({ page, open, active, read, idle, calls, cards }, brand) {
+    let release;
+    const wait = new Promise((resolve) => {
+      release = resolve;
+    });
+    let held = false;
+    await page.route(
+      "**/recommendations",
+      async (route) => {
+        const response = await route.fetch();
+        held = true;
+        await wait;
+        await route.fulfill({ response }).catch(() => {});
+      },
+      { times: 1 },
+    );
+    await open(sale);
+    await active(12);
+    await delay(650);
+    assert.ok(held);
+    await open(rent);
+    release();
+    await idle();
+    assert.ok(!(await read())?.shown);
+    await page.clock.runFor(16000);
+    await active(12);
+    await cards();
+    assert.equal(calls.at(-1).intent.filters.finalidade, "aluguel");
+    assert.deepEqual((await read()).list.ids, [uuid(brand, 6), uuid(brand, 9)]);
+  },
+
+  async changeGoal({ open, active, cards, read, tap, idle, calls, page }, brand) {
+    await open(sale);
+    await active(12);
+    await cards();
+    const original = await read();
+    await tap("close");
+    await open(rent);
+    await active(12);
+    await idle();
+    assert.equal(calls.length, 1);
+    await tap("trigger");
+    await cards();
+    assert.deepEqual(calls.at(-1).savedIds, original.list.ids);
+    await tap("refresh");
+    await cards();
+    assert.deepEqual((await read()).list.ids, [uuid(brand, 6), uuid(brand, 9)]);
+    assert.deepEqual((await read()).shown, original.shown);
+    assert.equal(calls.at(-1).mode, "manual");
+    await tap("close");
+    await page.reload();
+    await active(12);
+    await idle();
+    assert.equal(calls.length, 3);
+  },
+  async unsure({ open, active, tap, page, calls, idle }) {
+    await open("/buscar?tipo=Casa&finalidade=venda");
+    await active(12);
+    await idle();
+    await tap("trigger");
+    const link = page.getByRole("link", { name: "Ir para a busca" });
+    await link.waitFor();
+    assert.equal(await link.getAttribute("href"), "/buscar");
+    assert.equal(calls.length, 0);
+  },
+  async favoriteRemoval({ open, page }, brand) {
+    await open(sale);
+    const button = page.locator("button[data-favorite-id]").first();
+    const id = await button.getAttribute("data-favorite-id");
+    const favorites = () =>
+      page.evaluate(
+        (brand) =>
+          JSON.parse(sessionStorage.getItem(brand + ":recommendations:visit:v2"))
+            .intent.signals.filter((s) => s.kind === "favorite")
+            .map((s) => s.id),
+        brand,
+      );
+    await button.click();
+    await delay(400);
+    assert.deepEqual(await favorites(), [id]);
+    await button.click();
+    await delay(200);
+    assert.deepEqual(await favorites(), []);
+  },
+  async reading({ open, page, active }, brand) {
+    await open(sale);
+    const url = await page.locator("a[data-public-property]").first().getAttribute("href");
+    await open(url);
+    const details = () =>
+      page.evaluate(
+        (brand) =>
+          JSON.parse(
+            sessionStorage.getItem(brand + ":recommendations:visit:v2"),
+          ).intent.signals.filter((s) => s.kind === "detail"),
+        brand,
+      );
+    await active(2);
+    assert.equal((await details()).length, 0);
+    await page.evaluate(() => window.dispatchEvent(new Event("scroll")));
+    await active(2);
+    assert.equal((await details()).length, 0);
+    await active(2);
+    assert.equal((await details()).length, 1);
+  },
+
   async navigation({ page, calls, events, open, tap, active, read, cards, idle }) {
     await open("/");
     const form = page.locator(".hs-form");
